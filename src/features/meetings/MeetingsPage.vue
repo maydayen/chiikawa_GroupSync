@@ -1,0 +1,9 @@
+<script setup>
+import {ref} from 'vue'
+import {useProjectStore} from '../../stores/project'
+import Panel from '../../components/Panel.vue'
+import Icon from '../../components/Icon.vue'
+const s=useProjectStore(),selected=ref([]),slots=['09:00','11:00','14:00','16:00'],days=['Mon','Tue','Wed','Thu','Fri']
+function toggle(key){selected.value=selected.value.includes(key)?selected.value.filter(x=>x!==key):[...selected.value,key]}
+</script>
+<template><div class="page-heading"><div><p class="eyebrow">LESS BACK-AND-FORTH. MORE FACE TIME.</p><h1>Make time for your team<span class="accent">.</span></h1><p>Share when you’re free, then find a moment that works.</p></div><span class="badge purple">Schedule foundation</span></div><div class="module-grid"><Panel title="Your weekly availability" subtitle="Click a time to mark yourself available · Demo week"><div class="schedule-grid"><span></span><strong v-for="day in days">{{day}}</strong><template v-for="time in slots"><span>{{time}}</span><button v-for="day in days" :class="{available:selected.includes(day+' '+time)}" :aria-label="`${day} ${time} availability`" :aria-pressed="selected.includes(day+' '+time)" @click="toggle(day+' '+time)">{{selected.includes(day+' '+time)?'Free':'—'}}</button></template></div><div class="panel-bottom"><span>{{selected.length}} available slots</span><button class="button primary" @click="s.notify('Availability noted for this demo. Team scheduling is not connected yet.')">Save availability</button></div></Panel><Panel title="A time to reconnect"><div class="empty-illustration"><Icon name="CalendarDays" :size="44"/></div><h3>Start with everyone’s availability</h3><p class="muted">Your team’s schedules will appear here once the scheduling module is connected.</p><div class="callout">Timetable upload and OCR are planned. Manual availability is available to try now.</div></Panel></div></template>

@@ -1,0 +1,6 @@
+<script setup>
+import { Circle, RefreshCw, Sprout, LayoutDashboard, ListTodo, CalendarDays, Wallet, Sparkles, CircleHelp, Menu, Bell, X, CheckCircle2, Plus, CheckCheck, Clock3, Users, Info, Search, GitBranch } from 'lucide-vue-next'
+const icons={Circle,RefreshCw,Sprout,LayoutDashboard,ListTodo,CalendarDays,Wallet,Sparkles,CircleHelp,Menu,Bell,X,CheckCircle2,Plus,CheckCheck,Clock3,Users,Info,Search,GitBranch}
+defineProps({name:{type:String,default:'Circle'},size:{type:Number,default:20}})
+</script>
+<template><component :is="icons[name] || icons.Circle" :size="size" :stroke-width="1.7" aria-hidden="true"/></template>
