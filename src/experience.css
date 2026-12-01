@@ -33,3 +33,5 @@ input,textarea,select{transition:box-shadow .18s var(--ease),border-color .18s v
 @media(max-width:1000px){.calendar-shell{grid-template-columns:minmax(0,1fr)}.calendar-sidebar{display:none}.calendar-scroll{height:620px}}
 @media(max-width:760px){.calendar-date-controls{flex-wrap:wrap;gap:0}.calendar-date-controls h2{font-size:.75rem;margin-left:5px}.calendar-toolbar{gap:8px;padding:12px}.calendar-view{margin-left:auto}.calendar-scroll{height:600px}.month-cell{min-height:90px;padding:2px}.month-event{font-size:.5rem}.month-add{opacity:1}.event-dialog form{padding:22px}.event-dialog footer{flex-wrap:wrap}.calendar-footnote{padding-bottom:50px}.calendar-main .today-button{font-size:.65rem}.time-calendar{min-width:640px}.week-header{height:65px}}
 @media(prefers-reduced-motion:reduce){.event-dialog[open]{animation:none}}
+
+.calendar-event.compact{padding:5px 7px;justify-content:center}.calendar-event.compact strong{display:block;white-space:nowrap;text-overflow:ellipsis}.calendar-event.compact span,.calendar-event.compact small{display:none}

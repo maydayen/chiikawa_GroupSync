@@ -10,7 +10,7 @@ const audience = ref('team')
    <div class="sky-cloud cloud-left" aria-hidden="true"></div><div class="sky-cloud cloud-right" aria-hidden="true"></div>
    <nav class="welcome-nav" aria-label="Welcome navigation">
     <RouterLink to="/" class="welcome-brand"><Icon name="RefreshCw" :size="20"/>GroupSync</RouterLink>
-    <div class="welcome-links"><a href="#how-it-works" @click.prevent="$el.querySelector('#how-it-works').scrollIntoView({behavior:'smooth'})">How it works</a><RouterLink to="/login">Sign in</RouterLink></div>
+    <div class="welcome-links"><a href="#how-it-works" @click.prevent="$el.querySelector('#how-it-works').scrollIntoView({behavior:undefined})">How it works</a><RouterLink to="/login">Sign in</RouterLink></div>
     <RouterLink to="/login" class="nav-cta">Explore the workspace</RouterLink>
    </nav>
    <div class="welcome-intro"><span class="welcome-eyebrow"><Icon name="Sparkles" :size="15"/>A little less chaos. A lot more together.</span><h1>Great work.<br>Better together.</h1><p>One calm space for your group project.<br>Clear tasks, shared time, and a companion who keeps you in sync.</p><RouterLink to="/login" class="button welcome-primary">Find your flow</RouterLink><span class="welcome-caption">Explore the interactive demo. No account needed.</span></div>
