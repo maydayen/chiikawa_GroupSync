@@ -1,6 +1,6 @@
 # GroupSync
 
-**Stay connected. Stay in sync.** A student project workspace with Syncy, an interactive SVG otter companion.
+**Stay connected. Stay in sync.** A student project workspace with Syncy, an interactive 3D-style otter companion.
 
 ## Start the website
 
@@ -26,7 +26,7 @@ npm ci
 npm run dev
 ```
 
-No API keys, Supabase project, or Python installation are needed for the frontend demo. Google Fonts supplies Plus Jakarta Sans; the UI falls back to system sans-serif if offline.
+No API keys, Supabase project, or Python installation are needed for the frontend demo. Google Fonts supplies Plus Jakarta Sans for welcome/sign-in pages; these fall back to system sans-serif offline. The workspace uses the native system sans-serif stack for a compact, crisp interface.
 
 ## Build, preview, and test
 
@@ -68,19 +68,23 @@ Open http://127.0.0.1:8000/api/v1/health or http://127.0.0.1:8000/docs. Only hea
 
 - Start on the sky-inspired welcome page. Choose **Find your flow** to meet Syncy on the demo sign-in page. Enter an optional first name and continue to the workspace; no password or real account is required.
 - Routes: `/#/` welcome, `/#/login` demo sign-in, `/#/dashboard`, `/#/tasks`, `/#/meetings`, `/#/budget`, and `/#/assistant`.
+- The rebuilt workspace uses compact glass navigation and one continuous white work surface. The Overview replaces the old hero and large statistic cards with a slim progress strip, weekly schedule, priority tasks, and a small Syncy panel.
+- Filter the overview schedule, change weeks, or select a day to update its agenda. Click an appointment to open that event directly in the full calendar. The overview previews weekdays from 08:00 to 18:00; the full schedule has all seven days and the complete 07:00–22:00 range.
 - Switch between demo projects in the sidebar.
 - Create a task, filter the list, or change its status. On phones, rows adapt into labelled task cards.
 - Status controls have visible downward chevrons, hover shadows, and keyboard focus feedback. Status labels: To do, In progress, Review, Completed. Completed uses the internal value Done.
 - Record an expense and see totals update.
 - In Meetings & schedule, switch between Day, Week, and Month views. Use Today, the period arrows, or the mini calendar to navigate. Click an empty time or **Create event** to add a meeting, focus session, or milestone; click an existing event to edit or delete it.
 - Events use MYT (UTC+8), support times between 07:00 and 22:00, and appear side by side when they overlap. Category checkboxes filter the desktop calendar. On phones, Day view provides the clearest detail; Week view scrolls horizontally.
-- Tap Syncy to open the floating assistant. On the assistant page, tap the mascot to replay its reaction and preview each expression.
+- Tap Syncy to open the floating assistant. On the assistant page, tap the mascot to replay its reaction and preview each project signal.
 - Complete the overdue task to see Syncy's project mood change. Animations respect reduced-motion preferences.
 
 ## Team structure
 
 - src/features/: welcome/sign-in, dashboard, tasks, meetings/calendar, budget, assistant.
-- src/components/: shared panels/icons, original supplied Syncy.vue and its Otter.vue compatibility adapter.
+- src/components/: shared panels/icons, active Syncy3D.vue and its Otter.vue compatibility adapter. The original Syncy.vue SVG is retained as source artwork.
+- public/assets/syncy-3d.png: transparent 3D-style Syncy artwork used throughout the site. See docs/SYNCY-ASSET.md for generation details.
+- src/workspace.css and src/features/dashboard/overview.css: compact workspace and schedule-led overview styles.
 - src/stores/: Pinia demo data and deterministic project calculations.
 - backend/app/: separate routes, services and central configuration.
 - supabase/schema.sql: initial database proposal.
