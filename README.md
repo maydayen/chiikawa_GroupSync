@@ -1,6 +1,6 @@
 # GroupSync
 
-**Stay connected. Stay in sync.** A student project workspace with Syncy, an interactive 3D-style otter companion.
+**Stay connected. Stay in sync.** A student project workspace with Syncy, an interactive illustrated SVG otter companion.
 
 ## Start the website
 
@@ -76,14 +76,13 @@ Open http://127.0.0.1:8000/api/v1/health or http://127.0.0.1:8000/docs. Only hea
 - Record an expense and see totals update.
 - In Meetings & schedule, switch between Day, Week, and Month views. Use Today, the period arrows, or the mini calendar to navigate. Click an empty time or **Create event** to add a meeting, focus session, or milestone; click an existing event to edit or delete it.
 - Events use MYT (UTC+8), support times between 07:00 and 22:00, and appear side by side when they overlap. Category checkboxes filter the desktop calendar. On phones, Day view provides the clearest detail; Week view scrolls horizontally.
-- Tap Syncy to open the floating assistant. On the assistant page, tap the mascot to replay its reaction and preview each project signal.
+- Tap Syncy to open the floating assistant. On the assistant page, tap the mascot to replay its reaction and preview each expression.
 - Complete the overdue task to see Syncy's project mood change. Animations respect reduced-motion preferences.
 
 ## Team structure
 
 - src/features/: welcome/sign-in, dashboard, tasks, meetings/calendar, budget, assistant.
-- src/components/: shared panels/icons, active Syncy3D.vue and its Otter.vue compatibility adapter. The original Syncy.vue SVG is retained as source artwork.
-- public/assets/syncy-3d.png: transparent 3D-style Syncy artwork used throughout the site. See docs/SYNCY-ASSET.md for generation details.
+- src/components/: shared panels/icons, original illustrated Syncy.vue and its Otter.vue compatibility adapter.
 - src/workspace.css and src/features/dashboard/overview.css: compact workspace and schedule-led overview styles.
 - src/stores/: Pinia demo data and deterministic project calculations.
 - backend/app/: separate routes, services and central configuration.

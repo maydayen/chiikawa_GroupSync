@@ -26,6 +26,6 @@ The workspace switches to a mobile drawer below 760px. Calendar Day view fits na
 
 ## Mascot and demo boundaries
 
-Syncy now uses a generated transparent 3D-style illustration in public/assets/syncy-3d.png, rendered by Syncy3D.vue. Soft periwinkle and cream materials match the welcome page. The original SVG remains available in Syncy.vue. Otter.vue adapts existing states, mapping sleeping to resting. Project state is communicated through a small badge and nearby text, while the base facial expression remains welcoming. Clicking Syncy plays a short transform reaction; reduced motion disables it. This is a raster illustration, not a real-time 3D model, so it requires no WebGL, 3D engine, or continuous render loop.
+Syncy uses the original illustrated SVG artwork in src/components/Syncy.vue across welcome, sign-in, overview, assistant, and the compact launcher. Otter.vue adapts the existing states, mapping sleeping to resting. Facial expressions, pebble colours, and scoped SVG animations communicate project state. Clicking Syncy replays its reaction. Reduced-motion preferences disable animations.
 
 People, tasks, meetings, and expenses are fictional. Reference date: 2026-12-01. Edits reset on reload. Demo sign-in stores only a tab-scoped session flag; it is not a security boundary. No live AI, external integration, or persistent storage is claimed.
