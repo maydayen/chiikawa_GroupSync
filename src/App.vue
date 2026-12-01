@@ -6,7 +6,7 @@ import { useProjectStore } from './stores/project'
 import Icon from './components/Icon.vue'
 import Otter from './components/Otter.vue'
 const store=useProjectStore(),route=useRoute(),menu=ref(false),notifications=ref(false),profile=ref(false)
-const nav=[['/dashboard','LayoutDashboard','Overview'],['/tasks','ListTodo','Tasks'],['/meetings','CalendarDays','Schedule'],['/budget','Wallet','Budget'],['/assistant','Sparkles','Syncy assistant']]
+const nav=[['/dashboard','LayoutDashboard','Overview'],['/analysis','MessageSquare','Task analysis'],['/tasks','ListTodo','Tasks'],['/meetings','CalendarDays','Schedule'],['/budget','Wallet','Budget'],['/assistant','Sparkles','Syncy assistant']]
 const pageTitle=computed(()=>nav.find(([path])=>path===route.path)?.[2] || route.meta.title)
 const initials=computed(()=>store.displayName?
 store.displayName.slice(0,2).toUpperCase():'YL')
@@ -37,7 +37,7 @@ function leave(){endDemoSession();profile.value=false;store.assistantOpen=false}
     <label class="project-picker"><span class="project-tile"><Icon name="Sprout" :size="16"/></span><span><span class="sr-only">Switch project</span><select v-model="store.selected" @change="menu=false"><option v-for="p in store.projects" :key="p.id" :value="p.id">{{p.name}}</option></select><small>{{store.project.course.split(' · ')[0]}} · Team workspace</small></span></label>
     <p class="workspace-label">Workspace</p>
     <nav aria-label="Main navigation"><RouterLink v-for="[path,icon,label] in nav" :key="path" :to="path" @click="menu=false"><Icon :name="icon" :size="17"/><span>{{label}}</span><span v-if="path==='/tasks' && store.late.length" class="nav-count">{{store.late.length}}</span></RouterLink></nav>
-    <div class="sidebar-secondary"><p class="workspace-label">Your team</p><div class="sidebar-people"><span v-for="m in store.members" :key="m.name" class="avatar" :style="{background:m.color}" :title="m.name">{{m.initials}}</span></div><span class="team-meta">4 members · One shared space</span></div>
+    <div class="sidebar-secondary"><p class="workspace-label">Your team</p><div class="sidebar-people"><span v-for="m in store.members" :key="m.name" class="avatar" :style="{background:m.color}" :title="m.name">{{m.initials}}</span></div><span class="team-meta">{{store.members.length}} {{store.members.length===1?'member':'members'}} · One shared space</span></div>
     <div class="sidebar-bottom"><button class="sidebar-help" @click="store.notify('Demo workspace: edits reset on reload. Use Tasks to manage work and Schedule to create or edit events.')"><Icon name="CircleHelp" :size="17"/>Workspace guide</button><RouterLink class="sidebar-help" to="/" @click="leave"><Icon name="RefreshCw" :size="17"/>Back to welcome</RouterLink><div class="sidebar-account"><button @click="profile=!profile;notifications=false" :aria-expanded="profile" aria-label="Open profile"><span class="account-avatar">{{initials}}</span><span><strong>{{store.displayName || 'Your workspace'}}</strong><small>Student · Demo account</small></span><Icon name="ChevronDown" :size="15"/></button><div v-if="profile" class="popover"><strong>{{store.displayName || 'Your demo profile'}}</strong><p>Authentication is not connected yet.</p><RouterLink to="/" @click="leave">Leave demo workspace</RouterLink></div></div></div>
     </aside>
     <div ref="workspaceScroll" class="app-main">
