@@ -1,5 +1,5 @@
 <script setup>
-import Syncy from './Syncy3D.vue'
+import Syncy from './Syncy.vue'
 defineProps({ state: { type: String, default: 'normal' } })
 defineEmits(['activate'])
 </script>
