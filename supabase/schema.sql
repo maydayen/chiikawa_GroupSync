@@ -15,7 +15,7 @@ create table public.project_members (
 create table public.tasks (
  id uuid primary key default gen_random_uuid(), project_id uuid not null references public.projects(id) on delete cascade,
  title text not null, assignee_id uuid references auth.users(id), due_date date,
- status text not null default 'todo' check(status in ('todo','in_progress','done')),
+ status text not null default 'todo' check(status in ('todo','in_progress','review','done')),
  priority text not null default 'medium' check(priority in ('low','medium','high')),
  updated_at timestamptz not null default now()
 );

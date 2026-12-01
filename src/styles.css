@@ -31,3 +31,15 @@ h1{letter-spacing:-.045em}h2,h3{letter-spacing:-.025em}
 .otter .sync-otter{height:100%;width:100%;max-width:280px}
 .floating-agent .otter{height:86px;width:80px}.floating-agent>span{pointer-events:none;font-size:.75rem}
 .assistant-disclosure{display:block;margin-top:16px;color:#526078}.assistant-intro>.otter{margin-inline:auto}
+/* Compact tinted status chips, matching the supplied reference. */
+.status-todo{background:#f1f3f5!important;color:#475569!important}
+.status-progress{background:#e8f1ff!important;color:#2259a2!important}
+.status-review{background:#fff5d3!important;color:#795500!important}
+.status-done{background:#e8f7ed!important;color:#237345!important}
+.status-overdue{background:#ffebeb!important;color:#a82d35!important}
+.status-select{width:auto;min-width:132px;border:0;border-radius:7px;padding:6px 27px 6px 10px;font-size:.875rem;font-weight:600;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16'%3E%3Cpath d='m4 6 4 4 4-4' fill='none' stroke='%23475569' stroke-width='1.5'/%3E%3C/svg%3E")}
+.badge{font-weight:600;border-radius:6px}.task-row .badge{padding:5px 9px;font-size:.8125rem}
+.priority-label{font-size:.875rem;font-weight:500;white-space:nowrap}.priority-low{color:#237345}.priority-medium{color:#8a630b}.priority-high{color:#ae3541}
+.overdue-label{background:#ffebeb;color:#a82d35;font-weight:600}
+.blue,.badge.blue{background:#e8f1ff;color:#2259a2}.green,.badge.green{background:#e8f7ed;color:#237345}.purple,.badge.purple{background:#f0eaff;color:#68409d}.amber,.badge.amber{background:#fff5d3;color:#795500}.neutral,.badge.neutral{background:#f1f3f5;color:#475569}
+.primary{background:#172d50}.primary:hover{background:#254875}.sidebar nav a.router-link-exact-active{background:#eaf0f8;color:#234875}
