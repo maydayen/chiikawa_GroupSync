@@ -1,11 +1,14 @@
 <script setup>
-import { computed, nextTick, ref } from 'vue'
+import { computed, nextTick, onMounted, ref } from 'vue'
+import { useRoute } from 'vue-router'
 import { useProjectStore } from '../../stores/project'
 import { useCalendarStore } from '../../stores/calendar'
 import Icon from '../../components/Icon.vue'
 import { dateKey, parseDay, shiftDay, weekStart, minutes, eventError, layoutEvents } from './calendar'
 const project=useProjectStore(),calendar=useCalendarStore()
-const selected=ref(project.today),mode=ref('Week'),filters=ref(['team','focus','deadline']),dialog=ref(null),error=ref('')
+const route=useRoute()
+const queryDate=typeof route.query.date==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(route.query.date)&&!Number.isNaN(parseDay(route.query.date).getTime())?route.query.date:project.today
+const selected=ref(queryDate),mode=ref('Week'),filters=ref(['team','focus','deadline']),dialog=ref(null),error=ref('')
 const draft=ref({}),categories=[{id:'team',label:'Team meetings'},{id:'focus',label:'Focus time'},{id:'deadline',label:'Milestones'}]
 const hours=Array.from({length:15},(_,i)=>i+7),weekdays=['Mon','Tue','Wed','Thu','Fri','Sat','Sun']
 const rangeStart=computed(()=>weekStart(selected.value))
@@ -24,10 +27,11 @@ function eventStyle(e){return {top:((minutes(e.start)-420)/60*64)+'px',height:Ma
 async function openEvent(event=null,date=selected.value,hour=9){error.value='';draft.value=event?{...event}:{id:null,project:project.selected,title:'',date,start:String(hour).padStart(2,'0')+':00',end:String(Math.min(hour+1,22)).padStart(2,'0')+':00',kind:'team',location:'',note:''};await nextTick();dialog.value.showModal()}
 function save(){error.value=eventError(draft.value);if(error.value)return;calendar.save(draft.value);selected.value=draft.value.date;dialog.value.close();project.notify(draft.value.id?'Event updated in the demo calendar.':'Event added to the demo calendar.')}
 function remove(){calendar.remove(draft.value.id);dialog.value.close();project.notify('Event removed from the demo calendar.')}
+onMounted(()=>{const linked=calendar.events.find(e=>e.id===route.query.event&&e.project===project.selected);if(linked)openEvent(linked)})
 function pickDay(day){selected.value=day;if(mode.value==='Month')mode.value='Day'}
 </script>
 <template>
- <div class="page-heading calendar-heading"><div><p class="eyebrow">MAKE ROOM FOR GOOD WORK</p><h1>Your time, together<span class="accent">.</span></h1><p>A little structure. Space for everything else.</p></div><button class="button primary" @click="openEvent()"><Icon name="Plus" :size="17"/>Create event</button></div>
+ <div class="page-heading calendar-heading"><div><p class="eyebrow">MAKE ROOM FOR GOOD WORK</p><h1>Schedule</h1><p>A little structure. Space for everything else.</p></div><button class="button primary" @click="openEvent()"><Icon name="Plus" :size="17"/>Create event</button></div>
  <section class="calendar-shell">
   <aside class="calendar-sidebar" aria-label="Calendar navigation"><div class="mini-heading"><strong>{{monthTitle}}</strong><span><button class="icon-button" aria-label="Previous month" @click="monthNavigate(-1)">‹</button><button class="icon-button" aria-label="Next month" @click="monthNavigate(1)">›</button></span></div><div class="mini-month"><span v-for="day in weekdays">{{day[0]}}</span><button v-for="day in monthDays" :key="day" :class="{picked:day===selected,other:day.slice(0,7)!==selected.slice(0,7),today:day===project.today}" :aria-label="label(day,{weekday:'long',month:'long',day:'numeric',year:'numeric'})" :aria-pressed="day===selected" @click="selected=day">{{Number(day.slice(-2))}}</button></div>
   <div class="calendar-filter-title">MY CALENDARS</div><label v-for="category in categories" class="calendar-filter"><input type="checkbox" v-model="filters" :value="category.id" :class="category.id"><span>{{category.label}}</span></label>
