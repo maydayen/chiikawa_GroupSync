@@ -36,7 +36,7 @@ npm run preview
 npm test
 ```
 
-The build writes static assets to dist/. Preview serves that build, normally at http://127.0.0.1:4173. Hash routing supports static hosting without route rewrites. Tests cover project calculations; browser checks are also needed for layout and interactions.
+The build writes static assets to dist/. Preview serves that build, normally at http://127.0.0.1:4173. Hash routing supports static hosting without route rewrites. Tests cover project calculations, calendar date navigation, event validation, and overlapping event layouts; browser checks are also needed for layout and interactions.
 
 ## Optional backend skeleton
 
@@ -66,16 +66,20 @@ Open http://127.0.0.1:8000/api/v1/health or http://127.0.0.1:8000/docs. Only hea
 
 ## Try the design
 
+- Start on the sky-inspired welcome page. Choose **Find your flow** to meet Syncy on the demo sign-in page. Enter an optional first name and continue to the workspace; no password or real account is required.
+- Routes: `/#/` welcome, `/#/login` demo sign-in, `/#/dashboard`, `/#/tasks`, `/#/meetings`, `/#/budget`, and `/#/assistant`.
 - Switch between demo projects in the sidebar.
 - Create a task, filter the list, or change its status. On phones, rows adapt into labelled task cards.
-- Status labels: To do, In progress, Review, Completed. Completed uses the internal value Done.
-- Record an expense and see totals update; select meeting availability manually.
+- Status controls have visible downward chevrons, hover shadows, and keyboard focus feedback. Status labels: To do, In progress, Review, Completed. Completed uses the internal value Done.
+- Record an expense and see totals update.
+- In Meetings & schedule, switch between Day, Week, and Month views. Use Today, the period arrows, or the mini calendar to navigate. Click an empty time or **Create event** to add a meeting, focus session, or milestone; click an existing event to edit or delete it.
+- Events use MYT (UTC+8), support times between 07:00 and 22:00, and appear side by side when they overlap. Category checkboxes filter the desktop calendar. On phones, Day view provides the clearest detail; Week view scrolls horizontally.
 - Tap Syncy to open the floating assistant. On the assistant page, tap the mascot to replay its reaction and preview each expression.
 - Complete the overdue task to see Syncy's project mood change. Animations respect reduced-motion preferences.
 
 ## Team structure
 
-- src/features/: dashboard, tasks, meetings, budget, assistant.
+- src/features/: welcome/sign-in, dashboard, tasks, meetings/calendar, budget, assistant.
 - src/components/: shared panels/icons, original supplied Syncy.vue and its Otter.vue compatibility adapter.
 - src/stores/: Pinia demo data and deterministic project calculations.
 - backend/app/: separate routes, services and central configuration.
@@ -86,4 +90,4 @@ Use separate feature branches for individual modules. This design work lives on 
 
 ## Demo boundaries
 
-People, projects, tasks and expenses are fictional. The reference date is fixed at 2026-12-01. Changes exist in memory and reset on reload. Authentication, persistent storage, OCR, GitHub/Google Docs connections, receipt uploads, team meeting calculation and AI analysis are not connected. The submission checklist does not certify readiness. Task counts are not a measure of contribution quality.
+People, projects, tasks and expenses are fictional. The reference date is fixed at 2026-12-01. Changes exist in memory and reset on reload. The sign-in page is a design demo, not authentication. A tab-scoped session flag is stored in sessionStorage, but project edits and the optional name remain in memory. Persistent storage, OCR, GitHub/Google Docs connections, Google Calendar sync, receipt uploads, automatic team availability matching, and AI analysis are not connected. The submission checklist does not certify readiness. Task counts are not a measure of contribution quality.

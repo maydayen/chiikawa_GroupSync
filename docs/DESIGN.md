@@ -1,32 +1,31 @@
-# Visual system
+# GroupSync visual system
 
-The product feels calm, clear and approachable: a navy workspace shell, pale blue project summary and spacious white panels. Sync adds warmth without competing with the task list.
+The welcome page uses a deep-blue-to-sky gradient, a restrained glass navigation bar, translucent workspace samples, and a tapered transition into Syncy's introduction. The workspace uses muted blue, sage, lavender, and cream with readable dark text and white content surfaces.
 
-- Primary navy #172D50; body #22344D; canvas #F6F8FB; border #E6EBF2; accent #1D4ED8.
-- Inter headings and interface text, with system sans-serif fallbacks.
-- Layout: 254px sidebar; persistent top bar; responsive content grid; mobile drawer below 760px.
-- Standard spacing: 8, 12, 16, 24, 32, 40px. Cards use 10–13px radii; controls use 6–8px.
-- Primary actions use navy, secondary actions outlined white. Text labels accompany all status colours.
-- Common states: task/filter empty state; completion toast; overdue warning; expense validation; unavailable integrations clearly labelled. Add actual pending/error states when network services are implemented.
-- Keyboard focus is visible. Forms use labels, navigation uses links, icon controls have accessible names, and animations respect prefers-reduced-motion.
+## Typography and materials
+
+Plus Jakarta Sans is the single interface family with system sans-serif fallbacks. Fluid spacing and type scales preserve hierarchy on smaller screens. Translucency is reserved for navigation, the workspace frame, and selected landing panels; task and calendar content stays easy to read. Unsupported backdrop filters have opaque fallbacks.
+
+Task status pills use slate for To do, blue for In progress, amber for Review, and green for Completed (internal value Done). Priority uses coloured text. Interactive status controls include a downward chevron, pointer cursor, hover shadow, and focus feedback. Labels carry meaning independently of colour.
 
 ## Page responsibilities
-Dashboard: understand progress and find the next useful action.
-Tasks: assign work, filter tasks and change status; integrations later.
-Meetings: enter availability manually; team overlap algorithm and OCR later.
-Budget: inspect and record expenses; receipt/resource tracking later.
-Assistant: inspect Sync's project-state response and use a manual submission checklist; rubric analysis later.
 
-## Mascot contract
-Otter.vue takes normal/thinking/success/warning/urgent/sleeping. The body stays navy with cream pupil-free eyes and belly. Pebble colours encode states, with accessible text. Dashboard state derives from deterministic overdue/completion metrics; manual expression previews are isolated to the assistant page. Idle float/blink/tail motion, thinking tilt/spin, success bounce, warning nudge, urgent brief shake, sleeping breathe; all stop for reduced motion.
+- Welcome introduces the workspace and offers an interactive team/personal perspective switch.
+- Sign-in introduces Syncy and opens the demo workspace. No password, account creation, or real authentication is implied.
+- Dashboard shows project progress and next actions within the glass workspace frame.
+- Tasks supports creation, filters, search, and direct status changes; mobile rows become labelled cards.
+- Meetings & schedule offers a mini calendar, category filters, day/week/month views, period navigation, a daily agenda, and event creation/editing/deletion. Overlapping events share available width. Calendar times are MYT, 07:00–22:00. Google Calendar is not connected.
+- Budget supports demo expenses and totals.
+- Assistant previews Syncy's expressions, rule-based project signals, and a manual submission checklist.
 
-Demo interactions are intentionally ephemeral. No AI response, integration connection or saved record is claimed when none exists.
+## Motion and accessibility
 
-## High-contrast status palette
-To do: white on #334155. In progress: white on #1D4ED8. Done: white on #087443. Overdue: white on #B91C1C. Warning/high priority: #422006 on #FBBF24. Labels remain visible so meaning does not depend on colour alone.
+Motion uses short opacity and transform transitions for page changes, buttons, and small surfaces. Shadows provide hover feedback. Cloud artwork and glass blurs remain static; there is no animation library or scroll animation loop. Global reduced-motion rules stop transitions and animations, including Syncy. Forms have labels, native selects retain keyboard behaviour, dialogs use native focus trapping and Escape dismissal, and focus indicators remain visible.
 
+The workspace switches to a mobile drawer below 760px. Calendar Day view fits narrow screens; Week view preserves readable columns through internal horizontal scrolling. The calendar sidebar hides below 1000px while the main view controls stay available.
 
-## Current visual refinement
-Plus Jakarta Sans is the single sans-serif family for headings and controls. The font category list is treated as a range of options, not a request to mix dozens of faces. Compact tinted status pills follow the supplied reference: slate To do, blue In progress, amber Review and green Completed. Priority is coloured text, not another solid badge. Overdue remains a separate red label.
+## Mascot and demo boundaries
 
-Syncy uses the supplied GroupSyncOtter-v3.vue artwork and scoped animations. The adapter maps sleeping to resting. No pupil dots have been added. Fluid gutters and minmax grids adapt to available width; mobile task rows become labelled cards. Keyboard focus, readable labels, hover/press feedback and reduced-motion support accompany the interactions.
+Syncy uses the supplied GroupSyncOtter-v3.vue artwork, maintained in src/components/Syncy.vue, with scoped SVG animations. Otter.vue adapts existing normal/thinking/success/warning/urgent/sleeping states and maps sleeping to resting. Clicking Syncy replays its reaction. Dashboard expression is derived from deterministic project metrics.
+
+People, tasks, meetings, and expenses are fictional. Reference date: 2026-12-01. Edits reset on reload. Demo sign-in stores only a tab-scoped session flag; it is not a security boundary. No live AI, external integration, or persistent storage is claimed.
