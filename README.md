@@ -1,32 +1,89 @@
 # GroupSync
 
-Stay connected. Stay in sync.
+**Stay connected. Stay in sync.** A student project workspace with Syncy, an interactive SVG otter companion.
 
-Responsive Vue 3 / JavaScript design foundation for a university group-project coordinator. Includes five feature routes, Pinia demo state, shared UI, a layered SVG/CSS otter, and a minimal FastAPI skeleton.
+## Start the website
 
-## Run the frontend
+Prerequisites: Node.js 22 LTS (or newer supported LTS), npm, and Git. Run commands in a terminal; VS Code's terminal works.
 
 ```sh
-npm install
+git clone https://github.com/maydayen/chiikawa_GroupSync.git
+cd chiikawa_GroupSync
+git switch web-design-foundation
+npm ci
 npm run dev
+```
+
+Open the Local URL printed by Vite, normally http://127.0.0.1:5173. Keep the terminal running. Press Ctrl+C to stop. If that port is occupied, use the different port Vite prints.
+
+Already cloned the repository? Save or commit your work, then run:
+
+```sh
+git fetch origin
+git switch web-design-foundation
+git pull --ff-only
+npm ci
+npm run dev
+```
+
+No API keys, Supabase project, or Python installation are needed for the frontend demo. Google Fonts supplies Plus Jakarta Sans; the UI falls back to system sans-serif if offline.
+
+## Build, preview, and test
+
+```sh
 npm run build
+npm run preview
 npm test
 ```
 
-## Run the API skeleton
+The build writes static assets to dist/. Preview serves that build, normally at http://127.0.0.1:4173. Hash routing supports static hosting without route rewrites. Tests cover project calculations; browser checks are also needed for layout and interactions.
+
+## Optional backend skeleton
+
+The frontend demo runs independently of the backend. To try the FastAPI health route, install Python 3.10+ and run from the repository root:
+
+### Windows PowerShell
+
+```powershell
+cd backend
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+Copy-Item .env.example .env
+.\.venv\Scripts\python.exe -m uvicorn app.main:app --reload
+```
+
+### macOS / Linux
 
 ```sh
 cd backend
-python -m venv .venv
-# Activate your environment, then:
-pip install -r requirements.txt
-uvicorn app.main:app --reload
+python3 -m venv .venv
+.venv/bin/python -m pip install -r requirements.txt
+cp .env.example .env
+.venv/bin/python -m uvicorn app.main:app --reload
 ```
 
-GET /api/v1/health is the only implemented endpoint. The frontend does not call a backend yet.
+Open http://127.0.0.1:8000/api/v1/health or http://127.0.0.1:8000/docs. Only health is implemented. Never commit .env or API keys. The database schema is a proposal with RLS enabled and no access policies; review and implement membership policies before real use.
+
+## Try the design
+
+- Switch between demo projects in the sidebar.
+- Create a task, filter the list, or change its status. On phones, rows adapt into labelled task cards.
+- Status labels: To do, In progress, Review, Completed. Completed uses the internal value Done.
+- Record an expense and see totals update; select meeting availability manually.
+- Tap Syncy to open the floating assistant. On the assistant page, tap the mascot to replay its reaction and preview each expression.
+- Complete the overdue task to see Syncy's project mood change. Animations respect reduced-motion preferences.
+
+## Team structure
+
+- src/features/: dashboard, tasks, meetings, budget, assistant.
+- src/components/: shared panels/icons, original supplied Syncy.vue and its Otter.vue compatibility adapter.
+- src/stores/: Pinia demo data and deterministic project calculations.
+- backend/app/: separate routes, services and central configuration.
+- supabase/schema.sql: initial database proposal.
+- docs/ARCHITECTURE.md and docs/DESIGN.md: contracts and design decisions.
+
+Use separate feature branches for individual modules. This design work lives on web-design-foundation and is reviewed through a draft PR before merging to main. Changes are grouped into separate descriptive commits for mascot, status pills, typography, adaptive layout, and documentation.
 
 ## Demo boundaries
 
-All people, projects, tasks and expenses are fictional. The demo date is fixed at 2026-12-01 so overdue examples remain reproducible. Changes exist in memory only and reset on reload. Project switching, task creation/status/filtering, expense entry, availability selection and manual checklist interactions are implemented. Authentication, persistent storage, OCR, external integrations, receipt uploads, team scheduling and AI analysis are intentionally not implemented.
-
-See docs/ARCHITECTURE.md for module ownership and API conventions, docs/DESIGN.md for the visual system, and supabase/schema.sql for the initial schema proposal. Review the database proposal before applying it to a real Supabase project.
+People, projects, tasks and expenses are fictional. The reference date is fixed at 2026-12-01. Changes exist in memory and reset on reload. Authentication, persistent storage, OCR, GitHub/Google Docs connections, receipt uploads, team meeting calculation and AI analysis are not connected. The submission checklist does not certify readiness. Task counts are not a measure of contribution quality.
