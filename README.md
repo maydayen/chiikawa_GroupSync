@@ -38,6 +38,18 @@ npm test
 
 The build writes static assets to dist/. Preview serves that build, normally at http://127.0.0.1:4173. Hash routing supports static hosting without route rewrites. Tests cover project calculations, calendar date navigation, event validation, and overlapping event layouts; browser checks are also needed for layout and interactions.
 
+## Deploy to Netlify (enables the Gemini task analysis for everyone)
+
+The Gemini analysis runs on a serverless function (`netlify/functions/analysis.mjs`); the API key stays on the server and is never sent to browsers.
+
+1. Push this branch to GitHub.
+2. In Netlify: **Add new site → Import an existing project**, pick the repo.
+3. Netlify reads `netlify.toml` automatically (build `npm run build`, publish `dist`, functions in `netlify/functions/`). No extra settings needed.
+4. In **Site configuration → Environment variables**, add `GEMINI_API_KEY` with your Google AI Studio key. Do **not** use a `VITE_` prefix — that would embed the key into the public bundle.
+5. Deploy. The frontend calls `/api/analysis`, which `netlify.toml` redirects to the function, so the analysis works on every device.
+
+Local development keeps working unchanged: `npm run dev` serves the same endpoint through the Vite plugin in `vite.config.js` using the key in your local `.env`.
+
 ## Optional backend skeleton
 
 The frontend demo runs independently of the backend. To try the FastAPI health route, install Python 3.10+ and run from the repository root:
