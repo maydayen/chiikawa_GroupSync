@@ -34,3 +34,19 @@ export async function analyzeDocumentForTasks(params) {
 export async function refineTasksInConversation(params) {
   return postAnalysis({ action: 'refine', ...params })
 }
+
+export async function verifySubmission(params) {
+  return postAnalysis({ action: 'verify', ...params })
+}
+
+export async function fetchProjectSignals(params) {
+  return postAnalysis({ action: 'signals', ...params })
+}
+
+export async function requestNudgeDraft(params) {
+  return postAnalysis({ action: 'nudge', ...params })
+}
+
+export async function requestProgressSummary(params) {
+  return postAnalysis({ action: 'summarize', ...params })
+}
