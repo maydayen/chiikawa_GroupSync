@@ -1,5 +1,5 @@
 <script setup>
-import { ref, computed, nextTick } from 'vue'
+import { ref, computed } from 'vue'
 import { useProjectStore } from '../../stores/project'
 import Icon from '../../components/Icon.vue'
 
@@ -8,7 +8,6 @@ const s = useProjectStore()
 const viewMode = ref('board')
 const showForm = ref(false)
 const editingId = ref(null)
-const formRef = ref(null)
 const query = ref('')
 const statusFilter = ref('All')
 const ownerFilter = ref('All')
@@ -17,7 +16,15 @@ const sortBy = ref('due')
 const draggedTaskId = ref(null)
 const dragOverCol = ref(null)
 
-// Top form state
+// Inline quick-add inside column (supports title, owner, due date, priority, tags)
+const inlineCol = ref(null)
+const inlineTitle = ref('')
+const inlineOwner = ref('You')
+const inlineDue = ref('2026-12-04')
+const inlinePriority = ref('Medium')
+const inlineTags = ref('')
+
+// Top form state (for "+ New task" button & editing existing cards)
 const title = ref('')
 const owner = ref('You')
 const due = ref('2026-12-04')
@@ -28,10 +35,10 @@ const tagInput = ref('')
 const priorityRank = { High: 1, Medium: 2, Low: 3 }
 
 const columns = [
-  { id: 'To do', label: 'To Do', accent: '#94a3b8' },
-  { id: 'In progress', label: 'In Progress', accent: '#3b82f6' },
-  { id: 'Review', label: 'Review', accent: '#eab308' },
-  { id: 'Done', label: 'Complete', accent: '#10b981' }
+  { id: 'To do', label: 'To Do', accent: '#EA4335' },
+  { id: 'In progress', label: 'In Progress', accent: '#4285F4' },
+  { id: 'Review', label: 'Review', accent: '#FBBC05' },
+  { id: 'Done', label: 'Complete', accent: '#34A853' }
 ]
 
 const filteredTasks = computed(() => {
@@ -94,9 +101,17 @@ function getTaskTags(task) {
 }
 
 function priorityColor(p) {
-  if (p === 'High') return '#ef4444'
-  if (p === 'Medium') return '#f59e0b'
-  return '#94a3b8'
+  if (p === 'High') return '#EA4335'
+  if (p === 'Medium') return '#FBBC05'
+  return '#4285F4'
+}
+
+function parseTags(raw) {
+  return raw
+    .split(',')
+    .map((x) => x.trim())
+    .filter(Boolean)
+    .map((label) => ({ label, bg: '#f3e8ff', color: '#6b21a8' }))
 }
 
 // Drag & Drop with visual drop-zone highlight
@@ -133,8 +148,35 @@ function onDropColumn(newStatus) {
   draggedTaskId.value = null
 }
 
-// Full Create / Edit Form (pre-selects column status & scrolls smoothly to form)
-async function openCreate(defaultStatus = 'To do') {
+// Inline column add with full fields (title, owner, due date, priority, tags)
+function startInlineAdd(colId) {
+  inlineCol.value = colId
+  inlineTitle.value = ''
+  inlineOwner.value = 'You'
+  inlineDue.value = s.today || '2026-12-04'
+  inlinePriority.value = 'Medium'
+  inlineTags.value = ''
+}
+
+function submitInlineAdd(colId) {
+  if (!inlineTitle.value.trim()) {
+    inlineCol.value = null
+    return
+  }
+  const parsedTags = parseTags(inlineTags.value)
+  s.addTask({
+    title: inlineTitle.value.trim(),
+    owner: inlineOwner.value,
+    due: inlineDue.value || s.today || '2026-12-04',
+    priority: inlinePriority.value,
+    status: colId,
+    ...(parsedTags.length ? { tags: parsedTags } : {})
+  })
+  inlineCol.value = null
+}
+
+// Full Create / Edit Form
+function openCreate(defaultStatus = 'To do') {
   editingId.value = null
   title.value = ''
   owner.value = 'You'
@@ -143,15 +185,9 @@ async function openCreate(defaultStatus = 'To do') {
   statusInput.value = defaultStatus
   tagInput.value = ''
   showForm.value = true
-
-  await nextTick()
-  if (formRef.value) {
-    formRef.value.scrollIntoView({ behavior: 'smooth', block: 'center' })
-    formRef.value.querySelector('input')?.focus()
-  }
 }
 
-async function openEdit(task) {
+function openEdit(task) {
   editingId.value = task.id
   title.value = task.title
   owner.value = task.owner
@@ -160,21 +196,11 @@ async function openEdit(task) {
   statusInput.value = task.status
   tagInput.value = task.tags?.map((tg) => tg.label).join(', ') || ''
   showForm.value = true
-
-  await nextTick()
-  if (formRef.value) {
-    formRef.value.scrollIntoView({ behavior: 'smooth', block: 'center' })
-    formRef.value.querySelector('input')?.focus()
-  }
 }
 
 function saveTask() {
   if (!title.value.trim()) return
-  const parsedTags = tagInput.value
-    .split(',')
-    .map((x) => x.trim())
-    .filter(Boolean)
-    .map((label) => ({ label, bg: '#f3e8ff', color: '#6b21a8' }))
+  const parsedTags = parseTags(tagInput.value)
 
   const payload = {
     title: title.value.trim(),
@@ -282,7 +308,7 @@ function resetForm() {
       </div>
     </div>
 
-    <form v-if="showForm" ref="formRef" class="panel form-grid" style="margin-bottom: 18px;" @submit.prevent="saveTask">
+    <form v-if="showForm" class="panel form-grid" style="margin-bottom: 18px;" @submit.prevent="saveTask">
       <h2 class="span-all">{{ editingId !== null ? 'Edit task' : 'Create a task' }}</h2>
       <label class="span-all">
         Task name
@@ -341,7 +367,7 @@ function resetForm() {
             <span>{{ col.label }}</span>
             <small class="cu-count">{{ tasksByStatus(col.id).length }}</small>
           </div>
-          <button type="button" class="cu-col-add" :title="`Add task to ${col.label}`" @click="openCreate(col.id)">
+          <button type="button" class="cu-col-add" :title="`Add task to ${col.label}`" @click="startInlineAdd(col.id)">
             +
           </button>
         </header>
@@ -400,7 +426,58 @@ function resetForm() {
             </div>
           </article>
 
-          <button type="button" class="cu-add-card-btn" @click="openCreate(col.id)">
+          <!-- Rich Inline Task Card Creator -->
+          <div v-if="inlineCol === col.id" class="cu-card cu-inline-form" @keyup.esc="inlineCol = null">
+            <input
+              v-model="inlineTitle"
+              class="cu-inline-input"
+              placeholder="Task name..."
+              @keyup.enter="submitInlineAdd(col.id)"
+              autofocus
+            />
+
+            <div class="cu-inline-grid">
+              <label class="cu-inline-field">
+                <span>Due date</span>
+                <input type="date" v-model="inlineDue" class="cu-inline-control" />
+              </label>
+
+              <label class="cu-inline-field">
+                <span>Priority</span>
+                <select v-model="inlinePriority" class="cu-inline-control">
+                  <option>Low</option>
+                  <option>Medium</option>
+                  <option>High</option>
+                </select>
+              </label>
+            </div>
+
+            <div class="cu-inline-grid">
+              <label class="cu-inline-field">
+                <span>Owner</span>
+                <select v-model="inlineOwner" class="cu-inline-control">
+                  <option v-for="m in s.members" :key="m.name" :value="m.name">{{ m.name }}</option>
+                </select>
+              </label>
+
+              <label class="cu-inline-field">
+                <span>Tags</span>
+                <input
+                  v-model="inlineTags"
+                  class="cu-inline-control"
+                  placeholder="Design, Report"
+                  @keyup.enter="submitInlineAdd(col.id)"
+                />
+              </label>
+            </div>
+
+            <div class="cu-inline-actions">
+              <button type="button" class="button secondary" style="padding: 4px 10px; font-size: 12px;" @click="inlineCol = null">Cancel</button>
+              <button type="button" class="button primary" style="padding: 4px 12px; font-size: 12px;" @click="submitInlineAdd(col.id)">Add</button>
+            </div>
+          </div>
+
+          <button v-else type="button" class="cu-add-card-btn" @click="startInlineAdd(col.id)">
             + Add Task
           </button>
         </div>
@@ -519,6 +596,18 @@ function resetForm() {
 .cu-owner-name { font-size: 12px; font-weight: 500; color: #475569; }
 .cu-add-card-btn { width: 100%; text-align: left; background: transparent; border: 1px dashed #cbd5e1; border-radius: 8px; padding: 7px 10px; font-size: 12px; font-weight: 500; color: #64748b; cursor: pointer; }
 .cu-add-card-btn:hover { background: #ffffff; color: #0f172a; }
+
+/* Inline Quick-Add Card Form */
+.cu-inline-form { cursor: default; display: flex; flex-direction: column; gap: 8px; border-color: #cbd5e1; }
+.cu-inline-form:hover { transform: none; }
+.cu-inline-input { width: 100%; border: 1px solid #cbd5e1; border-radius: 6px; padding: 7px 9px; font-size: 13px; color: #0f172a; outline: none; }
+.cu-inline-input:focus { border-color: #4285F4; }
+.cu-inline-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.cu-inline-field { display: flex; flex-direction: column; gap: 3px; font-size: 11px; font-weight: 600; color: #64748b; }
+.cu-inline-control { width: 100%; border: 1px solid #e2e8f0; border-radius: 6px; padding: 4px 6px; font-size: 12px; color: #1e293b; background: #f8fafc; outline: none; }
+.cu-inline-control:focus { border-color: #4285F4; background: #ffffff; }
+.cu-inline-actions { display: flex; justify-content: flex-end; gap: 6px; margin-top: 2px; }
+
 .group-switcher-bar { display: flex; align-items: center; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
 .group-switcher-label { font-size: 12px; color: #7d878c; }
 .group-switcher-pill { appearance: none; border: 1px solid #d5dcdf; background: #ffffff; color: #2b3438; border-radius: 6px; padding: 6px 12px; font-size: 12px; font-weight: 500; line-height: 1.2; cursor: pointer; transition: all 0.15s ease; }
