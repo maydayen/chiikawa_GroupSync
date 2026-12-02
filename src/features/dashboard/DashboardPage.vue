@@ -42,6 +42,16 @@ const upcoming = computed(() =>
     .slice(0, 5)
 )
 const completed = computed(() => s.projectTasks.filter((t) => t.status === 'Done').length)
+const budgetRatio = computed(() =>
+  s.project.budget ? Math.max(0, Math.min(100, ((s.project.budget - s.spent) / s.project.budget) * 100)) : 0
+)
+
+function barColor(pct) {
+  if (pct < 35) return '#EA4335'   // Low -> Google Red
+  if (pct < 70) return '#FBBC05'   // Middle -> Google Yellow
+  return '#34A853'                 // High -> Google Green
+}
+
 const range = computed(
   () => `${format(days.value[0], { month: 'short', day: 'numeric' })} – ${format(days.value[4], { month: 'short', day: 'numeric' })}`
 )
@@ -111,18 +121,18 @@ const statusClass = (t) =>
         <h1>Overview</h1>
         <p>{{ s.project.name }} <span>·</span> Let’s make a little progress.</p>
         <div style="display: flex; align-items: center; gap: 8px; margin-top: 10px; flex-wrap: wrap;">
-        <span style="font-size: 12px; color: #7d878c;">Active group:</span>
-        <button
-          v-for="p in s.projects"
-          :key="p.id"
-          type="button"
-          class="preview-today"
-          :style="s.selected === p.id ? 'background: #2b3438; color: #fff; border-color: #2b3438; font-weight: 500;' : ''"
-          @click="s.selected = p.id"
-        >
-          {{ p.name }}
-        </button>
-      </div>
+          <span style="font-size: 12px; color: #7d878c;">Active group:</span>
+          <button
+            v-for="p in s.projects"
+            :key="p.id"
+            type="button"
+            class="preview-today"
+            :style="s.selected === p.id ? 'background: #2b3438; color: #fff; border-color: #2b3438; font-weight: 500;' : ''"
+            @click="s.selected = p.id"
+          >
+            {{ p.name }}
+          </button>
+        </div>
       </div>
       <button class="button primary" @click="showQuickTask = !showQuickTask">
         <Icon :name="showQuickTask ? 'X' : 'Plus'" :size="15" />
@@ -164,7 +174,9 @@ const statusClass = (t) =>
       <div>
         <span>Project progress</span>
         <strong>{{ s.completion }}<small>%</small></strong>
-        <div class="overview-progress"><i :style="{ width: s.completion + '%' }"></i></div>
+        <div class="overview-progress">
+          <i :style="{ width: s.completion + '%', background: barColor(s.completion) }"></i>
+        </div>
       </div>
       <div>
         <span>Tasks completed</span>
@@ -179,6 +191,9 @@ const statusClass = (t) =>
       <div>
         <span>Budget available</span>
         <strong><small>RM </small>{{ s.project.budget - s.spent }}</strong>
+        <div class="overview-progress" style="margin-top: 10px; height: 4px;">
+          <i :style="{ width: budgetRatio + '%', background: barColor(budgetRatio) }"></i>
+        </div>
         <p>of RM {{ s.project.budget }} allocated</p>
       </div>
     </div>

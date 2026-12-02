@@ -11,3 +11,74 @@
 @media(max-width:1200px){.overview-layout{grid-template-columns:minmax(0,1fr) 240px;gap:20px}.overview-rail{padding-left:18px}.syncy-note{padding:14px}.overview-metrics{gap:18px}.overview-metrics>div{padding-left:18px}.overview-metrics strong{font-size:25px}.overview-metrics .metric-date{font-size:24px}.overview-task-name>strong{font-size:13px}.overview-task-row{gap:8px}}
 @media(max-width:1000px){.overview-layout{grid-template-columns:minmax(0,1fr)}.overview-rail{border:0;padding:0;display:grid;grid-template-columns:1fr 1fr;gap:24px}.syncy-note{grid-row:span 2}.overview-agenda{margin-top:0}.overview-team{margin-top:0}.overview-metrics{gap:12px}.overview-metrics>div{padding-left:12px}}
 @media(max-width:760px){.overview-metrics{grid-template-columns:1fr 1fr;gap:20px 14px;padding:20px 0;margin-bottom:25px}.overview-metrics>div{padding-left:0;border:0}.overview-metrics>div:nth-child(even){padding-left:20px;border-left:1px solid #edf0f1}.overview-metrics>div>span{font-size:12px}.overview-metrics strong{font-size:27px}.overview-metrics .metric-date{font-size:25px}.overview-heading .button{min-height:36px}.overview-heading{gap:14px}.overview-heading>div>p{max-width:235px}.overview-layout{gap:28px}.overview-rail{grid-template-columns:1fr 1fr;gap:20px}.syncy-note{grid-column:1/-1;display:grid;grid-template-columns:110px minmax(0,1fr);column-gap:18px;padding:20px}.syncy-note-heading{grid-column:1/-1;margin-bottom:15px}.syncy-note-art{grid-column:1;grid-row:2/6;align-self:center;margin:0}.syncy-note-art .otter{width:115px;height:115px}.syncy-note h2,.syncy-note p,.syncy-action,.syncy-note>small{grid-column:2}.syncy-note h2{font-size:18px}.syncy-note p{font-size:13px}.syncy-note>small{text-align:left}.overview-team{border:0;padding:0}.overview-team>p{font-size:11px}.preview-filters>span{display:none}.preview-filters{gap:5px}.preview-filters button{font-size:12px}.section-header{gap:8px}.section-header h2{font-size:16px}.week-navigation{gap:0}.preview-today{margin-right:4px}.overview-task-row{flex-wrap:wrap;gap:9px;padding-block:16px}.overview-task-name{min-width:calc(100% - 30px)}.overview-task-row .status-control{width:auto;margin-left:26px}.overview-task-row .status-select{font-size:12px;min-width:115px}.overview-task-name>strong{font-size:14px}.overview-task-name>span{font-size:12px}.preview-bottom{font-size:10px}.preview-event strong{font-size:12px}.preview-weekdays>button{font-size:12px}.preview-times>span{font-size:10px}.overview-member>span:nth-child(2){width:auto}.member-progress{display:none}.overview-member small{margin-left:auto}.overview-rail .section-header{align-items:flex-start;flex-direction:column;gap:4px}.overview-agenda-item strong{font-size:13px}}
+/* Framed Cards for the 4 Top KPI Metrics Only */
+.overview-metrics {
+  display: grid !important;
+  grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
+  gap: 14px !important;
+  border: none !important;
+  padding: 0 !important;
+  margin-bottom: 28px !important;
+}
+
+.overview-metrics > div {
+  background: #ffffff !important;
+  border: 1px solid #e2e8f0 !important;
+  border-radius: 10px !important;
+  padding: 16px 18px !important;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03) !important;
+  transition: border-color 0.15s ease, transform 0.15s ease, box-shadow 0.15s ease;
+}
+
+.overview-metrics > div:hover {
+  border-color: #cbd5e1 !important;
+  transform: translateY(-1px);
+  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.05) !important;
+}
+
+.overview-metrics > div > span {
+  font-size: 12.5px !important;
+  font-weight: 600 !important;
+  color: #64748b !important;
+  margin-bottom: 8px !important;
+}
+
+.overview-metrics strong {
+  font-size: 28px !important;
+  font-weight: 700 !important;
+  color: #0f172a !important;
+}
+
+.overview-metrics .metric-date {
+  font-size: 26px !important;
+}
+
+.overview-metrics p {
+  font-size: 12px !important;
+  color: #64748b !important;
+  margin-top: 8px !important;
+}
+
+.overview-progress {
+  max-width: 100% !important;
+  height: 5px !important;
+  background: #f1f5f9 !important;
+  margin-top: 12px !important;
+}
+
+.overview-progress i {
+  background: #4285f4;
+}
+
+
+@media (max-width: 960px) {
+  .overview-metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  }
+}
+
+@media (max-width: 520px) {
+  .overview-metrics {
+    grid-template-columns: 1fr !important;
+  }
+}
