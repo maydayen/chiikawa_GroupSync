@@ -158,6 +158,99 @@ body:has(.workspace-shell) {
     padding-bottom: 70px;
 }
 
+/* Expense ledger editing */
+.actions-col {
+    width: 48px;
+    text-align: right;
+}
+
+.actions-col .icon-button {
+    color: #64768c;
+}
+
+.editing-row td {
+    background: #f2f7fb;
+}
+
+.span-flex {
+    flex: 1;
+}
+
+.delete-link {
+    color: #a15252;
+    border-color: #e4d2d2;
+}
+
+.delete-link:hover {
+    background: #f9f1f1;
+}
+
+/* Receipt upload and viewing */
+.receipt-cell {
+    max-width: 180px;
+}
+
+.receipt-none {
+    color: #9aa5b5;
+}
+
+.receipt-view {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    max-width: 100%;
+    border: 1px solid #d5e2f1;
+    background: #f4f8fc;
+    color: #3d587b;
+    border-radius: 6px;
+    padding: 5px 9px;
+    font-size: 0.75rem;
+}
+
+.receipt-view:hover {
+    background: #e8f0f9;
+}
+
+.receipt-view span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.receipt-chosen {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 10px;
+    background: #f2f7fb;
+    border: 1px solid #d5e2f1;
+    border-radius: 6px;
+    font-size: 0.8125rem;
+    color: #354b68;
+}
+
+.receipt-chosen .receipt-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    max-width: 260px;
+}
+
+.receipt-upload {
+    display: grid;
+    gap: 6px;
+    font-size: 0.75rem;
+    color: #7b8798;
+}
+
+.receipt-upload input[type="file"] {
+    font-size: 0.8125rem;
+    border: 1px dashed #c6d4e5;
+    border-radius: 6px;
+    padding: 8px;
+    background: #fbfdfe;
+}
+
 /* Large desktop */
 @media (min-width: 1700px) {
     .workspace-shell {
