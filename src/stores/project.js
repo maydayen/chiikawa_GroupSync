@@ -66,7 +66,12 @@ export const useProjectStore = defineStore('project', {
       this.notice = message
     },
     addTask(task) {
-      this.tasks.push({ ...task, id: Date.now(), project: this.selected, status: 'To do' })
+      this.tasks.push({
+        status: 'To do',
+        ...task,
+        id: Date.now(),
+        project: this.selected
+      })
       this.notify('Task added to the project.')
     },
     updateTask(id, updates) {
