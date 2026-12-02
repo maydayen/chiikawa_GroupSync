@@ -3,6 +3,83 @@ import { GoogleGenAI } from '@google/genai'
 const MODELS = ['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite', 'gemini-4-hydrogen']
 const MAX_BODY_BYTES = 6 * 1024 * 1024
 
+const CHECKPOINTS_FORMAT = {
+  type: 'text',
+  mime_type: 'application/json',
+  schema: {
+    type: 'object',
+    properties: {
+      reply: { type: 'string', description: 'Concise conversational verdict on the draft against the rubric.' },
+      ready: { type: 'boolean', description: 'True when every checkpoint is met.' },
+      checkpoints: {
+        type: 'array',
+        description: 'Course-specific submission checkpoints derived from the rubric, in rubric order.',
+        items: {
+          type: 'object',
+          properties: {
+            title: { type: 'string', description: 'Short checkpoint label, e.g. "Methodology with budget justification".' },
+            met: { type: 'boolean', description: 'True when the draft satisfies this criterion.' },
+            note: { type: 'string', description: 'One sentence: what was found or what is missing.' }
+          },
+          required: ['title', 'met']
+        }
+      }
+    },
+    required: ['reply', 'checkpoints']
+  }
+}
+
+const SIGNALS_FORMAT = {
+  type: 'text',
+  mime_type: 'application/json',
+  schema: {
+    type: 'object',
+    properties: {
+      reply: { type: 'string', description: 'One or two sentences summarising overall project health.' },
+      alerts: {
+        type: 'array',
+        description: '2-4 concrete, specific risk alerts. Each must cite real names/numbers from the provided data.',
+        items: {
+          type: 'object',
+          properties: {
+            severity: { type: 'string', enum: ['High', 'Medium', 'Low'] },
+            title: { type: 'string', description: 'Short headline, e.g. "AT has 2 overdue tasks blocking the final report".' },
+            detail: { type: 'string', description: 'Why it matters and what to do next, one or two sentences.' },
+            teammate: { type: 'string', description: 'Exact member name to nudge, or empty string when not aimed at one person.' },
+            stalled: { type: 'boolean', description: 'True when a gentle reminder message would help.' }
+          },
+          required: ['severity', 'title', 'detail']
+        }
+      }
+    },
+    required: ['reply', 'alerts']
+  }
+}
+
+const NUDGE_FORMAT = {
+  type: 'text',
+  mime_type: 'application/json',
+  schema: {
+    type: 'object',
+    properties: {
+      message: { type: 'string', description: 'A polite, ready-to-paste WhatsApp/Telegram reminder addressed to the teammate. 2-4 sentences, warm tone, references the specific task and deadline, offers help.' }
+    },
+    required: ['message']
+  }
+}
+
+const SUMMARY_FORMAT = {
+  type: 'text',
+  mime_type: 'application/json',
+  schema: {
+    type: 'object',
+    properties: {
+      reply: { type: 'string', description: 'A fair contribution summary for peer review, mentioning each member by name with concrete numbers from the data.' }
+    },
+    required: ['reply']
+  }
+}
+
 const TASK_DISTRIBUTION_FORMAT = {
   type: 'text',
   mime_type: 'application/json',
@@ -231,6 +308,145 @@ export async function refineTasksInConversation({
   }
 }
 
+export async function verifySubmission({
+  rubricText = '',
+  draftText = '',
+  fileName = '',
+  fileMimeType = '',
+  fileBase64 = '',
+  projectName = 'Project',
+  today = '2026-12-01',
+  apiKey
+}) {
+  const rubric = String(rubricText || '').trim()
+  if (!rubric) {
+    throw new HttpError(400, 'Paste an assignment brief or rubric first.')
+  }
+
+  const ai = new GoogleGenAI({ apiKey: getServerApiKey(apiKey), apiVersion: 'v1beta' })
+  const hasBinaryDoc = Boolean(fileBase64 && fileMimeType)
+  const draftSection = String(draftText || '').trim()
+    ? `Draft content:\n"""\n${String(draftText).trim().slice(0, 18000)}\n"""`
+    : hasBinaryDoc
+      ? `The uploaded draft (${fileName || 'submission draft'}) is attached. Read its contents carefully.`
+      : ''
+
+  const prompt = [
+    `Project: ${projectName}`,
+    `Today's date: ${today}`,
+    'Assignment rubric / brief:',
+    `"""\n${rubric.slice(0, 12000)}\n"""`,
+    draftSection,
+    draftSection || hasBinaryDoc
+      ? 'Grade this draft against every rubric criterion. Convert the rubric into a checklist of course-specific submission checkpoints (do not keep generic ones), mark each met or not met, and for unmet ones say exactly what is missing.'
+      : 'No draft is attached yet. Convert the rubric into course-specific submission checkpoints with met=false and notes describing what a strong submission would include.'
+  ].filter(Boolean).join('\n\n')
+
+  const input = hasBinaryDoc
+    ? [
+        { type: 'text', text: prompt },
+        { type: 'document', data: fileBase64, mime_type: fileMimeType }
+      ]
+    : prompt
+
+  const interaction = await createWithFallback(ai, {
+    system_instruction: 'You are Syncy, a meticulous submission verifier. Judge drafts only against the provided rubric criteria. Be specific about gaps, citing section names from the rubric.',
+    input,
+    response_format: CHECKPOINTS_FORMAT
+  })
+
+  const parsed = parseJsonResponse(interaction.output_text)
+  const checkpoints = (Array.isArray(parsed.checkpoints) ? parsed.checkpoints : []).map((c, i) => ({
+    title: String(c?.title || `Checkpoint ${i + 1}`).trim(),
+    met: Boolean(c?.met),
+    note: String(c?.note || '').trim()
+  }))
+  if (!checkpoints.length) {
+    throw new HttpError(500, 'Gemini did not return usable checkpoints. Try again.')
+  }
+  return {
+    reply: String(parsed.reply || 'Here is the verification of your draft against the rubric.').trim(),
+    ready: checkpoints.every(c => c.met),
+    checkpoints
+  }
+}
+
+export async function generateProjectSignals({
+  tasks = [],
+  members = [],
+  expenses = [],
+  budget = 0,
+  events = [],
+  due = '',
+  today = '2026-12-01',
+  apiKey
+}) {
+  const ai = new GoogleGenAI({ apiKey: getServerApiKey(apiKey), apiVersion: 'v1beta' })
+  const snapshot = JSON.stringify({ tasks, members, expenses, budget, events, due, today }, null, 1)
+  const interaction = await createWithFallback(ai, {
+    system_instruction: 'You are Syncy, a proactive project coordinator. From the workspace snapshot, surface 2-4 concrete risk alerts that cite real names and numbers (overdue tasks, uneven workload, budget usage, unscheduled deadlines, gaps between task due dates and calendar blocks). Set teammate to the exact member name when the alert needs a reminder, and stalled=true when a polite nudge would help.',
+    input: `Workspace snapshot:\n${snapshot}\n\nIdentify the 2-4 most important risks in this team's project right now.`,
+    response_format: SIGNALS_FORMAT
+  })
+  const parsed = parseJsonResponse(interaction.output_text)
+  const alerts = (Array.isArray(parsed.alerts) ? parsed.alerts : []).slice(0, 4).map((a, i) => ({
+    id: `alert-${Date.now()}-${i}`,
+    severity: ['High', 'Medium', 'Low'].includes(a?.severity) ? a.severity : 'Medium',
+    title: String(a?.title || `Alert ${i + 1}`).trim(),
+    detail: String(a?.detail || '').trim(),
+    teammate: String(a?.teammate || '').trim(),
+    stalled: Boolean(a?.stalled)
+  }))
+  if (!alerts.length) {
+    throw new HttpError(500, 'Gemini did not return usable alerts. Try again.')
+  }
+  return { reply: String(parsed.reply || '').trim(), alerts }
+}
+
+export async function draftNudgeMessage({
+  teammate = '',
+  alertTitle = '',
+  alertDetail = '',
+  tasks = [],
+  events = [],
+  today = '2026-12-01',
+  apiKey
+}) {
+  const cleanTeammate = String(teammate || '').trim()
+  if (!cleanTeammate) {
+    throw new HttpError(400, 'Choose a teammate to nudge.')
+  }
+  const ai = new GoogleGenAI({ apiKey: getServerApiKey(apiKey), apiVersion: 'v1beta' })
+  const context = JSON.stringify({ teammate: cleanTeammate, alertTitle, alertDetail, tasks, events, today }, null, 1)
+  const interaction = await createWithFallback(ai, {
+    system_instruction: 'You write short, warm reminder messages for student teammates. Address the teammate by name, reference the specific overdue or stalled work and its deadline, offer help, and keep it to 2-4 sentences. No markdown formatting, no emoji lists.',
+    input: `Context:\n${context}\n\nWrite the reminder message for ${cleanTeammate}.`,
+    response_format: NUDGE_FORMAT
+  })
+  const parsed = parseJsonResponse(interaction.output_text)
+  return { message: String(parsed.message || '').trim() }
+}
+
+export async function summarizeTeamProgress({
+  tasks = [],
+  members = [],
+  expenses = [],
+  budget = 0,
+  projectName = 'Project',
+  today = '2026-12-01',
+  apiKey
+}) {
+  const ai = new GoogleGenAI({ apiKey: getServerApiKey(apiKey), apiVersion: 'v1beta' })
+  const snapshot = JSON.stringify({ tasks, members, expenses, budget, projectName, today }, null, 1)
+  const interaction = await createWithFallback(ai, {
+    system_instruction: 'You write fair, evidence-based contribution summaries for peer review. Mention every member by name with concrete numbers (tasks completed, in progress, expenses covered). Stay neutral and kind; note gaps without blaming.',
+    input: `Workspace data:\n${snapshot}\n\nSummarise each member's contribution for a peer review.`,
+    response_format: SUMMARY_FORMAT
+  })
+  const parsed = parseJsonResponse(interaction.output_text)
+  return { reply: String(parsed.reply || '').trim() }
+}
+
 export async function handleAnalysisPayload(payload, { apiKey } = {}) {
   if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
     throw new HttpError(400, 'Request body must be a JSON object.')
@@ -244,7 +460,23 @@ export async function handleAnalysisPayload(payload, { apiKey } = {}) {
     return refineTasksInConversation({ ...payload, apiKey })
   }
 
-  throw new HttpError(400, 'Unsupported analysis action. Expected "analyze" or "refine".')
+  if (payload.action === 'verify') {
+    return verifySubmission({ ...payload, apiKey })
+  }
+
+  if (payload.action === 'signals') {
+    return generateProjectSignals({ ...payload, apiKey })
+  }
+
+  if (payload.action === 'nudge') {
+    return draftNudgeMessage({ ...payload, apiKey })
+  }
+
+  if (payload.action === 'summarize') {
+    return summarizeTeamProgress({ ...payload, apiKey })
+  }
+
+  throw new HttpError(400, 'Unsupported analysis action. Expected "analyze", "refine", "verify", "signals", "nudge", or "summarize".')
 }
 
 async function readJsonBody(req) {
