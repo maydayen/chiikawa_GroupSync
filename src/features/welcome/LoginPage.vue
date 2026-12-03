@@ -9,8 +9,8 @@ import Otter from '../../components/Otter.vue'
 import Icon from '../../components/Icon.vue'
 const router=useRouter(),name=ref(''),email=ref(''),busy=ref(false),error=ref(''),linkSent=ref(false)
 const auth=useAuthStore()
-async function enter(){if(busy.value)return;busy.value=true;error.value='';startDemoSession();useProjectStore().displayName=name.value.trim();try{await router.push('/dashboard')}catch{error.value='Could not open the workspace. Please try again.'}finally{busy.value=false}}
-async function google(){error.value='';const ok=await auth.signInWithGoogle();if(!ok&&auth.error)error.value=auth.error;else if(ok){useProjectStore().displayName=auth.displayName;await router.push('/dashboard')}}
+async function enter(){if(busy.value)return;busy.value=true;error.value='';startDemoSession();const store=useProjectStore();store.displayName=name.value.trim();try{await router.push('/setup?create=1')}catch{error.value='Could not open the workspace. Please try again.'}finally{busy.value=false}}
+async function google(){error.value='';const ok=await auth.signInWithGoogle();if(!ok&&auth.error)error.value=auth.error;else if(ok){useProjectStore().displayName=auth.displayName;await router.push('/setup?create=1')}}
 async function magicLink(){if(busy.value)return;busy.value=true;error.value='';const ok=await auth.signInWithMagicLink(email.value.trim());busy.value=false;if(ok)linkSent.value=true;else error.value=auth.error||'Could not send the sign-in link.'}
 </script>
 <template><div class="login-page"><RouterLink to="/" class="login-brand welcome-brand"><Icon name="RefreshCw"/>GroupSync</RouterLink><div class="login-card"><div class="login-art"><span class="welcome-note">GOOD TO HAVE YOU HERE</span><Otter :state="busy?'thinking':'normal'"/><h2>Your team.<br>Your little corner of calm.</h2><p>I’m Syncy. Let’s make room for good work.</p><span class="login-art-footer">STAY CONNECTED. STAY IN SYNC.</span></div><form class="login-form" @submit.prevent="isDemoMode?enter():$event.preventDefault()"><span class="eyebrow">A FRESH START</span><h1>Welcome back.</h1><p>Your next great project starts with a little togetherness.</p>

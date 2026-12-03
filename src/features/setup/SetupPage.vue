@@ -1,14 +1,26 @@
 <script setup>
 import { computed, ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { useProjectStore } from '../../stores/project'
 import { useAuthStore } from '../../stores/auth'
+import { normalizeEmail } from '../../stores/supabaseMaps'
 import Icon from '../../components/Icon.vue'
 import './setup.css'
 
 const s = useProjectStore()
 const auth = useAuthStore()
 const router = useRouter()
+const route = useRoute()
+
+// "create" mode starts a brand-new project (name + doc + team + invites);
+// "edit" mode reconfigures the currently selected project (setup round-trip
+// from the analysis page).
+const mode = computed(() => (route.query.create === '1' || route.query.create === '' ? 'create' : 'edit'))
+const projectName = ref('')
+const projectCourse = ref('')
+const pendingEmails = ref([])
+const emailInput = ref('')
+const emailError = ref('')
 
 const EXTRA_COLORS = ['#7c8ea6', '#947e9e', '#6a8f7b', '#b58863', '#5f8596', '#8f7b72', '#7185a8', '#a68378']
 const BASE_MEMBERS = [
@@ -33,6 +45,7 @@ const error = ref('')
 const MAX_FILE_BYTES = 6 * 1024 * 1024
 
 const hasDocument = computed(() => Boolean(fileName.value || pastedText.value.trim()))
+const canContinue = computed(() => (mode.value === 'edit' || projectName.value.trim()) && hasDocument.value)
 const previewMembers = computed(() => {
   const n = teamSize.value
   return Array.from({ length: n }, (_, i) => {
@@ -45,6 +58,25 @@ const previewMembers = computed(() => {
     }
   })
 })
+
+function addEmail() {
+  const normalized = normalizeEmail(emailInput.value)
+  if (!normalized) {
+    emailError.value = 'Enter a valid email address, e.g. teammate@gmail.com.'
+    return
+  }
+  if (pendingEmails.value.some((e) => e === normalized)) {
+    emailError.value = `${normalized} is already on the list.`
+    return
+  }
+  pendingEmails.value.push(normalized)
+  emailInput.value = ''
+  emailError.value = ''
+}
+
+function removeEmail(email) {
+  pendingEmails.value = pendingEmails.value.filter((e) => e !== email)
+}
 
 function bump(delta) {
   teamSize.value = Math.max(1, Math.min(12, teamSize.value + delta))
@@ -96,30 +128,66 @@ function clearFile() {
 
 async function continueToAnalysis() {
   if (saving.value) return
+  if (mode.value === 'create' && !projectName.value.trim()) {
+    error.value = 'Give your project a name first.'
+    return
+  }
   if (!hasDocument.value) {
     error.value = 'Add a document first: drop a file or paste your brief below.'
     return
   }
   saving.value = true
   error.value = ''
-  const ok = s.saveContributionSetup({
-    fileName: fileName.value,
-    fileSize: fileSize.value,
-    fileMimeType: fileMimeType.value,
-    fileBase64: fileBase64.value,
-    content: pastedText.value.trim(),
-    teamSize: teamSize.value
-  })
-  saving.value = false
-  if (!ok) {
-    error.value = 'Add a document first: drop a file or paste your brief below.'
-    return
+  try {
+    if (mode.value === 'create') {
+      const id = await s.addProject({
+        name: projectName.value.trim(),
+        course: projectCourse.value.trim(),
+        budget: 0
+      })
+      if (!id) {
+        error.value = 'Could not create the project. Try again in a moment.'
+        return
+      }
+      for (const email of pendingEmails.value) {
+        await s.inviteMember(email)
+      }
+      const invited = pendingEmails.value.length
+      const ok = s.saveContributionSetup({
+        fileName: fileName.value,
+        fileSize: fileSize.value,
+        fileMimeType: fileMimeType.value,
+        fileBase64: fileBase64.value,
+        content: pastedText.value.trim(),
+        teamSize: teamSize.value
+      })
+      if (!ok) {
+        error.value = 'Add a document first: drop a file or paste your brief below.'
+        return
+      }
+      s.notify(`Created ${projectName.value.trim()}${invited ? ` and invited ${invited} ${invited === 1 ? 'teammate' : 'teammates'}` : ''}. Syncy is analyzing your brief.`)
+    } else {
+      const ok = s.saveContributionSetup({
+        fileName: fileName.value,
+        fileSize: fileSize.value,
+        fileMimeType: fileMimeType.value,
+        fileBase64: fileBase64.value,
+        content: pastedText.value.trim(),
+        teamSize: teamSize.value
+      })
+      if (!ok) {
+        error.value = 'Add a document first: drop a file or paste your brief below.'
+        return
+      }
+    }
+    router.push('/analysis')
+  } finally {
+    saving.value = false
   }
-  router.push('/analysis')
 }
 
 function goBack() {
-  router.push('/dashboard')
+  router.push(mode.value === 'create' ? '/dashboard' : '/dashboard')
 }
 </script>
 <template>
@@ -129,11 +197,18 @@ function goBack() {
     <section class="setup-card" aria-label="Project setup">
       <div class="setup-card-top">
         <button type="button" class="setup-back" @click="goBack"><Icon name="ArrowLeft" :size="14" />Back</button>
-        <span class="setup-workspace-pill">{{ s.project?.name || 'Workspace' }}</span>
+        <span class="setup-workspace-pill">{{ mode === 'create' ? 'New project' : (s.project?.name || 'Workspace') }}</span>
       </div>
 
-      <h1 class="setup-title">Put your document &amp; choose your team</h1>
-      <p class="setup-subtitle">Upload or paste your assignment brief, then set how many people are in one team.</p>
+      <h1 class="setup-title">{{ mode === 'create' ? 'Start a project with Syncy' : 'Put your document & choose your team' }}</h1>
+      <p class="setup-subtitle">{{ mode === 'create' ? 'Name your project, upload or paste the brief, invite teammates, and Syncy turns it into a plan.' : 'Upload or paste your assignment brief, then set how many people are in one team.' }}</p>
+
+      <div v-if="mode === 'create'" class="setup-section">
+        <div class="form-grid">
+          <label class="span-all">Project name<input v-model="projectName" maxlength="60" placeholder="e.g. Sustainable campus app"></label>
+          <label class="span-all">Course or label<input v-model="projectCourse" maxlength="60" placeholder="Optional, e.g. ENV302"></label>
+        </div>
+      </div>
 
       <div class="setup-section">
         <label class="setup-label" for="setup-file">Project document</label>
@@ -213,11 +288,24 @@ function goBack() {
         </div>
       </div>
 
+      <div class="setup-section">
+        <h2 class="setup-team-title">Invite teammates</h2>
+        <p class="setup-team-sub">{{ auth.isSignedIn ? 'They join this project as soon as they sign in with this email.' : 'Demo mode: invites are remembered for this session only.' }}</p>
+        <div class="setup-invite-row">
+          <input v-model="emailInput" type="email" placeholder="teammate@gmail.com" aria-label="Teammate email" @keydown.enter.prevent="addEmail">
+          <button type="button" class="setup-invite-add" @click="addEmail"><Icon name="UserPlus" :size="14" />Add</button>
+        </div>
+        <p v-if="emailError" class="setup-error" role="alert">{{ emailError }}</p>
+        <div v-if="pendingEmails.length" class="setup-invite-chips">
+          <span v-for="email in pendingEmails" :key="email" class="setup-invite-chip">{{ email }}<button type="button" class="setup-invite-remove" :aria-label="`Remove ${email}`" @click="removeEmail(email)"><Icon name="X" :size="12" /></button></span>
+        </div>
+      </div>
+
       <p v-if="error" class="setup-error" role="alert">{{ error }}</p>
 
       <div class="setup-actions">
         <button type="button" class="setup-ghost" @click="goBack">Back</button>
-        <button type="button" class="setup-primary" :disabled="saving || !hasDocument" @click="continueToAnalysis">
+        <button type="button" class="setup-primary" :disabled="saving || !canContinue" @click="continueToAnalysis">
           {{ saving ? 'Preparing analysis…' : 'Continue to analysis' }}
           <Icon name="ArrowRight" :size="15" />
         </button>

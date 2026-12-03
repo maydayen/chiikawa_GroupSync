@@ -13,7 +13,7 @@ const routes = [
   {path:'/',component:()=>import('./features/welcome/WelcomePage.vue'),meta:{title:'Welcome',public:true}},
   {path:'/login',component:()=>import('./features/welcome/LoginPage.vue'),meta:{title:'Sign in',public:true}},
   {path:'/dashboard',component:()=>import('./features/dashboard/DashboardPage.vue'),meta:{title:'Dashboard'}},
-  {path:'/projects/new',component:()=>import('./features/projects/NewProjectPage.vue'),meta:{title:'New project'}},
+  {path:'/projects/new',redirect:{path:'/setup',query:{create:1}}},
   {path:'/setup',component:()=>import('./features/setup/SetupPage.vue'),meta:{title:'Project setup'}},
   {path:'/analysis',component:()=>import('./features/analysis/AnalysisPage.vue'),meta:{title:'Task analysis'}},
   {path:'/tasks',component:()=>import('./features/tasks/TasksPage.vue'),meta:{title:'Tasks & contributions'}},
