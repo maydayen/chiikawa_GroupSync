@@ -1,6 +1,13 @@
 import { defineStore } from 'pinia'
 import { progress, overdue, mascotState } from './metrics'
-import { useCalendarStore, planTaskEvents } from './calendar'
+import { useCalendarStore } from './calendar'
+import { planTaskEvents } from './planner'
+import { supabase, isDemoMode } from '../services/supabase'
+import { useAuthStore } from './auth'
+import {
+  taskToDb, taskFromDb, expenseToDb, expenseFromDb,
+  colorForUser, initialsFor, normalizeEmail
+} from './supabaseMaps'
 
 const BASE_MEMBERS = [
   { name: 'You', initials: 'YL', color: '#5c79a4' },
@@ -23,6 +30,10 @@ function buildMembers(count) {
   })
 }
 
+function dbError(action) {
+  return `Could not ${action} in the shared workspace. Check your connection and try again.`
+}
+
 export const useProjectStore = defineStore('project', {
   state: () => ({
     displayName: '',
@@ -36,6 +47,7 @@ export const useProjectStore = defineStore('project', {
     analysisSummary: '',
     analysisInteractionId: null,
     members: buildMembers(4),
+    invites: [],
     projects: [
       { id: 'campus', name: 'Sustainable Campus', course: 'ENV302 · Group assignment', due: 'Dec 08, 2026', budget: 500 },
       { id: 'studio', name: 'Design Studio', course: 'DES201 · Team project', due: 'Dec 15, 2026', budget: 200 }
@@ -61,13 +73,18 @@ export const useProjectStore = defineStore('project', {
       { id: 3, project: 'campus', name: 'Prototype supplies', owner: 'Sarah', amount: 105, date: '2026-11-30' }
     ],
     meetings: [],
+    loadingShared: false,
+    realtimeChannel: null,
     notice: '',
     assistantOpen: false
   }),
   getters: {
+    isShared: () => !isDemoMode,
     project: (s) => s.projects.find((p) => p.id === s.selected),
     projectTasks: (s) => s.tasks.filter((t) => t.project === s.selected),
     projectExpenses: (s) => s.expenses.filter((e) => e.project === s.selected),
+    memberByName: (s) => Object.fromEntries(s.members.map((m) => [m.name, m.id])),
+    memberById: (s) => Object.fromEntries(s.members.filter((m) => m.id).map((m) => [m.id, m])),
     completion() {
       return progress(this.projectTasks)
     },
@@ -85,78 +102,292 @@ export const useProjectStore = defineStore('project', {
     notify(message) {
       this.notice = message
     },
-    addTask(task) {
-      this.tasks.push({
-        status: 'To do',
-        ...task,
-        id: Date.now(),
-        project: this.selected
+
+    // ===== Shared-workspace loading =====
+    async loadWorkspace() {
+      if (isDemoMode) return
+      const auth = useAuthStore()
+      if (!auth.user) return
+      this.loadingShared = true
+      try {
+        await this.loadProjects()
+        if (this.projects.length) {
+          if (!this.projects.some((p) => p.id === this.selected)) {
+            this.selected = this.projects[0].id
+          }
+          await this.loadProjectData(this.selected)
+        }
+      } finally {
+        this.loadingShared = false
+      }
+      this.subscribeRealtime()
+    },
+
+    async loadProjects() {
+      // Projects the user belongs to, plus ones they were invited to.
+      const { data, error } = await supabase
+        .from('projects')
+        .select('id,name,course,due_date,budget,project_members(user_id)')
+      if (error) { this.notify(dbError('load projects')); return }
+      this.projects = data.map((p) => ({
+        id: p.id,
+        name: p.name,
+        course: p.course || 'Custom project',
+        due: p.due_date || 'TBD',
+        budget: Number(p.budget) || 0
+      }))
+    },
+
+    async loadProjectData(projectId) {
+      const [membersRes, tasksRes, expensesRes, invitesRes] = await Promise.all([
+        supabase.from('project_members').select('user_id,role,profiles!inner(id,display_name,email,color)').eq('project_id', projectId),
+        supabase.from('tasks').select('*').eq('project_id', projectId).order('created_at', { ascending: true }),
+        supabase.from('expenses').select('*').eq('project_id', projectId).order('spent_on'),
+        supabase.from('project_invites').select('id,email').eq('project_id', projectId)
+      ])
+      if (membersRes.error) { this.notify(dbError('load the team')); return }
+      this.members = membersRes.data.map((m, i) => {
+        const profile = m.profiles || {}
+        const name = profile.display_name || profile.email || `Member ${i + 1}`
+        return {
+          id: m.user_id,
+          name,
+          initials: initialsFor(name),
+          color: profile.color || colorForUser(m.user_id),
+          email: profile.email || '',
+          role: m.role
+        }
       })
-      this.notify('Task added to the project.')
+      // Keep a local friendly alias for the signed-in user so UI copy like
+      // "You" still works without every row saying their account name.
+      const auth = useAuthStore()
+      const me = this.members.find((m) => m.id === auth.user?.id)
+      if (me) this.myMemberName = me.name
+      this.invites = (invitesRes.data || []).map((i) => ({ id: i.id, email: i.email }))
+      const byId = this.memberById
+      this.tasks = (tasksRes.data || []).map((row) => taskFromDb(row, byId))
+      this.expenses = (expensesRes.data || []).map((row) => expenseFromDb(row, byId))
+      const calendar = useCalendarStore()
+      await calendar.loadFor(projectId)
     },
-    updateTask(id, updates) {
+
+    subscribeRealtime() {
+      if (this.realtimeChannel || isDemoMode) return
+      const calendar = useCalendarStore()
+      const channel = supabase
+        .channel(`project-${this.selected}`)
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'tasks', filter: `project_id=eq.${this.selected}` }, async () => {
+          const { data } = await supabase.from('tasks').select('*').eq('project_id', this.selected)
+          if (data) this.tasks = data.map((row) => taskFromDb(row, this.memberById))
+        })
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'expenses', filter: `project_id=eq.${this.selected}` }, async () => {
+          const { data } = await supabase.from('expenses').select('*').eq('project_id', this.selected)
+          if (data) this.expenses = data.map((row) => expenseFromDb(row, this.memberById))
+        })
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'calendar_events', filter: `project_id=eq.${this.selected}` }, () => {
+          calendar.loadFor(this.selected)
+        })
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'project_invites', filter: `project_id=eq.${this.selected}` }, () => {
+          this.loadProjectData(this.selected)
+        })
+        .subscribe()
+      this.realtimeChannel = channel
+    },
+
+    unsubscribeRealtime() {
+      if (this.realtimeChannel) {
+        supabase.removeChannel(this.realtimeChannel)
+        this.realtimeChannel = null
+      }
+    },
+
+    async selectProject(id) {
+      if (isDemoMode) { this.selected = id; return }
+      this.unsubscribeRealtime()
+      this.selected = id
+      await this.loadProjectData(id)
+      this.subscribeRealtime()
+    },
+
+    async addProject({ name, course = '', due, budget = 0 }) {
+      const cleanName = String(name || '').trim()
+      if (!cleanName) return null
+      if (isDemoMode) {
+        const id = `project-${Date.now()}`
+        this.projects.push({
+          id,
+          name: cleanName,
+          course: course || 'Custom project',
+          due: due || 'TBD',
+          budget: Math.max(0, Math.round(Number(budget) * 100) / 100 || 0)
+        })
+        this.selected = id
+        this.overviewStage = 'initial'
+        this.notify(`Created ${cleanName}. Set up the document and team to start.`)
+        return id
+      }
+      const auth = useAuthStore()
+      const { data, error } = await supabase
+        .from('projects')
+        .insert({
+          name: cleanName,
+          course: course || 'Custom project',
+          due_date: due || null,
+          budget: Math.max(0, Math.round(Number(budget) * 100) / 100 || 0),
+          owner_id: auth.user.id
+        })
+        .select('id')
+        .single()
+      if (error) { this.notify(dbError('create the project')); return null }
+      const { error: memberError } = await supabase
+        .from('project_members')
+        .insert({ project_id: data.id, user_id: auth.user.id, role: 'owner' })
+      if (memberError) this.notify(dbError('add you to the new project'))
+      await this.loadProjects()
+      await this.selectProject(data.id)
+      this.overviewStage = 'initial'
+      this.notify(`Created ${cleanName}. Invite your team to start.`)
+      return data.id
+    },
+
+    async updateBudget(amount) {
+      const value = Math.round(Number(amount) * 100) / 100
+      if (!Number.isFinite(value) || value < 0) return false
+      this.project.budget = value
+      if (!isDemoMode) {
+        const { error } = await supabase.from('projects').update({ budget: value }).eq('id', this.selected)
+        if (error) { this.notify(dbError('save the budget')); return false }
+      }
+      this.notify(`Project budget set to RM ${value.toFixed(2)}.`)
+      return true
+    },
+
+    // ===== Tasks =====
+    async addTask(task) {
+      if (isDemoMode) {
+        this.tasks.push({ status: 'To do', ...task, id: Date.now(), project: this.selected })
+        this.notify('Task added to the project.')
+        return
+      }
+      const { data, error } = await supabase
+        .from('tasks')
+        .insert({ project_id: this.selected, ...taskToDb(task, this.memberByName) })
+        .select('*')
+        .single()
+      if (error) { this.notify(dbError('add the task')); return }
+      this.tasks.push(taskFromDb(data, this.memberById))
+      this.notify('Task added to the shared project.')
+    },
+
+    async updateTask(id, updates) {
       const target = this.tasks.find((t) => t.id === id)
-      if (target) {
-        Object.assign(target, updates)
-        this.notify('Task updated.')
-      }
+      if (target) Object.assign(target, updates)
+      if (isDemoMode) { this.notify('Task updated.'); return }
+      const { error } = await supabase
+        .from('tasks')
+        .update(taskToDb({ ...target, ...updates }, this.memberByName))
+        .eq('id', id)
+      if (error) { this.notify(dbError('update the task')); return }
+      this.notify('Task updated for everyone.')
     },
-    deleteTask(id) {
+
+    async deleteTask(id) {
       const index = this.tasks.findIndex((t) => t.id === id)
-      if (index > -1) {
-        this.tasks.splice(index, 1)
-        this.notify('Task removed.')
+      if (index > -1) this.tasks.splice(index, 1)
+      if (isDemoMode) { this.notify('Task removed.'); return }
+      const { error } = await supabase.from('tasks').delete().eq('id', id)
+      this.notify(error ? dbError('remove the task') : 'Task removed for everyone.')
+    },
+
+    // ===== Expenses =====
+    async addExpense(expense) {
+      if (isDemoMode) {
+        this.expenses.push({ ...expense, id: Date.now(), project: this.selected })
+        this.notify('Expense recorded in this demo.')
+        return
       }
+      const { data, error } = await supabase
+        .from('expenses')
+        .insert({ project_id: this.selected, ...expenseToDb(expense, this.memberByName) })
+        .select('*')
+        .single()
+      if (error) { this.notify(dbError('record the expense')); return }
+      this.expenses.push(expenseFromDb(data, this.memberById))
+      this.notify('Expense recorded for the whole team.')
     },
-    addExpense(expense) {
-      this.expenses.push({ ...expense, id: Date.now(), project: this.selected })
-      this.notify('Expense recorded in this demo.')
-    },
-    updateExpense(id, changes) {
+
+    async updateExpense(id, changes) {
       const index = this.expenses.findIndex((e) => e.id === id)
       if (index < 0) return
+      if (isDemoMode) {
+        this.expenses[index] = {
+          ...this.expenses[index],
+          ...changes,
+          name: String(changes.name || this.expenses[index].name).trim() || this.expenses[index].name,
+          amount: Math.round(Number(changes.amount || this.expenses[index].amount) * 100) / 100
+        }
+        this.notify('Expense updated in this demo.')
+        return
+      }
+      const merged = { ...this.expenses[index], ...changes }
+      const { error } = await supabase.from('expenses').update(expenseToDb(merged, this.memberByName)).eq('id', id)
+      if (error) { this.notify(dbError('update the expense')); return }
       this.expenses[index] = {
         ...this.expenses[index],
         ...changes,
         name: String(changes.name || this.expenses[index].name).trim() || this.expenses[index].name,
         amount: Math.round(Number(changes.amount || this.expenses[index].amount) * 100) / 100
       }
-      this.notify('Expense updated in this demo.')
+      this.notify('Expense updated for everyone.')
     },
-    removeExpense(id) {
+
+    async removeExpense(id) {
       this.expenses = this.expenses.filter((e) => e.id !== id)
-      this.notify('Expense removed from this demo.')
+      if (isDemoMode) { this.notify('Expense removed from this demo.'); return }
+      const { error } = await supabase.from('expenses').delete().eq('id', id)
+      this.notify(error ? dbError('remove the expense') : 'Expense removed for everyone.')
     },
-    updateBudget(amount) {
-      const value = Math.round(Number(amount) * 100) / 100
-      if (!Number.isFinite(value) || value < 0) return false
-      this.project.budget = value
-      this.notify(`Project budget set to RM ${value.toFixed(2)}.`)
+
+    // ===== Invites (add teammates by Gmail) =====
+    async inviteMember(email) {
+      const normalized = normalizeEmail(email)
+      if (!normalized) {
+        this.notify('Enter a valid email address to invite a teammate.')
+        return false
+      }
+      if (isDemoMode) {
+        if (!this.invites.some((i) => i.email === normalized)) {
+          this.invites.push({ id: `invite-${Date.now()}`, email: normalized })
+        }
+        this.notify(`Demo: ${normalized} would be invited to this project.`)
+        return true
+      }
+      const auth = useAuthStore()
+      const { error } = await supabase
+        .from('project_invites')
+        .insert({ project_id: this.selected, email: normalized, invited_by: auth.user.id })
+      if (error) {
+        this.notify(error.code === '23505' ? `${normalized} is already invited.` : dbError('send the invite'))
+        return false
+      }
+      this.invites.push({ id: `pending-${Date.now()}`, email: normalized })
+      this.notify(`Invited ${normalized}. They'll see this project when they sign in with that email.`)
       return true
     },
-    addProject({ name, course = '', due, budget = 0 }) {
-      const cleanName = String(name || '').trim()
-      if (!cleanName) return null
-      const id = `project-${Date.now()}`
-      this.projects.push({
-        id,
-        name: cleanName,
-        course: course || 'Custom project',
-        due: due || 'TBD',
-        budget: Math.max(0, Math.round(Number(budget) * 100) / 100 || 0)
-      })
-      this.selected = id
-      this.overviewStage = 'initial'
-      this.notify(`Created ${cleanName}. Set up the document and team to start.`)
-      return id
+
+    async removeInvite(id) {
+      this.invites = this.invites.filter((i) => i.id !== id)
+      if (isDemoMode) return
+      await supabase.from('project_invites').delete().eq('id', id)
     },
+
     setOverviewStage(stage) {
       this.overviewStage = stage
     },
     setTeamSize(count) {
       const n = Math.max(1, Math.min(12, Number(count) || 4))
       this.teamSize = n
-      this.members = buildMembers(n)
+      if (isDemoMode) this.members = buildMembers(n)
     },
     saveContributionSetup({ fileName = '', fileSize = 0, fileMimeType = '', fileBase64 = '', content = '', teamSize = 4 }) {
       this.contributionDoc = { fileName, fileSize, fileMimeType, fileBase64, content }
@@ -183,9 +414,8 @@ export const useProjectStore = defineStore('project', {
     removeDistributedTask(id) {
       this.distributedTasks = this.distributedTasks.filter((t) => t.id !== id)
     },
-    applyDistributedTasksToProject() {
+    async applyDistributedTasksToProject() {
       if (!this.distributedTasks.length) return
-      const remaining = this.tasks.filter((t) => t.project !== this.selected)
       const mapped = this.distributedTasks.map((t, i) => ({
         id: Date.now() + i,
         project: this.selected,
@@ -196,7 +426,17 @@ export const useProjectStore = defineStore('project', {
         priority: t.priority || 'Medium',
         effort: t.effort || '2h'
       }))
-      this.tasks = [...remaining, ...mapped]
+      if (isDemoMode) {
+        const remaining = this.tasks.filter((t) => t.project !== this.selected)
+        this.tasks = [...remaining, ...mapped]
+      } else {
+        const { error } = await supabase.from('tasks').insert(
+          mapped.map((t) => ({ project_id: this.selected, ...taskToDb(t, this.memberByName) }))
+        )
+        if (error) { this.notify(dbError('save the distributed tasks')); return }
+        const { data } = await supabase.from('tasks').select('*').eq('project_id', this.selected)
+        if (data) this.tasks = data.map((row) => taskFromDb(row, this.memberById))
+      }
       const calendar = useCalendarStore()
       const planned = planTaskEvents({
         tasks: mapped,
@@ -204,7 +444,7 @@ export const useProjectStore = defineStore('project', {
         events: calendar.events.filter((e) => e.project === this.selected && !e.id.startsWith('ai-task-')),
         today: this.today
       })
-      calendar.addPlannedTaskEvents({ project: this.selected, events: planned })
+      await calendar.addPlannedTaskEvents({ project: this.selected, events: planned })
       this.overviewStage = 'dashboard'
       this.notify(`Saved ${mapped.length} distributed tasks with ${planned.length} recommended work blocks.`)
     },

@@ -35,3 +35,8 @@ input,textarea,select{transition:box-shadow .18s var(--ease),border-color .18s v
 @media(prefers-reduced-motion:reduce){.event-dialog[open]{animation:none}}
 
 .calendar-event.compact{padding:5px 7px;justify-content:center}.calendar-event.compact strong{display:block;white-space:nowrap;text-overflow:ellipsis}.calendar-event.compact span,.calendar-event.compact small{display:none}
+.login-form .google-button{margin-top:26px;justify-content:center;gap:10px;background:#fff;border:1px solid #dce5eb;color:#3d4f5c}
+.login-form .google-button:hover{box-shadow:0 4px 14px #344a671f}
+.login-form .login-divider{display:flex;align-items:center;gap:12px;margin:22px 0 0;color:#83929f;font-size:.72rem;letter-spacing:.08em;text-transform:uppercase}
+.login-form .login-divider::before,.login-form .login-divider::after{content:"";flex:1;height:1px;background:#dce5eb}
+.login-form .login-success{color:#2f6b4f;margin:15px 0 0;font-size:.8125rem}
