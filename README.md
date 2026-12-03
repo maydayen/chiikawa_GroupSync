@@ -78,7 +78,7 @@ Open http://127.0.0.1:8000/api/v1/health or http://127.0.0.1:8000/docs. Only hea
 
 ## Try the design
 
-- Start on the sky-inspired welcome page. Choose **Find your flow** to meet Syncy on the demo sign-in page. Enter an optional first name and continue to the workspace; no password or real account is required.
+- Start on the off-white welcome page with five scattered glass cards. Select **See how it works** to arrange those same cards into a workspace, or **Scatter again** to replay. The checklist, schedule dates, and reminder respond to interaction. Choose **Find your flow** to meet Syncy on the demo sign-in page. Enter an optional first name and continue to the workspace; no password or real account is required.
 - Routes: `/#/` welcome, `/#/login` demo sign-in, `/#/dashboard`, `/#/tasks`, `/#/meetings`, `/#/budget`, and `/#/assistant`.
 - The rebuilt workspace uses compact glass navigation and one continuous white work surface. The Overview replaces the old hero and large statistic cards with a slim progress strip, weekly schedule, priority tasks, and a small Syncy panel.
 - Filter the overview schedule, change weeks, or select a day to update its agenda. Click an appointment to open that event directly in the full calendar. The overview previews weekdays from 08:00 to 18:00; the full schedule has all seven days and the complete 07:00–22:00 range.
