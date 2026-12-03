@@ -63,9 +63,9 @@ onBeforeUnmount(()=>{disposed=true;cancelMotion();window.removeEventListener('re
    </nav>
    <div class="welcome-intro">
     <span class="welcome-eyebrow"><Icon name="Sparkles" :size="14"/>A little less chaos. A lot more together.</span>
-    <h1>Great work.<br><span>Better together.</span></h1>
+    <h1>Less chaos.<br><span>More together.</span></h1>
     <p>One calm space for your group project.<br>Clear tasks, shared time, and a companion who keeps you in sync.</p>
-    <div class="welcome-hero-actions"><button ref="howButton" class="button welcome-primary" :disabled="arranging" :aria-expanded="organized" aria-controls="welcome-workspace" @click="arrangeCards(true)"><span class="how-play" aria-hidden="true">▷</span>{{arranging?'Bringing it together…':'See how it works'}}</button><RouterLink class="welcome-enter" to="/login">Find your flow</RouterLink><div class="hero-syncy"><Otter state="normal"/><span>Hi, I’m Syncy.</span></div></div>
+    <div class="welcome-hero-actions"><RouterLink class="button welcome-primary" to="/login">Find your flow</RouterLink><button ref="howButton" class="button welcome-demo-control" :disabled="arranging" :aria-expanded="organized" aria-controls="welcome-workspace" @click="arrangeCards(true)"><span class="how-play" aria-hidden="true">▷</span>{{arranging?'Bringing it together…':'See how it works'}}</button><div class="hero-syncy"><Otter state="normal"/><span>Hi, I’m Syncy.</span></div></div>
     <span class="welcome-caption">A shared plan. A little peace of mind.</span>
    </div>
    <div ref="composition" id="welcome-workspace" class="card-composition" :class="{'organized-workspace':organized}" :aria-busy="arranging">

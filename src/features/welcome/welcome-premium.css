@@ -11,7 +11,7 @@
 .welcome-premium .welcome-sky {
   position:relative;
   max-width:none;
-  min-height:980px;
+  min-height:900px;
   padding:26px clamp(24px,5vw,80px) 44px;
   background:linear-gradient(#f9fbfb1a,#fafbf9 98%),linear-gradient(90deg,#59769c07 1px,transparent 1px),linear-gradient(#59769c07 1px,transparent 1px);
   background-size:auto,48px 48px,48px 48px;
@@ -103,7 +103,7 @@
   position:relative;
   z-index:4;
   max-width:580px;
-  margin:131px auto 0;
+  margin:100px auto 0;
   text-align:center;
   animation:none;
   pointer-events:none;
@@ -303,7 +303,7 @@
 .card-team {
   --card-angle:-3deg;
   width:260px;
-  top:706px;
+  top:650px;
   left:calc(50% - 130px);
 }
 .float-card-heading {
@@ -1003,10 +1003,10 @@
 }
 @media(min-width:1600px) {
   .welcome-premium .welcome-sky {
-    min-height:1010px;
+    min-height:940px;
   }
   .welcome-premium .welcome-intro {
-    margin-top:148px;
+    margin-top:115px;
   }
   .card-deadlines {
     left:5%;
@@ -1025,7 +1025,7 @@
     top:526px;
   }
   .card-team {
-    top:733px;
+    top:680px;
   }
   .welcome-premium .welcome-sky.is-organized {
     min-height:0;
@@ -1502,4 +1502,36 @@
   .welcome-premium .welcome-primary:hover {
     transform:none;
   }
+}
+
+/* Keep the hero stable until the visitor explicitly plays the card transition. */
+.welcome-premium .welcome-sky::before { content:none; }
+.welcome-premium .welcome-intro { padding-bottom:0; }
+.welcome-premium .welcome-eyebrow { display:inline-flex; align-items:center; }
+.welcome-premium .welcome-caption { display:block; }
+.welcome-premium .welcome-demo-control {
+  min-height:48px; padding:13px 18px; border:1px solid #fff;
+  border-radius:11px; color:#425578; background:#ffffffb8;
+  box-shadow:0 4px 16px #344d7109; font-size:14px;
+  transition:transform .2s,box-shadow .2s,background .2s;
+}
+.welcome-premium .welcome-demo-control:hover { background:#fff; transform:translateY(-2px); box-shadow:0 7px 22px #344d7114; }
+.welcome-premium .welcome-demo-control:disabled { opacity:.7; transform:none; }
+.welcome-premium .how-play { color:#425578; border-color:#8094b75c; }
+.welcome-premium .hero-syncy { top:-32px; }
+@media(max-width:640px) {
+  .welcome-premium .welcome-demo-control { font-size:13px; min-height:44px; padding:11px 14px; }
+  .welcome-premium .hero-syncy { top:1px; }
+}
+@media(prefers-reduced-motion:reduce) { .welcome-premium .welcome-demo-control:hover { transform:none; } }
+
+.welcome-premium .audience-switch { display:flex; max-width:100%; }
+.welcome-premium .audience-switch button { border:1px solid transparent; border-radius:24px; background:transparent; transition:background .18s,box-shadow .18s; }
+.welcome-premium .audience-switch button:hover { background:#ffffff80; }
+.welcome-premium .audience-switch button.chosen { background:#fff; }
+@media(max-width:360px) {
+  .welcome-premium .welcome-brand { font-size:15px; }
+  .welcome-premium .nav-cta { font-size:11px; padding:9px 7px; }
+  .welcome-premium .hero-syncy { right:-62px; }
+  .welcome-premium .audience-switch button { padding:8px; }
 }
