@@ -1,0 +1,52 @@
+const API_BASE = String(import.meta.env.VITE_API_BASE_URL || '').replace(/\/$/, '')
+const ANALYSIS_ENDPOINT = `${API_BASE}/api/analysis`
+
+async function postAnalysis(payload) {
+  let response
+  try {
+    response = await fetch(ANALYSIS_ENDPOINT, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    })
+  } catch {
+    throw new Error('Could not reach the analysis server. Please check your connection and try again.')
+  }
+
+  let data = null
+  try {
+    data = await response.json()
+  } catch {
+    data = null
+  }
+
+  if (!response.ok) {
+    throw new Error(data?.error || `Analysis request failed (${response.status}).`)
+  }
+
+  return data
+}
+
+export async function analyzeDocumentForTasks(params) {
+  return postAnalysis({ action: 'analyze', ...params })
+}
+
+export async function refineTasksInConversation(params) {
+  return postAnalysis({ action: 'refine', ...params })
+}
+
+export async function verifySubmission(params) {
+  return postAnalysis({ action: 'verify', ...params })
+}
+
+export async function fetchProjectSignals(params) {
+  return postAnalysis({ action: 'signals', ...params })
+}
+
+export async function requestNudgeDraft(params) {
+  return postAnalysis({ action: 'nudge', ...params })
+}
+
+export async function requestProgressSummary(params) {
+  return postAnalysis({ action: 'summarize', ...params })
+}
