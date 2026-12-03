@@ -1,110 +1,154 @@
 <script setup>
-import { onMounted, ref } from 'vue'
+import { nextTick, onMounted, ref } from 'vue'
 import Icon from '../../components/Icon.vue'
 const cards = [
-  { id: 'deadlines', icon: 'CalendarClock', target: 'calendar',
-    title: 'Upcoming deadlines', accent: 'blue',
-    lines: ['Design review · Fri 10 AM', 'Final report · Mon 5 PM'] },
-  { id: 'schedule', icon: 'CalendarDays', target: 'calendar',
-    title: 'Weekly schedule', accent: 'lavender',
-    lines: ['Mon stand-up · Library, 2 PM', 'Wed workshop · Studio B'] },
-  { id: 'checklist', icon: 'ListTodo', target: 'tasks',
-    title: 'Project checklist', accent: 'mint',
-    lines: ['Draft outline — done', 'Collect survey data'] },
-  { id: 'reminder', icon: 'BellRing', target: 'reminders',
-    title: 'Reminder', accent: 'peach',
-    lines: ['Nudge Sarah about the slides', 'Book the recording room'] },
-  { id: 'team', icon: 'Users', target: 'team',
-    title: 'Team members', accent: 'rose',
-    lines: ['Yun, Aiman, Mei, Kiran', 'Everyone sees one plan'] }
+  { id: 'deadlines', target: 'deadlines', title: 'Upcoming deadlines',
+    bar: { text: 'Assignment', meta: 'Friday', tone: 'rose' }, foot: '2 tasks remaining' },
+  { id: 'schedule', target: 'schedule', title: 'Weekly schedule',
+    bars: [ { text: 'Team meeting', meta: '10:00', tone: 'blue' }, { text: 'Discussion', meta: '14:00', tone: 'lavender' } ] },
+  { id: 'checklist', target: 'checklist', title: 'Project checklist',
+    checks: [ { text: 'Research', done: true }, { text: 'UI design', done: true }, { text: 'Development', done: false } ] },
+  { id: 'reminder', target: 'reminder', title: 'Reminder',
+    bar: { text: 'Submit the proposal.', tone: 'amber' } },
+  { id: 'team', target: 'team', title: 'Team members',
+    people: [ { initials: 'A', tone: 'mint' }, { initials: 'M', tone: 'blue' }, { initials: 'H', tone: 'lavender' }, { initials: 'J', tone: 'peach' } ] }
 ]
-const sections = [
-  { key: 'calendar', icon: 'CalendarDays', name: 'Calendar', note: 'Deadlines and weekly events settle into one shared schedule.' },
-  { key: 'tasks', icon: 'ListTodo', name: 'Tasks', note: 'The checklist becomes a board where every step has an owner.' },
-  { key: 'reminders', icon: 'BellRing', name: 'Reminders', note: 'Little pings arrive at the right moment, never as a wall of messages.' },
-  { key: 'team', icon: 'Users', name: 'Team workspace', note: 'Your whole team lands in one calm, shared view of the work.' }
-]
-const settleSection = ref(null)
-const settled = ref(false)
-function settle() {
-  settled.value = true
-}
-function seeHowItWorks() {
-  settle()
-  requestAnimationFrame(() => {
-    document.querySelector('.welcome-settle .settle-anchor')?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+const heroCards = ref(null)
+const workspace = ref(null)
+const stage = ref('scatter') // scatter | settle | replay
+const flying = ref(null)
+const reducedMotion = typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+
+function playSettle() {
+  if (reducedMotion) { stage.value = 'settle'; return }
+  stage.value = 'settle'
+  const originBox = heroCards.value?.getBoundingClientRect()
+  requestAnimationFrame(async () => {
+    await nextTick()
+    // Capture each scattered card's on-screen position before the page scrolls.
+    const origins = new Map()
+    if (originBox) {
+      heroCards.value?.querySelectorAll('[data-card]').forEach(el => {
+        const box = el.getBoundingClientRect()
+        const rot = getComputedStyle(el).transform
+        origins.set(el.dataset.card, {
+          left: box.left + window.scrollX,
+          top: box.top + window.scrollY,
+          width: box.width,
+          rotate: rot && rot !== 'none' ? Math.round(Math.asin(new DOMMatrixReadOnly(rot).c) * 180 / Math.PI) : 0
+        })
+      })
+    }
+    workspace.value?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    if (!workspace.value) return
+    await nextTick()
+    // Fly each scattered card from its hero position to its slot in the panel.
+    flying.value = cards.map((card, i) => {
+      const slot = workspace.value?.querySelector(`[data-slot="${card.id}"]`)
+      const from = origins.get(card.id)
+      if (!slot || !from) return null
+      const slotBox = slot.getBoundingClientRect()
+      const slotLeft = slotBox.left + window.scrollX
+      const slotTop = slotBox.top + window.scrollY
+      return {
+        ...card,
+        left: from.left,
+        top: from.top,
+        dx: slotLeft - from.left,
+        dy: slotTop - from.top,
+        w: from.width,
+        rotate: from.rotate,
+        delay: i * 130
+      }
+    }).filter(Boolean)
+    const total = 1350 + cards.length * 130
+    setTimeout(() => { flying.value = null; stage.value = 'replay' }, total)
   })
 }
+function replay() {
+  stage.value = 'scatter'
+  flying.value = null
+  requestAnimationFrame(() => playSettle())
+}
+function seeHowItWorks() {
+  stage.value === 'scatter' ? playSettle() : replay()
+}
 onMounted(() => {
-  const el = settleSection.value
+  const el = workspace.value
   if (!el || typeof IntersectionObserver === 'undefined') return
   const observer = new IntersectionObserver(entries => {
     if (entries.some(entry => entry.isIntersecting)) {
-      settle()
+      if (stage.value === 'scatter') playSettle()
       observer.disconnect()
     }
-  }, { threshold: 0.3 })
+  }, { threshold: 0.35 })
   observer.observe(el)
 })
 </script>
 <template>
  <div class="welcome-page">
-  <section class="welcome-sky" :class="{ settled }">
+  <section class="welcome-sky">
    <nav class="welcome-nav" aria-label="Welcome navigation">
-    <RouterLink to="/" class="welcome-brand"><Icon name="RefreshCw" :size="20"/>GroupSync</RouterLink>
-    <div class="welcome-links"><button class="nav-link" type="button" @click="seeHowItWorks">How it works</button><RouterLink to="/login">Sign in</RouterLink></div>
-    <RouterLink to="/login" class="nav-cta">Explore the workspace</RouterLink>
+    <RouterLink to="/" class="welcome-brand"><span class="brand-gem" aria-hidden="true"></span>GroupSync</RouterLink>
+    <div class="welcome-links"><button class="nav-link" type="button" @click="seeHowItWorks">Features</button><span class="nav-dot" aria-hidden="true">·</span><button class="nav-link" type="button" @click="seeHowItWorks">About</button></div>
    </nav>
 
-   <div class="welcome-intro">
-    <span class="welcome-eyebrow"><Icon name="Sparkles" :size="15"/>A little less chaos. A lot more together.</span>
-    <h1>Great work.<br>Better together.</h1>
-    <p>One calm space for your group project.<br>Clear tasks, shared time, and a companion who keeps you in sync.</p>
-    <div class="welcome-actions">
-     <RouterLink to="/login" class="button welcome-primary">Find your flow</RouterLink>
-     <button class="welcome-how" type="button" @click="seeHowItWorks"><Icon name="Play" :size="15"/>See how it works</button>
+   <div class="hero-stage">
+    <div ref="heroCards" class="hero-cards" :class="{ gone: stage !== 'scatter' }" aria-hidden="true">
+     <div v-for="(card, i) in cards" :key="card.id" class="hero-card" :class="`pos-${i + 1}`" :data-card="card.id">
+      <strong>{{ card.title }}</strong>
+      <template v-if="card.bar"><span class="bar" :class="`tone-${card.bar.tone}`"><em>{{ card.bar.text }}</em><i v-if="card.bar.meta" aria-hidden="true"></i>{{ card.bar.meta }}</span></template>
+      <template v-if="card.bars"><span v-for="b in card.bars" :key="b.text" class="bar" :class="`tone-${b.tone}`"><em>{{ b.meta }}</em><i aria-hidden="true"></i>{{ b.text }}</span></template>
+      <ul v-if="card.checks" class="check-list">
+       <li v-for="c in card.checks" :key="c.text" :class="{ done: c.done }"><span class="check-box" aria-hidden="true">{{ c.done ? '☑' : '☐' }}</span>{{ c.text }}</li>
+      </ul>
+      <div v-if="card.people" class="people-row">
+       <span v-for="p in card.people" :key="p.initials" class="person" :class="`tone-${p.tone}`">{{ p.initials }}</span>
+      </div>
+     </div>
     </div>
-    <span class="welcome-caption">Explore the interactive demo. No account needed.</span>
-   </div>
 
-   <div class="hero-cards" aria-hidden="true">
-    <div v-for="(card, i) in cards" :key="card.id" class="hero-card" :class="`pos-${i + 1} accent-${card.accent}`" :data-card="card.id">
-     <span class="hero-card-icon"><Icon :name="card.icon" :size="17"/></span>
-     <strong>{{ card.title }}</strong>
-     <p v-for="line in card.lines" :key="line">{{ line }}</p>
+    <div class="welcome-intro">
+     <h1><span class="line-strong">Less chaos.</span><br><span class="line-soft">More together.</span></h1>
+     <p>Bring your team's tasks, schedules and<br>deadlines together.</p>
+     <button class="welcome-how" type="button" @click="seeHowItWorks">See how it works&nbsp;&rarr;</button>
     </div>
    </div>
-
-   <svg class="hero-mascot" viewBox="0 0 120 108" role="img" aria-label="Syncy, the GroupSync mascot">
-    <g class="mascot-body">
-     <circle cx="60" cy="46" r="40" fill="#1f2d59"/>
-     <ellipse cx="60" cy="58" rx="25" ry="22" fill="#f7f4ff" opacity=".94"/>
-     <circle class="mascot-dot dot-left" cx="49" cy="44" r="4.4" fill="#f7f4ff"/>
-     <circle class="mascot-dot dot-right" cx="71" cy="44" r="4.4" fill="#f7f4ff"/>
-     <path d="M56 56 Q60 53 64 56 Q65 58.5 60 61.5 Q55 58.5 56 56Z" fill="#1f2d59"/>
-     <circle class="mascot-beacon" cx="60" cy="11" r="5" fill="#8f9fe8"/>
-     <line x1="60" y1="16" x2="60" y2="6" stroke="#1f2d59" stroke-width="3.5" stroke-linecap="round"/>
-    </g>
-   </svg>
-   <span class="hero-mascot-note" aria-hidden="true">Syncy keeps an eye on things.</span>
   </section>
 
-  <section ref="settleSection" class="welcome-settle" aria-label="How it works">
+  <section class="welcome-settle" aria-label="How it works">
    <div class="settle-anchor"></div>
-   <div class="settle-head">
-    <span class="welcome-eyebrow"><Icon name="Sparkles" :size="15"/>From scattered to settled</span>
-    <h2>Everything snaps into place.</h2>
-    <p>Every card floating above finds its home in your workspace — in one calm, continuous motion.</p>
+   <div class="settle-head" :class="{ revealed: stage !== 'scatter' }">
+    <h2>Everything in sync.</h2>
+    <p>One workspace. One schedule. Everyone on the same page.</p>
+    <button v-if="stage === 'replay'" class="replay-button" type="button" @click="replay">
+     <Icon name="RotateCcw" :size="15"/>Replay animation
+    </button>
    </div>
-   <div class="settle-grid">
-    <div v-for="section in sections" :key="section.key" class="settle-card" :class="{ settled }" :data-slot="section.key">
-     <span class="settle-icon"><Icon :name="section.icon" :size="20"/></span>
-     <strong>{{ section.name }}</strong>
-     <p>{{ section.note }}</p>
-     <div class="settle-pop" :data-pop="section.key" aria-hidden="true"></div>
+
+   <div ref="workspace" class="workspace-panel" :class="{ revealed: stage !== 'scatter' }">
+    <div class="workspace-bar"><strong>Your team workspace</strong><span>This week</span></div>
+    <div class="workspace-grid">
+     <div v-for="card in cards" :key="card.id" class="slot" :data-slot="card.id" :class="{ filled: stage !== 'scatter' }">
+      <strong>{{ card.title }}</strong>
+      <template v-if="card.bar"><span class="bar" :class="`tone-${card.bar.tone}`"><em>{{ card.bar.text }}</em><i v-if="card.bar.meta" aria-hidden="true"></i>{{ card.bar.meta }}</span></template>
+      <template v-if="card.bars"><span v-for="b in card.bars" :key="b.text" class="bar" :class="`tone-${b.tone}`"><em>{{ b.meta }}</em><i aria-hidden="true"></i>{{ b.text }}</span></template>
+      <ul v-if="card.checks" class="check-list">
+       <li v-for="c in card.checks" :key="c.text" :class="{ done: c.done }"><span class="check-box" aria-hidden="true">{{ c.done ? '☑' : '☐' }}</span>{{ c.text }}</li>
+      </ul>
+      <div v-if="card.people" class="people-row">
+       <span v-for="p in card.people" :key="p.initials" class="person" :class="`tone-${p.tone}`">{{ p.initials }}</span>
+      </div>
+      <p v-if="card.foot" class="slot-foot">{{ card.foot }}</p>
+     </div>
     </div>
    </div>
-   <RouterLink class="button primary settle-cta" to="/login">Find your flow</RouterLink>
+
+   <div class="fly-layer" aria-hidden="true">
+    <div v-for="f in flying" :key="f.id" class="fly-card" :style="{ left: f.left + 'px', top: f.top + 'px', '--dx': f.dx + 'px', '--dy': f.dy + 'px', '--fw': f.w + 'px', '--fr': f.rotate + 'deg', animationDelay: f.delay + 'ms' }">
+     <strong>{{ f.title }}</strong>
+    </div>
+   </div>
   </section>
 
   <section class="welcome-companion" id="how-it-works">
@@ -121,7 +165,7 @@ onMounted(() => {
   </section>
 
   <footer class="welcome-footer">
-   <span class="welcome-brand"><Icon name="RefreshCw" :size="18"/>GroupSync</span>
+   <span class="welcome-brand"><span class="brand-gem" aria-hidden="true"></span>GroupSync</span>
    <span>Stay connected. Stay in sync.</span>
    <RouterLink to="/login">Enter demo</RouterLink>
   </footer>
