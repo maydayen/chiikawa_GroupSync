@@ -44,7 +44,7 @@ watch(() => route.path, () => {
 
 async function leave(){
  if(auth.isSignedIn)await auth.signOut()
- endDemoSession();profile.value=false;store.assistantOpen=false;store.unsubscribeRealtime()
+ endDemoSession();store.leaveDemoWorkspace();profile.value=false;store.unsubscribeRealtime()
  router.push('/')
 }
 </script>

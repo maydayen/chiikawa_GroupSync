@@ -7,6 +7,8 @@ import './experience.css'
 import './workspace.css'
 import { isDemoMode } from './services/supabase'
 import { hasDemoSession } from './stores/demoSession'
+import { installWorkspacePersistence } from './stores/workspacePersistence'
+import { workspaceRedirect } from './stores/onboarding'
 const routes = [
   {path:'/',component:()=>import('./features/welcome/WelcomePage.vue'),meta:{title:'Welcome',public:true}},
   {path:'/login',component:()=>import('./features/welcome/LoginPage.vue'),meta:{title:'Sign in',public:true}},
@@ -22,13 +24,28 @@ const routes = [
 const router=createRouter({history:createWebHashHistory(),routes,scrollBehavior:()=>({top:0})})
 router.afterEach(to=>{document.title=`${to.meta.title} · GroupSync`})
 
+const app = createApp(App)
+const pinia = createPinia()
+app.use(pinia)
+
+// Demo workspaces persist per-project context in localStorage; signed-in
+// shared workspaces persist in Supabase instead.
+if (isDemoMode) {
+  import('./stores/project').then(({ useProjectStore }) =>
+    import('./stores/calendar').then(({ useCalendarStore }) =>
+      installWorkspacePersistence(useProjectStore(pinia), useCalendarStore(pinia))
+    )
+  )
+}
+
 // Shared workspaces need a signed-in user; demo mode falls back to the
-// tab-scoped demo session flag.
+// tab-scoped demo session flag and the onboarding redirect guard.
 router.beforeEach(async (to) => {
   if (to.meta.public) return true
   if (isDemoMode) {
     if (!hasDemoSession()) return { path: '/login' }
-    return true
+    const { useProjectStore } = await import('./stores/project')
+    return workspaceRedirect(to, useProjectStore()) || true
   }
   const { useAuthStore } = await import('./stores/auth')
   const auth = useAuthStore()
@@ -36,4 +53,6 @@ router.beforeEach(async (to) => {
   if (!auth.isSignedIn) return { path: '/login' }
   return true
 })
-createApp(App).use(createPinia()).use(router).mount('#app')
+
+app.use(router)
+app.mount('#app')

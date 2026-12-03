@@ -1,5 +1,5 @@
 import { defineStore } from 'pinia'
-import { supabase, isDemoMode } from '../services/supabase'
+import { supabase, isDemoMode } from '../services/supabase.js'
 
 export const useAuthStore = defineStore('auth', {
   state: () => ({

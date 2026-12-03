@@ -1,7 +1,7 @@
 import { defineStore } from 'pinia'
-import { supabase, isDemoMode } from '../services/supabase'
-import { eventToDb, eventFromDb } from './supabaseMaps'
-import { planTaskEvents } from './planner'
+import { supabase, isDemoMode } from '../services/supabase.js'
+import { eventToDb, eventFromDb } from './supabaseMaps.js'
+import { planTaskEvents } from './planner.js'
 
 export const useCalendarStore=defineStore('calendar',{
  state:()=>({events:[

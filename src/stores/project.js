@@ -1,13 +1,13 @@
 import { defineStore } from 'pinia'
-import { progress, overdue, mascotState } from './metrics'
-import { useCalendarStore } from './calendar'
-import { planTaskEvents } from './planner'
-import { supabase, isDemoMode } from '../services/supabase'
-import { useAuthStore } from './auth'
+import { progress, overdue, mascotState } from './metrics.js'
+import { useCalendarStore } from './calendar.js'
+import { planTaskEvents } from './planner.js'
+import { supabase, isDemoMode } from '../services/supabase.js'
+import { useAuthStore } from './auth.js'
 import {
   taskToDb, taskFromDb, expenseToDb, expenseFromDb,
   colorForUser, initialsFor, normalizeEmail
-} from './supabaseMaps'
+} from './supabaseMaps.js'
 
 const BASE_MEMBERS = [
   { name: 'You', initials: 'YL', color: '#5c79a4' },
@@ -37,9 +37,9 @@ function dbError(action) {
 export const useProjectStore = defineStore('project', {
   state: () => ({
     displayName: '',
-    selected: 'campus',
+    selected: 'new-project',
     today: '2026-12-01',
-    overviewStage: 'initial',
+    overviewStage: 'setup',
     teamSize: 4,
     contributionDoc: { fileName: '', fileSize: 0, fileMimeType: '', fileBase64: '', content: '' },
     analysisMessages: [],
@@ -48,9 +48,11 @@ export const useProjectStore = defineStore('project', {
     analysisInteractionId: null,
     members: buildMembers(4),
     invites: [],
+    contexts: {},
     projects: [
-      { id: 'campus', name: 'Sustainable Campus', course: 'ENV302 · Group assignment', due: 'Dec 08, 2026', budget: 500 },
-      { id: 'studio', name: 'Design Studio', course: 'DES201 · Team project', due: 'Dec 15, 2026', budget: 200 }
+      { id: 'new-project', name: 'My project', course: 'Custom project', due: 'TBD', budget: 0, onboarded: false },
+      { id: 'campus', demo: true, onboarded: true, name: 'Sustainable Campus', course: 'ENV302 · Group assignment', due: 'Dec 08, 2026', budget: 500 },
+      { id: 'studio', demo: true, onboarded: true, name: 'Design Studio', course: 'DES201 · Team project', due: 'Dec 15, 2026', budget: 200 }
     ],
     tasks: [
       { id: 1, project: 'campus', title: 'Complete student survey analysis', owner: 'Amelia', due: '2026-11-30', status: 'In progress', priority: 'High' },
@@ -99,6 +101,16 @@ export const useProjectStore = defineStore('project', {
     }
   },
   actions: {
+    // ===== Per-project onboarding context (upstream feature) =====
+    captureContext() {
+      return JSON.parse(JSON.stringify({ overviewStage: this.overviewStage, teamSize: this.teamSize, members: this.members, contributionDoc: this.contributionDoc, analysisMessages: this.analysisMessages, distributedTasks: this.distributedTasks, analysisSummary: this.analysisSummary, analysisInteractionId: this.analysisInteractionId }))
+    },
+    switchContext(previous) {
+      if (previous) this.contexts[previous] = this.captureContext()
+      const context = this.contexts[this.selected]
+      if (context) Object.assign(this, context)
+      else Object.assign(this, { overviewStage: this.project?.onboarded ? 'dashboard' : 'setup', teamSize: 4, members: buildMembers(4), contributionDoc: { fileName: '', fileSize: 0, fileMimeType: '', fileBase64: '', content: '' }, analysisMessages: [], distributedTasks: [], analysisSummary: '', analysisInteractionId: null })
+    },
     notify(message) {
       this.notice = message
     },
@@ -134,7 +146,8 @@ export const useProjectStore = defineStore('project', {
         name: p.name,
         course: p.course || 'Custom project',
         due: p.due_date || 'TBD',
-        budget: Number(p.budget) || 0
+        budget: Number(p.budget) || 0,
+        onboarded: true
       }))
     },
 
@@ -158,11 +171,6 @@ export const useProjectStore = defineStore('project', {
           role: m.role
         }
       })
-      // Keep a local friendly alias for the signed-in user so UI copy like
-      // "You" still works without every row saying their account name.
-      const auth = useAuthStore()
-      const me = this.members.find((m) => m.id === auth.user?.id)
-      if (me) this.myMemberName = me.name
       this.invites = (invitesRes.data || []).map((i) => ({ id: i.id, email: i.email }))
       const byId = this.memberById
       this.tasks = (tasksRes.data || []).map((row) => taskFromDb(row, byId))
@@ -202,7 +210,11 @@ export const useProjectStore = defineStore('project', {
     },
 
     async selectProject(id) {
-      if (isDemoMode) { this.selected = id; return }
+      if (isDemoMode) {
+        this.switchContext(id)
+        this.selected = id
+        return
+      }
       this.unsubscribeRealtime()
       this.selected = id
       await this.loadProjectData(id)
@@ -213,16 +225,25 @@ export const useProjectStore = defineStore('project', {
       const cleanName = String(name || '').trim()
       if (!cleanName) return null
       if (isDemoMode) {
-        const id = `project-${Date.now()}`
+        const id = `project-${crypto.randomUUID()}`
         this.projects.push({
           id,
           name: cleanName,
           course: course || 'Custom project',
           due: due || 'TBD',
-          budget: Math.max(0, Math.round(Number(budget) * 100) / 100 || 0)
+          budget: Math.max(0, Math.round(Number(budget) * 100) / 100 || 0),
+          onboarded: false
         })
+        // A newly created project starts with a clean slate: no demo tasks,
+        // expenses, or events may bleed into it from the sample workspace.
+        this.switchContext(this.selected)
         this.selected = id
-        this.overviewStage = 'initial'
+        this.overviewStage = 'setup'
+        this.contributionDoc = { fileName: '', fileSize: 0, fileMimeType: '', fileBase64: '', content: '' }
+        this.analysisMessages = []
+        this.distributedTasks = []
+        this.analysisSummary = ''
+        this.analysisInteractionId = null
         this.notify(`Created ${cleanName}. Set up the document and team to start.`)
         return id
       }
@@ -245,7 +266,7 @@ export const useProjectStore = defineStore('project', {
       if (memberError) this.notify(dbError('add you to the new project'))
       await this.loadProjects()
       await this.selectProject(data.id)
-      this.overviewStage = 'initial'
+      this.overviewStage = 'setup'
       this.notify(`Created ${cleanName}. Invite your team to start.`)
       return data.id
     },
@@ -390,14 +411,16 @@ export const useProjectStore = defineStore('project', {
       if (isDemoMode) this.members = buildMembers(n)
     },
     saveContributionSetup({ fileName = '', fileSize = 0, fileMimeType = '', fileBase64 = '', content = '', teamSize = 4 }) {
+      if (!String(content).trim() && !fileBase64) return false
       this.contributionDoc = { fileName, fileSize, fileMimeType, fileBase64, content }
       this.setTeamSize(teamSize)
       this.analysisMessages = []
       this.distributedTasks = []
       this.analysisSummary = ''
       this.analysisInteractionId = null
-      this.overviewStage = 'dashboard'
+      this.overviewStage = 'analysis'
       this.notify(`Starting AI analysis for ${this.teamSize} ${this.teamSize === 1 ? 'person' : 'people'}.`)
+      return true
     },
     addDistributedTask() {
       const owner = this.members[this.distributedTasks.length % this.members.length]?.name || 'You'
@@ -416,6 +439,12 @@ export const useProjectStore = defineStore('project', {
     },
     async applyDistributedTasksToProject() {
       if (!this.distributedTasks.length) return
+      // Mark the project onboarded synchronously: route guards and tests may
+      // read the flag before the async persistence steps settle.
+      if (this.project) this.project.onboarded = true
+      this.overviewStage = 'dashboard'
+      // Replace only this project's tasks: AI-generated tasks must never mix
+      // with demo data, and demo tasks must not override generated ones.
       const mapped = this.distributedTasks.map((t, i) => ({
         id: Date.now() + i,
         project: this.selected,
@@ -445,9 +474,9 @@ export const useProjectStore = defineStore('project', {
         today: this.today
       })
       await calendar.addPlannedTaskEvents({ project: this.selected, events: planned })
-      this.overviewStage = 'dashboard'
       this.notify(`Saved ${mapped.length} distributed tasks with ${planned.length} recommended work blocks.`)
     },
+    leaveDemoWorkspace() { this.assistantOpen = false },
     resetNotice() {
       this.notice = ''
     }
