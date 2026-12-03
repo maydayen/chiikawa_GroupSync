@@ -128,8 +128,9 @@ async function sendFollowUp(textOverride) {
 }
 
 function backToSetup() {
-  s.setOverviewStage('setup')
-  router.push('/dashboard')
+  // Keep the analysis stage: setup must redirect back here after resubmitting,
+  // while the route guard still blocks un-onboarded projects from reaching us.
+  router.push('/setup')
 }
 
 function saveToProject() {

@@ -255,7 +255,7 @@ function resetForm() {
             type="button"
             class="group-switcher-pill"
             :class="{ active: s.selected === p.id }"
-            @click="s.selected = p.id"
+            @click="s.selectProject(p.id)"
           >
             {{ p.name }}
           </button>

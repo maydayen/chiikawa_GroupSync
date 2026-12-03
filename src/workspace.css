@@ -337,4 +337,22 @@ body:has(.workspace-shell) {
     .workspace-shell .page-footer {
         padding-bottom: 75px;
     }
-}
+}/* Team invites */
+.team-manage{margin-top:8px}
+.invite-form label{display:block;font-size:.72rem;font-weight:600;color:#64748b;margin:8px 0 4px}
+.invite-form input{width:100%;font-size:.8rem;padding:7px 9px;border:1px solid #dbe3ea;border-radius:8px;background:#fff}
+.invite-form .button{margin-top:8px;font-size:.78rem;padding:7px 12px}
+.invite-list{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.invite-chip{display:inline-flex;align-items:center;gap:4px;font-size:.7rem;background:#eef2f7;border:1px solid #dce5eb;border-radius:999px;padding:3px 8px;color:#52657a;max-width:100%;overflow:hidden;text-overflow:ellipsis}
+.invite-remove{display:inline-flex;border:0;background:none;cursor:pointer;color:#8496a8;padding:1px}
+.invite-avatar{opacity:.55;border:1px dashed #b9c6d4;background:#eef2f7!important;color:#7a8ba0}
+/* New project page */
+.new-project-page{display:grid;gap:20px;max-width:860px}
+.new-project-page .invite-row{display:flex;gap:10px;align-items:center}
+.new-project-page .invite-row input{flex:1;font-size:14px;padding:10px 12px;border:1px solid #e2e8ec;border-radius:8px;background:#fafbfb}
+.new-project-page .invite-error{font-size:13px;color:#9b3943;margin:10px 0 0}
+.new-project-page .invite-hint{font-size:13px;color:#67798a;margin:10px 0 0}
+.new-project-page .invite-chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
+.new-project-page .create-actions{display:flex;justify-content:flex-end;gap:10px}
+.project-delete-btn{color:#9b5e5e;margin-top:-2px}
+.project-delete-btn:hover{background:#fdf2f2;color:#9b3943}
