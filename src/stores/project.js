@@ -211,8 +211,12 @@ export const useProjectStore = defineStore('project', {
 
     async selectProject(id) {
       if (isDemoMode) {
-        this.switchContext(id)
+        // Save the outgoing project's context first, then select so
+        // switchContext restores the target project's own state.
+        const previous = this.selected
+        if (previous !== id) this.switchContext(previous)
         this.selected = id
+        if (previous !== id) this.switchContext(null)
         return
       }
       this.unsubscribeRealtime()

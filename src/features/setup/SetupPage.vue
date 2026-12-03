@@ -199,9 +199,8 @@ function goBack() {
         <button type="button" class="setup-back" @click="goBack"><Icon name="ArrowLeft" :size="14" />Back</button>
         <span class="setup-workspace-pill">{{ mode === 'create' ? 'New project' : (s.project?.name || 'Workspace') }}</span>
       </div>
-
-      <h1 class="setup-title">{{ mode === 'create' ? 'Start a project with Syncy' : 'Put your document & choose your team' }}</h1>
-      <p class="setup-subtitle">{{ mode === 'create' ? 'Name your project, upload or paste the brief, invite teammates, and Syncy turns it into a plan.' : 'Upload or paste your assignment brief, then set how many people are in one team.' }}</p>
+      <h1 class="setup-title">Put your document &amp; choose your team</h1>
+      <p class="setup-subtitle">Upload or paste your assignment brief, then set how many people are in one team.</p>
 
       <div v-if="mode === 'create'" class="setup-section">
         <div class="form-grid">

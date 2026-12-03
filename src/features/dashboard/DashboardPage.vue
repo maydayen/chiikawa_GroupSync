@@ -128,7 +128,7 @@ const statusClass = (t) =>
             type="button"
             class="preview-today"
             :style="s.selected === p.id ? 'background: #2b3438; color: #fff; border-color: #2b3438; font-weight: 500;' : ''"
-            @click="s.selected = p.id"
+            @click="s.selectProject(p.id)"
           >
             {{ p.name }}
           </button>

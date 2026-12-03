@@ -10,7 +10,8 @@ function setup(){setActivePinia(createPinia());const p=useProjectStore(),c=useCa
 const route=path=>({path,meta:{public:path==='/'}})
 test('fresh workspace and stale demo flags cannot bypass onboarding',()=>{
  const {p}=setup();assert.equal(p.projectTasks.length,0);assert.equal(p.projectExpenses.length,0)
- assert.equal(workspaceRedirect(route('/tasks'),p),'/dashboard');assert.equal(workspaceRedirect(route('/'),p),null)
+ // New users with no setup land on the setup screen, never the analysis.
+ assert.equal(workspaceRedirect(route('/tasks'),p),'/setup');assert.equal(workspaceRedirect(route('/'),p),null)
  assert.equal(p.saveContributionSetup({content:'   '}),false)
  assert.equal(p.saveContributionSetup({content:'Build a campus accessibility app',teamSize:3}),true)
  assert.equal(p.project.onboarded,false);assert.equal(workspaceRedirect(route('/dashboard'),p),'/analysis')
@@ -30,7 +31,8 @@ test('AI results create tasks and schedule without importing samples, survive re
  await nextTick();const fresh=setup();installWorkspacePersistence(fresh.p,fresh.c,storage)
  assert.equal(fresh.p.selected,id);assert.equal(fresh.p.projectTasks[0].title,'Audit accessible routes');assert.equal(fresh.p.project.onboarded,true)
  fresh.p.addProject({name:'Second project'});assert.equal(fresh.p.projectTasks.length,0);assert.equal(fresh.p.distributedTasks.length,0)
- assert.equal(workspaceRedirect(route('/tasks'),fresh.p),'/dashboard')
+ // A brand-new un-onboarded project sends the user back to setup.
+ assert.equal(workspaceRedirect(route('/tasks'),fresh.p),'/setup')
 })
 test('uploaded requirements enter analysis and malformed saved JSON starts safely',()=>{
  const {p,c}=setup();installWorkspacePersistence(p,c,{getItem:()=>'{broken',setItem:()=>{}})
