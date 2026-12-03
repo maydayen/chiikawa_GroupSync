@@ -8,15 +8,7 @@ import { isDemoMode } from './services/supabase'
 import Icon from './components/Icon.vue'
 import Otter from './components/Otter.vue'
 const store=useProjectStore(),auth=useAuthStore(),route=useRoute(),router=useRouter(),menu=ref(false),notifications=ref(false),profile=ref(false),teamPanel=ref(false)
-const newProjectOpen=ref(false),npName=ref(''),npCourse=ref(''),npDue=ref(''),npBudget=ref(0)
-const inviteEmail=ref(''),inviting=ref(false)
 const showNewProject=computed(()=>!route.meta.public)
-function createProject(){
- store.addProject({name:npName.value,course:npCourse.value,due:npDue.value,budget:npBudget.value}).then((id)=>{
- if(!id){store.notify('Give the new project a name.');return}
- newProjectOpen.value=false;npName.value='';npCourse.value='';npDue.value='';npBudget.value=0;menu.value=false
- })
-}
 function switchProject(event){store.selectProject(event.target.value)}
 async function sendInvite(){
  if(!inviteEmail.value.trim())return
@@ -64,14 +56,7 @@ async function leave(){
     <aside class="sidebar" :class="{open:menu}" @keydown.esc="menu=false">
     <div class="workspace-brand-row"><RouterLink to="/dashboard" class="brand" @click="menu=false"><span class="brand-mark"><Icon name="RefreshCw" :size="18"/></span>GroupSync</RouterLink><button class="icon-button sidebar-close" aria-label="Close navigation" @click="menu=false"><Icon name="X" :size="16"/></button></div>
     <label class="project-picker"><span class="project-tile"><Icon name="Sprout" :size="16"/></span><span><span class="sr-only">Switch project</span><select :value="store.selected" @change="switchProject" @click="menu=false"><option v-for="p in store.projects" :key="p.id" :value="p.id">{{p.name}}</option></select><small>{{store.project.course.split(' · ')[0]}} · Team workspace</small></span></label>
-    <button v-if="showNewProject" class="sidebar-help project-new-btn" @click="newProjectOpen=!newProjectOpen"><Icon :name="newProjectOpen?'X':'Plus'" :size="17"/>{{newProjectOpen?'Cancel new project':'New project'}}</button>
-    <form v-if="newProjectOpen" class="new-project-form" @submit.prevent="createProject">
-      <label>Project name<input v-model="npName" required maxlength="60" placeholder="e.g. Robotics competition"></label>
-      <label>Course or label<input v-model="npCourse" maxlength="60" placeholder="Optional"></label>
-      <label>Deadline<input v-model="npDue" type="date" :min="store.today"></label>
-      <label>Budget (RM)<input v-model.number="npBudget" type="number" min="0" step="0.01" placeholder="0.00"></label>
-      <button class="button primary" type="submit">Create project</button>
-    </form>
+    <RouterLink v-if="showNewProject" to="/projects/new" class="sidebar-help project-new-btn" @click="menu=false"><Icon name="Plus" :size="17"/>New project</RouterLink>
     <p class="workspace-label">Workspace</p>
     <nav aria-label="Main navigation"><RouterLink v-for="[path,icon,label] in nav" :key="path" :to="path" @click="menu=false"><Icon :name="icon" :size="17"/><span>{{label}}</span><span v-if="path==='/tasks' && store.late.length" class="nav-count">{{store.late.length}}</span></RouterLink></nav>
     <div class="sidebar-secondary"><p class="workspace-label">Your team</p><div class="sidebar-people"><span v-for="m in store.members" :key="m.id||m.name" class="avatar" :style="{background:m.color}" :title="m.name">{{m.initials}}</span><span v-for="i in store.invites" :key="i.id" class="avatar invite-avatar" :title="`Invited: ${i.email}`"><Icon name="Clock" :size="12"/></span></div><span class="team-meta">{{store.members.length}} {{store.members.length===1?'member':'members'}}<template v-if="store.invites.length"> · {{store.invites.length}} invited</template> · One shared space</span>
