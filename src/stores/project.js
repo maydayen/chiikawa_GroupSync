@@ -29,6 +29,7 @@ export const useProjectStore = defineStore('project', {
     selected: 'campus',
     today: '2026-12-01',
     overviewStage: 'initial',
+    onboarded: false,
     teamSize: 4,
     contributionDoc: { fileName: '', fileSize: 0, fileMimeType: '', fileBase64: '', content: '' },
     analysisMessages: [],
@@ -68,6 +69,7 @@ export const useProjectStore = defineStore('project', {
     project: (s) => s.projects.find((p) => p.id === s.selected),
     projectTasks: (s) => s.tasks.filter((t) => t.project === s.selected),
     projectExpenses: (s) => s.expenses.filter((e) => e.project === s.selected),
+    needsOnboarding: (s) => !s.onboarded && !s.distributedTasks.length && !s.projectTasks.length,
     completion() {
       return progress(this.projectTasks)
     },
@@ -146,7 +148,15 @@ export const useProjectStore = defineStore('project', {
         budget: Math.max(0, Math.round(Number(budget) * 100) / 100 || 0)
       })
       this.selected = id
+      // A newly created project starts with a clean slate: no demo tasks,
+      // expenses, or events may bleed into it from the sample workspace.
       this.overviewStage = 'initial'
+      this.onboarded = false
+      this.contributionDoc = { fileName: '', fileSize: 0, fileMimeType: '', fileBase64: '', content: '' }
+      this.analysisMessages = []
+      this.distributedTasks = []
+      this.analysisSummary = ''
+      this.analysisInteractionId = null
       this.notify(`Created ${cleanName}. Set up the document and team to start.`)
       return id
     },
@@ -165,7 +175,7 @@ export const useProjectStore = defineStore('project', {
       this.distributedTasks = []
       this.analysisSummary = ''
       this.analysisInteractionId = null
-      this.overviewStage = 'dashboard'
+      this.onboarded = true
       this.notify(`Starting AI analysis for ${this.teamSize} ${this.teamSize === 1 ? 'person' : 'people'}.`)
     },
     addDistributedTask() {
@@ -185,6 +195,8 @@ export const useProjectStore = defineStore('project', {
     },
     applyDistributedTasksToProject() {
       if (!this.distributedTasks.length) return
+      // Replace only this project's tasks: AI-generated tasks must never mix
+      // with demo data, and demo tasks must not override generated ones.
       const remaining = this.tasks.filter((t) => t.project !== this.selected)
       const mapped = this.distributedTasks.map((t, i) => ({
         id: Date.now() + i,
@@ -207,6 +219,18 @@ export const useProjectStore = defineStore('project', {
       calendar.addPlannedTaskEvents({ project: this.selected, events: planned })
       this.overviewStage = 'dashboard'
       this.notify(`Saved ${mapped.length} distributed tasks with ${planned.length} recommended work blocks.`)
+    },
+    leaveDemoWorkspace() {
+      // Returning to the welcome page resets the session so the onboarding
+      // flow starts fresh instead of landing on the demo dashboard.
+      this.overviewStage = 'initial'
+      this.onboarded = false
+      this.selected = 'campus'
+      this.contributionDoc = { fileName: '', fileSize: 0, fileMimeType: '', fileBase64: '', content: '' }
+      this.analysisMessages = []
+      this.distributedTasks = []
+      this.analysisSummary = ''
+      this.analysisInteractionId = null
     },
     resetNotice() {
       this.notice = ''

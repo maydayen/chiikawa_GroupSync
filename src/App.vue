@@ -32,7 +32,7 @@ watch(() => route.path, () => {
     profile.value = false
 }, { flush: 'post' })
 
-function leave(){endDemoSession();profile.value=false;store.assistantOpen=false}
+function leave(){endDemoSession();store.leaveDemoWorkspace();profile.value=false;store.assistantOpen=false}
 </script>
 <template>
     <RouterView v-if="route.meta.public"/>
