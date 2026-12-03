@@ -68,43 +68,6 @@ const NUDGE_FORMAT = {
   }
 }
 
-const DRAFT_SUMMARY_FORMAT = {
-  type: 'text',
-  mime_type: 'application/json',
-  schema: {
-    type: 'object',
-    properties: {
-      reply: { type: 'string', description: '2-4 sentence overview of what the draft covers and its completeness.' },
-      workItems: {
-        type: 'array',
-        description: 'The concrete pieces of work the draft already contains, e.g. "Calculations for short line model", "Two results tables".',
-        items: {
-          type: 'object',
-          properties: {
-            title: { type: 'string', description: 'Short label of the completed work item.' },
-            detail: { type: 'string', description: 'One sentence describing what was actually done.' }
-          },
-          required: ['title']
-        }
-      },
-      nextSteps: {
-        type: 'array',
-        description: 'The remaining work the user still needs to do to finish the submission, derived from rubric gaps and missing sections.',
-        items: {
-          type: 'object',
-          properties: {
-            title: { type: 'string', description: 'Short label of the remaining work.' },
-            detail: { type: 'string', description: 'One sentence on what to produce.' }
-          },
-          required: ['title']
-        }
-      }
-    },
-    reply: { type: 'string' },
-    required: ['reply', 'workItems']
-  }
-}
-
 const SUMMARY_FORMAT = {
   type: 'text',
   mime_type: 'application/json',
