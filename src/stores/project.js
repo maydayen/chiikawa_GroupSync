@@ -39,6 +39,9 @@ export const useProjectStore = defineStore('project', {
     displayName: '',
     selected: 'new-project',
     today: '2026-12-01',
+    // Onboarding stage tracked PER PROJECT: seeded projects open straight on
+    // the dashboard; only newly created ones start in setup.
+    overviewStages: { 'new-project': 'setup', campus: 'dashboard', studio: 'dashboard' },
     overviewStage: 'setup',
     teamSize: 4,
     contributionDoc: { fileName: '', fileSize: 0, fileMimeType: '', fileBase64: '', content: '' },
@@ -53,8 +56,7 @@ export const useProjectStore = defineStore('project', {
       { id: 'new-project', name: 'My project', course: 'Custom project', due: 'TBD', budget: 0, onboarded: false },
       { id: 'campus', demo: true, onboarded: true, name: 'Sustainable Campus', course: 'ENV302 · Group assignment', due: 'Dec 08, 2026', budget: 500 },
       { id: 'studio', demo: true, onboarded: true, name: 'Design Studio', course: 'DES201 · Team project', due: 'Dec 15, 2026', budget: 200 }
-    ],
-    tasks: [
+    ],    tasks: [
       { id: 1, project: 'campus', title: 'Complete student survey analysis', owner: 'Amelia', due: '2026-11-30', status: 'In progress', priority: 'High' },
       { id: 2, project: 'campus', title: 'Design the final presentation', owner: 'You', due: '2026-12-03', status: 'In progress', priority: 'High' },
       { id: 3, project: 'campus', title: 'Write sustainability recommendations', owner: 'Marcus', due: '2026-12-04', status: 'To do', priority: 'Medium' },
@@ -102,14 +104,22 @@ export const useProjectStore = defineStore('project', {
   },
   actions: {
     // ===== Per-project onboarding context (upstream feature) =====
+    // The stage getter/setter keeps overviewStage in sync with the
+    // per-project overviewStages map, so switching projects never leaks
+    // one project's stage into another.
     captureContext() {
-      return JSON.parse(JSON.stringify({ overviewStage: this.overviewStage, teamSize: this.teamSize, members: this.members, contributionDoc: this.contributionDoc, analysisMessages: this.analysisMessages, distributedTasks: this.distributedTasks, analysisSummary: this.analysisSummary, analysisInteractionId: this.analysisInteractionId }))
+      return JSON.parse(JSON.stringify({ teamSize: this.teamSize, members: this.members, contributionDoc: this.contributionDoc, analysisMessages: this.analysisMessages, distributedTasks: this.distributedTasks, analysisSummary: this.analysisSummary, analysisInteractionId: this.analysisInteractionId }))
     },
     switchContext(previous) {
       if (previous) this.contexts[previous] = this.captureContext()
       const context = this.contexts[this.selected]
       if (context) Object.assign(this, context)
-      else Object.assign(this, { overviewStage: this.project?.onboarded ? 'dashboard' : 'setup', teamSize: 4, members: buildMembers(4), contributionDoc: { fileName: '', fileSize: 0, fileMimeType: '', fileBase64: '', content: '' }, analysisMessages: [], distributedTasks: [], analysisSummary: '', analysisInteractionId: null })
+      else Object.assign(this, { teamSize: this.project?.onboarded ? this.teamSize : 4, members: buildMembers(4), contributionDoc: { fileName: '', fileSize: 0, fileMimeType: '', fileBase64: '', content: '' }, analysisMessages: [], distributedTasks: [], analysisSummary: '', analysisInteractionId: null })
+      this.overviewStage = this.overviewStages[this.selected] || (this.project?.onboarded ? 'dashboard' : 'setup')
+    },
+    setOverviewStage(stage) {
+      this.overviewStage = stage
+      this.overviewStages[this.selected] = stage
     },
     notify(message) {
       this.notice = message
@@ -149,6 +159,10 @@ export const useProjectStore = defineStore('project', {
         budget: Number(p.budget) || 0,
         onboarded: true
       }))
+      // Shared projects are always fully onboarded: dashboard stage per project.
+      for (const project of this.projects) {
+        if (!this.overviewStages[project.id]) this.overviewStages[project.id] = 'dashboard'
+      }
     },
 
     async loadProjectData(projectId) {
@@ -242,6 +256,7 @@ export const useProjectStore = defineStore('project', {
         // expenses, or events may bleed into it from the sample workspace.
         this.switchContext(this.selected)
         this.selected = id
+        this.overviewStages[id] = 'setup'
         this.overviewStage = 'setup'
         this.contributionDoc = { fileName: '', fileSize: 0, fileMimeType: '', fileBase64: '', content: '' }
         this.analysisMessages = []
@@ -270,6 +285,7 @@ export const useProjectStore = defineStore('project', {
       if (memberError) this.notify(dbError('add you to the new project'))
       await this.loadProjects()
       await this.selectProject(data.id)
+      this.overviewStages[data.id] = 'setup'
       this.overviewStage = 'setup'
       this.notify(`Created ${cleanName}. Invite your team to start.`)
       return data.id
@@ -406,9 +422,6 @@ export const useProjectStore = defineStore('project', {
       await supabase.from('project_invites').delete().eq('id', id)
     },
 
-    setOverviewStage(stage) {
-      this.overviewStage = stage
-    },
     setTeamSize(count) {
       const n = Math.max(1, Math.min(12, Number(count) || 4))
       this.teamSize = n
@@ -423,6 +436,7 @@ export const useProjectStore = defineStore('project', {
       this.analysisSummary = ''
       this.analysisInteractionId = null
       this.overviewStage = 'analysis'
+      this.overviewStages[this.selected] = 'analysis'
       this.notify(`Starting AI analysis for ${this.teamSize} ${this.teamSize === 1 ? 'person' : 'people'}.`)
       return true
     },
@@ -447,6 +461,7 @@ export const useProjectStore = defineStore('project', {
       // read the flag before the async persistence steps settle.
       if (this.project) this.project.onboarded = true
       this.overviewStage = 'dashboard'
+      this.overviewStages[this.selected] = 'dashboard'
       // Replace only this project's tasks: AI-generated tasks must never mix
       // with demo data, and demo tasks must not override generated ones.
       const mapped = this.distributedTasks.map((t, i) => ({

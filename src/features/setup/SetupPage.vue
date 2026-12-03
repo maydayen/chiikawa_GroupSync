@@ -189,6 +189,15 @@ async function continueToAnalysis() {
 function goBack() {
   router.push(mode.value === 'create' ? '/dashboard' : '/dashboard')
 }
+
+function skipSetup() {
+  // Skip keeps the project empty (0 tasks, 0 expenses, 0 events, RM 0) and
+  // unlocks every workspace tab immediately.
+  s.setOverviewStage('dashboard')
+  if (s.project && !s.project.onboarded) s.project.onboarded = true
+  s.notify('Setup skipped. You can add tasks, events, and expenses anytime — or return via "Edit document & team".')
+  router.push('/dashboard')
+}
 </script>
 <template>
   <div class="setup-page">
@@ -304,6 +313,7 @@ function goBack() {
 
       <div class="setup-actions">
         <button type="button" class="setup-ghost" @click="goBack">Back</button>
+        <button v-if="mode === 'create'" type="button" class="setup-ghost" @click="skipSetup">Skip setup</button>
         <button type="button" class="setup-primary" :disabled="saving || !canContinue" @click="continueToAnalysis">
           {{ saving ? 'Preparing analysis…' : 'Continue to analysis' }}
           <Icon name="ArrowRight" :size="15" />
