@@ -62,3 +62,8 @@ main{padding-inline:var(--page-gutter);width:100%;min-width:0}.topbar{padding-in
 .status-control .status-select{background-image:none;cursor:pointer;padding-right:30px!important;width:100%}
 .status-chevron{position:absolute;right:9px;top:50%;transform:translateY(-50%);pointer-events:none;color:#526078}
 @media(max-width:760px){.status-control{width:100%}}
+.group-switcher-bar { display: flex; align-items: center; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
+.group-switcher-label { font-size: 13px; color: #7d878c; font-weight: 500; }
+.group-switcher-pill { appearance: none; border: 1px solid #d5dcdf; background: #ffffff; color: #2b3438; border-radius: 999px; padding: 6px 14px; font-size: 13px; font-weight: 500; line-height: 1.2; cursor: pointer; transition: all 0.15s ease; }
+.group-switcher-pill:hover { background: #f3f6f7; border-color: #b8c2c7; }
+.group-switcher-pill.active { background: #2b3438; color: #ffffff; border-color: #2b3438; font-weight: 600; }
