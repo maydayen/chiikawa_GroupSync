@@ -303,6 +303,28 @@ export const useProjectStore = defineStore('project', {
       return true
     },
 
+    async deleteProject(id) {
+      const target = this.projects.find((p) => p.id === id)
+      if (!target) return false
+      if (!isDemoMode) {
+        const { error } = await supabase.from('projects').delete().eq('id', id)
+        if (error) { this.notify(dbError('delete the project')); return false }
+      }
+      this.projects = this.projects.filter((p) => p.id !== id)
+      this.tasks = this.tasks.filter((t) => t.project !== id)
+      this.expenses = this.expenses.filter((e) => e.project !== id)
+      delete this.contexts[id]
+      delete this.overviewStages[id]
+      useCalendarStore().events = useCalendarStore().events.filter((e) => e.project !== id)
+      if (this.realtimeChannel) this.unsubscribeRealtime()
+      if (this.selected === id) {
+        const fallback = this.projects[0]
+        if (fallback) await this.selectProject(fallback.id)
+      }
+      this.notify(`Deleted ${target.name}.`)
+      return true
+    },
+
     // ===== Tasks =====
     async addTask(task) {
       if (isDemoMode) {

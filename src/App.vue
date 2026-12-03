@@ -10,6 +10,14 @@ import Otter from './components/Otter.vue'
 const store=useProjectStore(),auth=useAuthStore(),route=useRoute(),router=useRouter(),menu=ref(false),notifications=ref(false),profile=ref(false),teamPanel=ref(false)
 const showNewProject=computed(()=>!route.meta.public)
 function switchProject(event){store.selectProject(event.target.value)}
+// Demo-seeded workspaces are part of the sample content; user-created
+// projects (demo mode) and any shared project can be deleted.
+const canDeleteProject=computed(()=>store.projects.length>1&&(!isDemoMode||!store.project?.demo))
+async function confirmDelete(){
+ const name=store.project?.name||'this project'
+ if(!window.confirm(`Delete "${name}"? Its tasks, expenses, and schedule will be removed for everyone.`))return
+ await store.deleteProject(store.selected)
+}
 async function sendInvite(){
  if(!inviteEmail.value.trim())return
  inviting.value=true
@@ -56,6 +64,7 @@ async function leave(){
     <aside class="sidebar" :class="{open:menu}" @keydown.esc="menu=false">
     <div class="workspace-brand-row"><RouterLink to="/dashboard" class="brand" @click="menu=false"><span class="brand-mark"><Icon name="RefreshCw" :size="18"/></span>GroupSync</RouterLink><button class="icon-button sidebar-close" aria-label="Close navigation" @click="menu=false"><Icon name="X" :size="16"/></button></div>
     <label class="project-picker"><span class="project-tile"><Icon name="Sprout" :size="16"/></span><span><span class="sr-only">Switch project</span><select :value="store.selected" @change="switchProject" @click="menu=false"><option v-for="p in store.projects" :key="p.id" :value="p.id">{{p.name}}</option></select><small>{{store.project.course.split(' · ')[0]}} · Team workspace</small></span></label>
+    <button v-if="canDeleteProject" class="sidebar-help project-delete-btn" @click="confirmDelete"><Icon name="Trash2" :size="15"/>Delete project</button>
     <RouterLink v-if="showNewProject" to="/setup?create=1" class="sidebar-help project-new-btn" @click="menu=false"><Icon name="Plus" :size="17"/>New project</RouterLink>
     <p class="workspace-label">Workspace</p>
     <nav aria-label="Main navigation"><RouterLink v-for="[path,icon,label] in nav" :key="path" :to="path" @click="menu=false"><Icon :name="icon" :size="17"/><span>{{label}}</span><span v-if="path==='/tasks' && store.late.length" class="nav-count">{{store.late.length}}</span></RouterLink></nav>
