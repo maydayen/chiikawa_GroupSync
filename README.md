@@ -107,3 +107,7 @@ Use separate feature branches for individual modules. This design work lives on 
 ## Demo boundaries
 
 People, projects, tasks and expenses are fictional. The reference date is fixed at 2026-12-01. Changes exist in memory and reset on reload. The sign-in page is a design demo, not authentication. A tab-scoped session flag is stored in sessionStorage, but project edits and the optional name remain in memory. Persistent storage, OCR, GitHub/Google Docs connections, Google Calendar sync, receipt uploads, automatic team availability matching, and AI analysis are not connected. The submission checklist does not certify readiness. Task counts are not a measure of contribution quality.
+
+## Onboarding integration branch
+
+See [the integration investigation](docs/ONBOARDING-INTEGRATION.md) for the merge/revert root cause, current onboarding flow, localStorage behavior, run instructions and validation limits. This branch requires live Gemini verification before merging.
