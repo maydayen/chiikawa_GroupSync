@@ -1,6 +1,6 @@
 import { defineStore } from 'pinia'
-import { progress, overdue, mascotState } from './metrics'
-import { useCalendarStore, planTaskEvents } from './calendar'
+import { progress, overdue, mascotState } from './metrics.js'
+import { useCalendarStore, planTaskEvents } from './calendar.js'
 
 const BASE_MEMBERS = [
   { name: 'You', initials: 'YL', color: '#5c79a4' },
@@ -26,10 +26,9 @@ function buildMembers(count) {
 export const useProjectStore = defineStore('project', {
   state: () => ({
     displayName: '',
-    selected: 'campus',
+    selected: 'new-project',
     today: '2026-12-01',
-    overviewStage: 'initial',
-    onboarded: false,
+    overviewStage: 'setup',
     teamSize: 4,
     contributionDoc: { fileName: '', fileSize: 0, fileMimeType: '', fileBase64: '', content: '' },
     analysisMessages: [],
@@ -37,9 +36,11 @@ export const useProjectStore = defineStore('project', {
     analysisSummary: '',
     analysisInteractionId: null,
     members: buildMembers(4),
+    contexts: {},
     projects: [
-      { id: 'campus', name: 'Sustainable Campus', course: 'ENV302 · Group assignment', due: 'Dec 08, 2026', budget: 500 },
-      { id: 'studio', name: 'Design Studio', course: 'DES201 · Team project', due: 'Dec 15, 2026', budget: 200 }
+      { id: 'new-project', name: 'My project', course: 'Custom project', due: 'TBD', budget: 0, onboarded: false },
+      { id: 'campus', demo: true, onboarded: true, name: 'Sustainable Campus', course: 'ENV302 · Group assignment', due: 'Dec 08, 2026', budget: 500 },
+      { id: 'studio', demo: true, onboarded: true, name: 'Design Studio', course: 'DES201 · Team project', due: 'Dec 15, 2026', budget: 200 }
     ],
     tasks: [
       { id: 1, project: 'campus', title: 'Complete student survey analysis', owner: 'Amelia', due: '2026-11-30', status: 'In progress', priority: 'High' },
@@ -69,7 +70,6 @@ export const useProjectStore = defineStore('project', {
     project: (s) => s.projects.find((p) => p.id === s.selected),
     projectTasks: (s) => s.tasks.filter((t) => t.project === s.selected),
     projectExpenses: (s) => s.expenses.filter((e) => e.project === s.selected),
-    needsOnboarding: (s) => !s.onboarded && !s.distributedTasks.length && !s.projectTasks.length,
     completion() {
       return progress(this.projectTasks)
     },
@@ -84,6 +84,15 @@ export const useProjectStore = defineStore('project', {
     }
   },
   actions: {
+    captureContext() {
+      return JSON.parse(JSON.stringify({ overviewStage:this.overviewStage, teamSize:this.teamSize, members:this.members, contributionDoc:this.contributionDoc, analysisMessages:this.analysisMessages, distributedTasks:this.distributedTasks, analysisSummary:this.analysisSummary, analysisInteractionId:this.analysisInteractionId }))
+    },
+    switchContext(previous) {
+      if(previous) this.contexts[previous] = this.captureContext()
+      const context = this.contexts[this.selected]
+      if(context) Object.assign(this, context)
+      else Object.assign(this, {overviewStage:this.project?.onboarded?'dashboard':'setup',teamSize:4,members:buildMembers(4),contributionDoc:{fileName:'',fileSize:0,fileMimeType:'',fileBase64:'',content:''},analysisMessages:[],distributedTasks:[],analysisSummary:'',analysisInteractionId:null})
+    },
     notify(message) {
       this.notice = message
     },
@@ -139,7 +148,7 @@ export const useProjectStore = defineStore('project', {
     addProject({ name, course = '', due, budget = 0 }) {
       const cleanName = String(name || '').trim()
       if (!cleanName) return null
-      const id = `project-${Date.now()}`
+      const id = `project-${crypto.randomUUID()}`
       this.projects.push({
         id,
         name: cleanName,
@@ -150,8 +159,7 @@ export const useProjectStore = defineStore('project', {
       this.selected = id
       // A newly created project starts with a clean slate: no demo tasks,
       // expenses, or events may bleed into it from the sample workspace.
-      this.overviewStage = 'initial'
-      this.onboarded = false
+      this.overviewStage = 'setup'
       this.contributionDoc = { fileName: '', fileSize: 0, fileMimeType: '', fileBase64: '', content: '' }
       this.analysisMessages = []
       this.distributedTasks = []
@@ -169,14 +177,16 @@ export const useProjectStore = defineStore('project', {
       this.members = buildMembers(n)
     },
     saveContributionSetup({ fileName = '', fileSize = 0, fileMimeType = '', fileBase64 = '', content = '', teamSize = 4 }) {
+      if (!content.trim() && !fileBase64) return false
       this.contributionDoc = { fileName, fileSize, fileMimeType, fileBase64, content }
       this.setTeamSize(teamSize)
       this.analysisMessages = []
       this.distributedTasks = []
       this.analysisSummary = ''
       this.analysisInteractionId = null
-      this.onboarded = true
+      this.overviewStage = 'analysis'
       this.notify(`Starting AI analysis for ${this.teamSize} ${this.teamSize === 1 ? 'person' : 'people'}.`)
+      return true
     },
     addDistributedTask() {
       const owner = this.members[this.distributedTasks.length % this.members.length]?.name || 'You'
@@ -217,21 +227,11 @@ export const useProjectStore = defineStore('project', {
         today: this.today
       })
       calendar.addPlannedTaskEvents({ project: this.selected, events: planned })
+      this.project.onboarded = true
       this.overviewStage = 'dashboard'
       this.notify(`Saved ${mapped.length} distributed tasks with ${planned.length} recommended work blocks.`)
     },
-    leaveDemoWorkspace() {
-      // Returning to the welcome page resets the session so the onboarding
-      // flow starts fresh instead of landing on the demo dashboard.
-      this.overviewStage = 'initial'
-      this.onboarded = false
-      this.selected = 'campus'
-      this.contributionDoc = { fileName: '', fileSize: 0, fileMimeType: '', fileBase64: '', content: '' }
-      this.analysisMessages = []
-      this.distributedTasks = []
-      this.analysisSummary = ''
-      this.analysisInteractionId = null
-    },
+    leaveDemoWorkspace() { this.assistantOpen = false },
     resetNotice() {
       this.notice = ''
     }

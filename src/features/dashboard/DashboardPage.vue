@@ -25,6 +25,8 @@ const docFileBase64 = ref(s.contributionDoc.fileBase64)
 const docContent = ref(s.contributionDoc.content)
 const teamSize = ref(s.teamSize)
 const isDragging = ref(false)
+const fileLoading = ref(false), setupError = ref('')
+const projectName = ref(s.project.name)
 const fileInput = ref(null)
 
 const previewMembers = computed(() => Array.from({ length: teamSize.value }, (_, i) => {
@@ -51,19 +53,25 @@ function formatBytes(bytes) {
 
 function handleFile(file) {
   if (!file) return
+  if(file.size > 3 * 1024 * 1024){ setupError.value='Please choose a file smaller than 3 MB.'; return }
+  setupError.value=''; fileLoading.value=true
   docFileName.value = file.name
   docFileSize.value = file.size
   docFileMimeType.value = file.type || (/\.(pdf)$/i.test(file.name) ? 'application/pdf' : '')
   docFileBase64.value = ''
   if (/\.(txt|md|csv|json)$/i.test(file.name) || file.type.startsWith('text/')) {
     const reader = new FileReader()
+    reader.onerror = () => { fileLoading.value=false; setupError.value='Unable to read the file. Please try again.' }
     reader.onload = () => {
+      fileLoading.value=false
       if (typeof reader.result === 'string' && !docContent.value.trim()) docContent.value = reader.result.slice(0, 18000)
     }
     reader.readAsText(file)
   } else {
     const reader = new FileReader()
+    reader.onerror = () => { fileLoading.value=false; setupError.value='Unable to read the file. Please try again.' }
     reader.onload = () => {
+      fileLoading.value=false
       if (typeof reader.result === 'string') {
         const comma = reader.result.indexOf(',')
         docFileBase64.value = comma !== -1 ? reader.result.slice(comma + 1) : reader.result
@@ -107,6 +115,9 @@ function openSetup() {
 }
 
 function submitSetup() {
+  if(fileLoading.value)return
+  if(!docContent.value.trim() && !docFileBase64.value){setupError.value='Upload requirements or describe your project first.';return}
+  s.project.name=projectName.value.trim() || 'My project'
   s.saveContributionSetup({
     fileName: docFileName.value,
     fileSize: docFileSize.value,
@@ -219,40 +230,22 @@ const statusClass = (t) =>
 
 <template>
   <div class="overview-page">
-    <!-- Onboarding stage 1: invite the user to set up their project with the AI agent. -->
-    <section v-if="s.overviewStage === 'initial'" class="overview-hero-start" aria-label="Start contribution">
-      <div class="overview-hero-card">
-        <div class="overview-hero-mascot">
-          <Otter :state="s.mood" />
-        </div>
-        <span class="overview-hero-pill"><Icon name="Sparkles" :size="13" />{{ s.project.name }}</span>
-        <h1>Ready to contribute together?</h1>
-        <p>Add your project document and choose how many people are on your team to organize the work.</p>
-        <div class="overview-hero-actions">
-          <button type="button" class="button primary overview-start-btn" @click="openSetup">
-            Start contribute the work
-            <Icon name="ArrowRight" :size="16" />
-          </button>
-        </div>
-      </div>
-    </section>
-
     <!-- Onboarding stage 2: upload requirements / describe the project, choose team size. -->
-    <section v-else-if="s.overviewStage === 'setup'" class="overview-setup" aria-label="Document and team setup">
+    <section v-if="!s.project.onboarded || s.overviewStage === 'setup'" class="overview-setup" aria-label="Document and team setup">
       <div class="overview-setup-card">
         <div class="overview-setup-top">
-          <button type="button" class="overview-back-btn" @click="s.setOverviewStage('initial')">
+          <button type="button" class="overview-back-btn" @click="router.push('/')">
             <Icon name="ArrowLeft" :size="15" />Back
           </button>
           <span class="overview-setup-badge">{{ s.project.name }}</span>
         </div>
 
         <div class="overview-setup-header">
-          <h1>Put your document &amp; choose your team</h1>
+          <h1>Tell Syncy about your project</h1>
           <p>Upload or paste your assignment brief, then set how many people are in one team.</p>
         </div>
 
-        <form class="overview-setup-form" @submit.prevent="submitSetup">
+        <form class="overview-setup-form" @submit.prevent="submitSetup"><label class="setup-textarea-wrap">Project name<input v-model="projectName" required maxlength="80"></label><p v-if="setupError" role="alert">{{setupError}}</p>
           <div class="setup-section">
             <label class="setup-label">Project document</label>
             <div
@@ -316,8 +309,8 @@ const statusClass = (t) =>
           </div>
 
           <div class="overview-setup-actions">
-            <button type="button" class="button secondary" @click="s.setOverviewStage('initial')">Back</button>
-            <button type="submit" class="button primary">
+            <button type="button" class="button secondary" @click="router.push('/')">Back</button>
+            <button type="submit" class="button primary" :disabled="fileLoading">
               Continue to analysis
               <Icon name="ArrowRight" :size="15" />
             </button>
