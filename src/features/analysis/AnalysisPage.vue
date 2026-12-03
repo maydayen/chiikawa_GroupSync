@@ -129,7 +129,7 @@ async function sendFollowUp(textOverride) {
 
 function backToSetup() {
   s.setOverviewStage('setup')
-  router.push('/dashboard')
+  router.push('/setup')
 }
 
 function saveToProject() {
