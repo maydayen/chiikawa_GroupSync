@@ -1,7 +1,11 @@
-import { createApp } from 'vue'
+import { createApp, watch } from 'vue'
 import { createPinia } from 'pinia'
 import { createRouter, createWebHashHistory } from 'vue-router'
 import App from './App.vue'
+import { useProjectStore } from './stores/project'
+import { useCalendarStore } from './stores/calendar'
+import { installWorkspacePersistence } from './stores/workspacePersistence'
+import { workspaceRedirect } from './stores/onboarding'
 import './styles.css'
 import './experience.css'
 import './workspace.css'
@@ -17,5 +21,16 @@ const routes = [
   {path:'/:pathMatch(.*)*',redirect:'/'}
 ]
 const router=createRouter({history:createWebHashHistory(),routes,scrollBehavior:()=>({top:0})})
+const pinia = createPinia()
+const app = createApp(App).use(pinia)
+const store = useProjectStore(pinia)
+const calendar = useCalendarStore(pinia)
+installWorkspacePersistence(store, calendar)
+watch(() => store.selected, (_, previous) => {
+  store.switchContext(previous)
+  const target = workspaceRedirect({path:router.currentRoute.value.path,meta:router.currentRoute.value.meta},store)
+  if(target) router.replace(target)
+}, {flush:'sync'})
+router.beforeEach(to => workspaceRedirect(to, store) || true)
 router.afterEach(to=>{document.title=`${to.meta.title} · GroupSync`})
-createApp(App).use(createPinia()).use(router).mount('#app')
+app.use(router).mount('#app')
