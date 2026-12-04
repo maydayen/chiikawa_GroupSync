@@ -263,13 +263,20 @@ application layouts remain unchanged. */
 }
 /* Magnetic docking: during motion the idle float/rotation is paused on the
    surface and the outer card owns position + rotation (WAAPI), so there is
-   exactly one transform controller per card — no competing systems. */
+   exactly one transform controller per card — no competing systems.
+   --dock=1 fades the travelling shell out near arrival while the organised
+   slot content (already laid out by .organized) fades in underneath: the
+   handoff is opacity-only, GPU-composited, with no layout thrash. */
 .arranging .gs-surface {
   animation:none;
-  transform:none
+  transform:none;
+  backdrop-filter:none
 }
-.organized .gs-surface {
-  transition:padding .22s cubic-bezier(.22,1,.36,1),border-radius .22s cubic-bezier(.22,1,.36,1),background .22s cubic-bezier(.22,1,.36,1),box-shadow .22s cubic-bezier(.22,1,.36,1),backdrop-filter .22s cubic-bezier(.22,1,.36,1)
+.gs-card {
+  transition:opacity .18s cubic-bezier(.22,1,.36,1)
+}
+.gs-card[style*="--dock: 1"],.gs-card[style*="--dock:1"] {
+  opacity:.55
 }
 .gs-card:hover .gs-surface {
   box-shadow:0 17px 38px #303f7928,inset 0 1px #fff
@@ -611,8 +618,7 @@ application layouts remain unchanged. */
   animation:none;
   padding:10px 12px;
   border-radius:9px;
-  box-shadow:0 3px 6px #303f7908;
-  backdrop-filter:none
+  box-shadow:0 3px 6px #303f7908
 }
 .organized .is-panel .gs-surface {
   padding:0;

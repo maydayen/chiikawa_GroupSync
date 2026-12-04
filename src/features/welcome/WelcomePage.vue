@@ -43,48 +43,53 @@ async function arrange(){
  play.value?.blur()
  const goingOrganized=!organized.value
  const elements=[...nodes.values()]
+ // Batch every layout read before any write: current rects now, destination
+ // rects after the single .organized flip — nothing is measured mid-flight.
  const first=elements.map(el=>el.getBoundingClientRect())
- // Use the cached scattered tilts (recorded at mount): reading --angle during
- // the organised state would return 0deg and flatten the reverse animation.
  const tilts=elements.map(el=>scatteredTilts.get(el.dataset.cardId)||0)
  arranging.value=true; organized.value=goingOrganized
- stage.value?.style.setProperty('--px','0'); stage.value?.style.setProperty('--py','0')
  await nextTick()
  if(disposed) return
  if(!reduced()) {
-  // Magnetic docking as one continuous motion: position, rotation and size
-  // are animated in a single keyframe track so there is no visible phase
-  // boundary — the card glides while straightening (or re-tilting) and
-  // adapting its shape, arriving at position, angle and dimensions together.
-  // Rotation targets the card's own --angle custom property, so the tilt
-  // resolves from the same source the scattered CSS uses and the reverse
-  // animation lands already tilted (no two-step posture correction).
-  // No transform scale is used anywhere: size changes are layout dimensions,
-  // so text, icons and avatars keep their natural proportions throughout.
+  // Continuous single-timeline glide: transform only (translate3d + rotate),
+  // GPU-composited, at the card's original size. Dock adaptation is a short
+  // opacity handoff near arrival — the organised slot content fades in
+  // underneath while the travelling shell fades out — instead of animating
+  // width/height/padding, which forces layout on every frame.
+  // Rotation and position interpolate in one track, so each card arrives at
+  // its destination already at its final angle: no post-landing correction.
+  const dur=goingOrganized?850:620
+  const stagger=goingOrganized?38:15
   animations=elements.map((el,index)=>{
    const end=el.getBoundingClientRect(),start=first[index]
    const dx=start.left-end.left,dy=start.top-end.top
-   const drift=Math.min(Math.abs(dx),Math.abs(dy))*0.06
-   // goingOrganized: start tilted (scattered angle), straighten to 0.
-   // going scattered: start straight (0), tilt to the scattered angle.
+   const drift=Math.min(Math.abs(dx),Math.abs(dy))*0.055
    const fromRot=goingOrganized?tilts[index]:0
    const toRot=goingOrganized?0:tilts[index]
-   return el.animate([
-    {transform:`translate3d(${dx}px,${dy}px,0) rotate(${fromRot}deg)`,width:start.width+'px',offset:0,easing:'cubic-bezier(.3,.6,.4,1)'},
-    {transform:`translate3d(${dx*.55+drift*-0.5}px,${dy*.55+drift*-1}px,0) rotate(${fromRot+(toRot-fromRot)*.5}deg)`,width:(start.width+(end.width-start.width)*.35)+'px',offset:.62,easing:'cubic-bezier(.22,1,.36,1)'},
-    {transform:`translate3d(0,0,0) rotate(${toRot}deg)`,width:end.width+'px',offset:1}
-   ],{duration:820,delay:index*38,fill:'backwards'})
+   const anim=el.animate([
+    {transform:`translate3d(${dx}px,${dy}px,0) rotate(${fromRot}deg)`,offset:0,easing:goingOrganized?'cubic-bezier(.3,.55,.35,1)':'cubic-bezier(.25,.6,.35,1)'},
+    {transform:`translate3d(${dx*.5+drift*-0.4}px,${dy*.5+drift*-1}px,0) rotate(${fromRot+(toRot-fromRot)*.55}deg)`,offset:.55,easing:'cubic-bezier(.22,1,.36,1)'},
+    {transform:`translate3d(0,0,0) rotate(${toRot}deg)`,offset:1}
+   ],{duration:dur,delay:index*stagger,fill:'both'})
+   el.style.setProperty('--dock','1')
+   // Commit the exact final frame before cleanup so the resting CSS matches
+   // the last animated frame: identity (straight) when organised, the card's
+   // own scattered tilt when returning — no end-of-flight snap either way.
+   anim.finished.then(()=>{
+    if(disposed) return
+    el.style.transform=`translate3d(0,0,0) rotate(${toRot}deg)`
+    el.style.setProperty('--dock','0')
+   }).catch(()=>{})
+   return anim
   })
  }
  // Supporting text and CTA fade back in from 350ms (their own CSS delays
  // stagger them to ~400/500ms) — removing .settling triggers those
  // transitions while the cards are still moving.
  const fadeBack=setTimeout(()=>{if(!disposed)settling.value=false},reduced()?0:350)
- // One click-lock from the click covers the whole transformation (~1.5s:
- // glide 900ms + stagger + dock) so rapid clicks can never desync the
- // states. The transition always stops in the reached state — the user
- // decides when to run it again.
- const hold=reduced()?0:1500
+ // One click-lock from the click covers the whole transformation (glide +
+ // stagger + dock handoff) so rapid clicks can never desync the states.
+ const hold=reduced()?0:(goingOrganized?1450:1250)
  settled=setTimeout(()=>{
   if(disposed) return
   clearTimeout(fadeBack)
