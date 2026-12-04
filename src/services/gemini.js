@@ -50,3 +50,11 @@ export async function requestNudgeDraft(params) {
 export async function requestProgressSummary(params) {
   return postAnalysis({ action: 'summarize', ...params })
 }
+
+export async function extractScheduleFromImage(params) {
+  return postAnalysis({ action: 'extract-schedule', ...params })
+}
+
+export async function suggestMeetingSlots(params) {
+  return postAnalysis({ action: 'suggest-slots', ...params })
+}

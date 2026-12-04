@@ -1,0 +1,87 @@
+import { defineStore } from 'pinia'
+import { supabase, isDemoMode } from '../services/supabase.js'
+import { useAuthStore } from './auth.js'
+
+// Demo-mode seed: shows the feature without Supabase.
+const DEMO_ROWS = [
+  { id: 'busy-demo-1', project: 'campus', userId: 'me', date: '2026-12-01', start: '13:00', end: '15:00', kind: 'busy', note: 'Class: Statistics' },
+  { id: 'busy-demo-2', project: 'campus', userId: 'me', date: '2026-12-03', start: '09:00', end: '11:00', kind: 'busy', note: 'Lecture' },
+  { id: 'avail-demo-1', project: 'campus', userId: 'me', date: '2026-12-02', start: '14:00', end: '18:00', kind: 'available', note: 'Free for group work' }
+]
+
+export const useAvailabilityStore = defineStore('availability', {
+  state: () => ({
+    rows: isDemoMode ? DEMO_ROWS.map(r => ({ ...r })) : [],
+    loading: false
+  }),
+  getters: {
+    forProject: (s) => (projectId) => s.rows.filter((r) => r.project === projectId),
+    mine: (s) => (projectId, userId) => s.rows.filter((r) => r.project === projectId && r.userId === userId)
+  },
+  actions: {
+    async loadFor(projectId) {
+      if (isDemoMode) return
+      this.loading = true
+      try {
+        const { data, error } = await supabase
+          .from('availability')
+          .select('*')
+          .eq('project_id', projectId)
+          .order('date')
+        if (error) return
+        this.rows = this.rows.filter((r) => r.project !== projectId)
+        this.rows.push(...data.map(rowFromDb))
+      } finally {
+        this.loading = false
+      }
+    },
+    async save(row) {
+      if (isDemoMode) {
+        const index = this.rows.findIndex((r) => r.id === row.id)
+        if (index >= 0) this.rows[index] = { ...row }
+        else this.rows.push({ ...row, id: crypto.randomUUID() })
+        return
+      }
+      const payload = {
+        project_id: row.project,
+        user_id: row.userId,
+        date: row.date,
+        start_time: row.start,
+        end_time: row.end,
+        kind: row.kind,
+        note: row.note || ''
+      }
+      if (row.id && !String(row.id).startsWith('demo-')) {
+        await supabase.from('availability').update(payload).eq('id', row.id)
+      } else {
+        const { data, error } = await supabase.from('availability').insert(payload).select('*').single()
+        if (data) {
+          this.rows = this.rows.filter((r) => r !== row)
+          this.rows.push(rowFromDb(data))
+        }
+      }
+    },
+    async remove(id) {
+      this.rows = this.rows.filter((r) => r.id !== id)
+      if (isDemoMode) return
+      await supabase.from('availability').delete().eq('id', id)
+    },
+    replaceFromServer(projectId, rows) {
+      this.rows = this.rows.filter((r) => r.project !== projectId)
+      this.rows.push(...rows.map(rowFromDb))
+    }
+  }
+})
+
+function rowFromDb(row) {
+  return {
+    id: row.id,
+    project: row.project_id,
+    userId: row.user_id,
+    date: row.date,
+    start: row.start_time,
+    end: row.end_time,
+    kind: row.kind,
+    note: row.note || ''
+  }
+}

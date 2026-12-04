@@ -447,6 +447,63 @@ export async function summarizeTeamProgress({
   return { reply: String(parsed.reply || '').trim() }
 }
 
+const SCHEDULE_EXTRACTION_FORMAT = {
+  type: 'text',
+  mime_type: 'application/json',
+  schema: {
+    type: 'object',
+    properties: {
+      reply: { type: 'string' },
+      events: { type: 'array', items: { type: 'object', properties: {
+        title: { type: 'string' }, date: { type: 'string' }, start: { type: 'string' }, end: { type: 'string' },
+        kind: { type: 'string' } }, required: ['title', 'date', 'start', 'end'] } }
+    },
+    required: ['reply', 'events']
+  }
+}
+
+const SLOT_SUGGESTION_FORMAT = {
+  type: 'text',
+  mime_type: 'application/json',
+  schema: {
+    type: 'object',
+    properties: {
+      reply: { type: 'string' },
+      slots: { type: 'array', items: { type: 'object', properties: {
+        date: { type: 'string' }, start: { type: 'string' }, end: { type: 'string' },
+        score: { type: 'number' }, reason: { type: 'string' } }, required: ['date', 'start', 'end', 'score', 'reason'] } }
+    },
+    required: ['reply', 'slots']
+  }
+}
+
+export async function extractScheduleFromImage({ fileBase64 = '', fileMimeType = 'image/png', referenceDate = '2026-12-01', apiKey }) {
+  const ai = new GoogleGenAI({ apiKey: getServerApiKey(apiKey), apiVersion: 'v1beta' })
+  if (!fileBase64) throw new HttpError(400, 'A timetable image is required.')
+  const interaction = await createWithFallback(ai, {
+    system_instruction: 'You read timetable screenshots for student teams and extract the class/activity schedule as structured events. Times are 24h HH:MM. If the image is a weekly timetable without dates, map rows to the week starting on the given reference date (Monday). Use kind busy for classes and lectures.',
+    input: [
+      { type: 'text', text: 'Reference date (the coming Monday): ' + referenceDate + '. Extract every class/activity shown in this timetable screenshot as events.' },
+      { type: 'document', data: fileBase64, mime_type: fileMimeType }
+    ],
+    response_format: SCHEDULE_EXTRACTION_FORMAT
+  })
+  const parsed = parseJsonResponse(interaction.output_text)
+  return { reply: String(parsed.reply || '').trim(), events: Array.isArray(parsed.events) ? parsed.events : [] }
+}
+
+export async function suggestMeetingSlots({ availability = [], busyEvents = [], members = [], weekStart = '2026-12-01', durationMinutes = 60, today = '2026-12-01', apiKey }) {
+  const ai = new GoogleGenAI({ apiKey: getServerApiKey(apiKey), apiVersion: 'v1beta' })
+  const snapshot = JSON.stringify({ availability, busyEvents, members, weekStart, durationMinutes }, null, 1)
+  const interaction = await createWithFallback(ai, {
+    system_instruction: 'You recommend meeting slots for a student team. Use each member availability (available blocks) and avoid their busy blocks and existing calendar events. Prefer times inside the stated week, working hours 08:00-22:00 MYT. Rank slots by how many members are free. Return at most 5 slots.',
+    input: 'Reference week start: ' + weekStart + '\nToday: ' + today + '\nDesired duration: ' + durationMinutes + ' minutes\n\nWorkspace data:\n' + snapshot + '\n\nSuggest the best meeting slots.',
+    response_format: SLOT_SUGGESTION_FORMAT
+  })
+  const parsed = parseJsonResponse(interaction.output_text)
+  return { reply: String(parsed.reply || '').trim(), slots: Array.isArray(parsed.slots) ? parsed.slots : [] }
+}
+
 export async function handleAnalysisPayload(payload, { apiKey } = {}) {
   if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
     throw new HttpError(400, 'Request body must be a JSON object.')
@@ -474,6 +531,14 @@ export async function handleAnalysisPayload(payload, { apiKey } = {}) {
 
   if (payload.action === 'summarize') {
     return summarizeTeamProgress({ ...payload, apiKey })
+  }
+
+  if (payload.action === 'extract-schedule') {
+    return extractScheduleFromImage({ ...payload, apiKey })
+  }
+
+  if (payload.action === 'suggest-slots') {
+    return suggestMeetingSlots({ ...payload, apiKey })
   }
 
   throw new HttpError(400, 'Unsupported analysis action. Expected "analyze", "refine", "verify", "signals", "nudge", or "summarize".')
