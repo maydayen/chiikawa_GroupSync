@@ -3,10 +3,10 @@ import { nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import Icon from '../../components/Icon.vue'
 import Otter from '../../components/Otter.vue'
 import './welcome-premium.css'
-const audience = ref('team'), organized = ref(false), arranging = ref(false), switching = ref(false), settling = ref(false)
+const organized = ref(false), arranging = ref(false), switching = ref(false), settling = ref(false)
 const stage = ref(null), play = ref(null)
 const nodes = new Map()
-let animations = [], frame = 0, disposed = false, settled = 0
+let animations = [], disposed = false, settled = 0
 const groups = [
  {id:'calendar',label:'Weekly calendar',items:[
   {id:'schedule',title:'Weekly Schedule',icon:'CalendarDays',tone:'blue',kind:'schedule'},
@@ -30,7 +30,7 @@ function bind(id,node){ if(node) nodes.set(id,node); else nodes.delete(id) }
 // truth for the scattered rotation.
 const scatteredTilts=new Map()
 const reduced = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches
-function cancelMotion(){ animations.forEach(a=>a.cancel()); animations=[]; cancelAnimationFrame(frame) }
+function cancelMotion(){ animations.forEach(a=>a.cancel()); animations=[] }
 async function arrange(){
  // State machine: scattered -> organising -> organised, or organised ->
  // resetting -> scattered. One transition at a time; rapid clicks are ignored.
@@ -92,15 +92,15 @@ async function arrange(){
   play.value?.focus({preventScroll:true})
  },hold)
 }
-function pointer(event){
- if(organized.value||arranging.value||reduced()||event.pointerType!=='mouse')return
- const box=stage.value.getBoundingClientRect(),x=(event.clientX-box.left)/box.width-.5,y=(event.clientY-box.top)/box.height-.5
- cancelAnimationFrame(frame)
- frame=requestAnimationFrame(()=>{stage.value?.style.setProperty('--px',String(x));stage.value?.style.setProperty('--py',String(y))})
+// Nav "How it works": bring the hero explanation into view without starting
+// the animation — the demonstration stays user-controlled.
+function scrollToHero(){
+ stage.value?.scrollIntoView({behavior:'smooth',block:'start'})
 }
-function resetPointer(){stage.value?.style.setProperty('--px','0');stage.value?.style.setProperty('--py','0')}
+function scrollToFeatures(){
+ document.getElementById('features')?.scrollIntoView({behavior:'smooth',block:'start'})
+}
 onMounted(()=>{
- window.addEventListener('resize',cancelMotion,{passive:true})
  // Record each card's scattered tilt from its computed style while the
  // scattered CSS is guaranteed to be active (pre-first-transition).
  nextTick(()=>{
@@ -108,20 +108,20 @@ onMounted(()=>{
   nodes.forEach((el,id)=>{scatteredTilts.set(id,parseFloat(getComputedStyle(el).getPropertyValue('--angle'))||0)})
  })
 })
-onBeforeUnmount(()=>{disposed=true;cancelMotion();clearTimeout(settled);window.removeEventListener('resize',cancelMotion)})
+onBeforeUnmount(()=>{disposed=true;cancelMotion();clearTimeout(settled)})
 </script>
 <template>
  <div class="welcome-page welcome-premium">
-  <section ref="stage" class="gs-stage" :class="{organized,arranging,'stage-switching':switching,settling}" @pointermove="pointer" @pointerleave="resetPointer" aria-label="Interactive GroupSync preview">
-   <div class="gs-aurora aurora-one" aria-hidden="true"></div><div class="gs-aurora aurora-two" aria-hidden="true"></div><div class="gs-cursor-light" aria-hidden="true"></div>
-   <nav class="gs-nav" aria-label="Welcome navigation"><RouterLink to="/" class="gs-wordmark">GroupSync<span>.</span></RouterLink><div><RouterLink to="/login">Sign in</RouterLink><RouterLink class="gs-nav-action" to="/login">Explore workspace</RouterLink></div></nav>
+  <section ref="stage" class="gs-stage" :class="{organized,arranging,'stage-switching':switching,settling}" aria-label="Interactive GroupSync preview">
+   <div class="gs-aurora aurora-one" aria-hidden="true"></div><div class="gs-aurora aurora-two" aria-hidden="true"></div>
+   <nav class="gs-nav" aria-label="Welcome navigation"><RouterLink to="/" class="gs-wordmark">GroupSync<span>.</span></RouterLink><div><a href="#features" @click.prevent="scrollToFeatures">Features</a><button class="nav-link" type="button" @click="seeHowItWorks">How it works</button><RouterLink to="/login">Sign in</RouterLink><RouterLink class="gs-nav-action" to="/login">Get started</RouterLink></div></nav>
    <div class="gs-copy">
     <span class="gs-eyebrow"><span></span>{{organized?'A shared plan. A clear next step.':'A little less chaos. A lot more together.'}}</span>
     <Transition name="gs-headline">
      <h1 v-if="!organized" key="scattered">Less chaos.<br><span>More together.</span></h1><h1 v-else key="organized">Everything <span>in sync.</span></h1>
     </Transition>
     <p>{{organized?'One workspace. One schedule. Everyone on the same page.':"Bring your team's tasks, schedules and deadlines together in one shared workspace."}}</p>
-    <div class="gs-actions"><RouterLink to="/login" class="gs-primary">Find your flow</RouterLink><button ref="play" :disabled="arranging" :aria-expanded="organized" aria-controls="gs-workspace" @click="arrange"><Icon :name="organized?'RotateCcw':'Play'" :size="16"/>{{organized?'Start over':'See how it works'}}</button></div>
+    <div class="gs-actions"><RouterLink to="/login" class="gs-primary">Get started</RouterLink><button ref="play" :disabled="arranging" :aria-expanded="organized" aria-controls="gs-workspace" @click="arrange"><Icon :name="organized?'RotateCcw':'Play'" :size="16"/>{{organized?'Start over':'See how it works'}}</button></div>
    </div>
    <div class="gs-workspace-frame" :class="{visible:organized}" aria-hidden="true"><div><span class="gs-mini-brand">GroupSync.</span><span>YOUR TEAM WORKSPACE</span><span class="gs-frame-state">In sync</span></div></div>
    <div id="gs-workspace" class="gs-deck" :aria-busy="arranging">
@@ -139,7 +139,27 @@ onBeforeUnmount(()=>{disposed=true;cancelMotion();clearTimeout(settled);window.r
    <div class="gs-syncy"><Otter :state="arranging?'thinking':organized?'success':'normal'"/><span>{{organized?'Together, we have got this.':'A little help from Syncy.'}}</span></div>
    <p class="sr-only" role="status">{{arranging?(organized?'Scattering back to the start.':'Guiding each task to its place.'):organized?'Calendar, tasks, deadlines and team are now organized.':'Ten project items, ready to come together.'}}</p>
   </section>
-  <section class="welcome-companion" id="how-it-works"><div class="companion-orbit" aria-hidden="true"></div><span class="welcome-note">A friendly face in your corner.</span><h2>A little clarity.<br>A lot more together.</h2><p>Syncy keeps the next step in sight,<br>so your team has space to do its best work.</p><div class="audience-switch" aria-label="Choose your perspective"><button :class="{chosen:audience==='team'}" :aria-pressed="audience==='team'" @click="audience='team'">For the whole team</button><button :class="{chosen:audience==='you'}" :aria-pressed="audience==='you'" @click="audience='you'">For your peace of mind</button></div><p class="audience-description" aria-live="polite">{{audience==='team'?'A shared plan everyone can see, with space for every contribution.':'Know what matters today, without keeping it all in your head.'}}</p><div class="welcome-principles"><div><Icon name="ListTodo"/><h3>A clear next step</h3><p>Give every task an owner and room to move forward.</p></div><div><Icon name="CalendarDays"/><h3>Time, well shared</h3><p>Bring meetings and milestones into one calendar.</p></div><div><Icon name="Sparkles"/><h3>A thoughtful check-in</h3><p>See project signals without another wall of messages.</p></div></div><RouterLink class="button primary" to="/login">Meet your workspace</RouterLink><small class="welcome-demo-note">Explore the demo. No account needed.</small></section>
-  <footer class="welcome-footer"><span class="welcome-brand">GroupSync.</span><span>Stay connected. Stay in sync.</span><RouterLink to="/login">Enter demo</RouterLink></footer>
+  <section class="welcome-companion" id="features" aria-label="GroupSync features">
+   <div class="companion-orbit" aria-hidden="true"></div>
+   <span class="welcome-note">Built for better collaboration</span>
+   <h2>Great teamwork starts<br>with everyone in sync.</h2>
+   <p>Everything your team needs to plan, collaborate and move forward, together.</p>
+   <div class="feature-grid">
+    <article class="feature-card"><span class="feature-icon"><Icon name="ListTodo"/></span><h3>Stay on track</h3><p>Assign tasks, track progress and keep every contribution visible.</p></article>
+    <article class="feature-card"><span class="feature-icon"><Icon name="CalendarDays"/></span><h3>Find time together</h3><p>Coordinate schedules, find shared availability and plan meetings.</p></article>
+    <article class="feature-card"><span class="feature-icon"><Icon name="Users"/></span><h3>Make every effort count</h3><p>Understand individual contributions and keep workloads balanced.</p></article>
+    <article class="feature-card"><span class="feature-icon"><Icon name="Wallet"/></span><h3>Share resources fairly</h3><p>Manage group expenses, budgets and shared resources in one place.</p></article>
+    <article class="feature-card"><span class="feature-icon"><Icon name="Sparkles"/></span><h3>Meet Syncy</h3><p>Get helpful guidance, stay on top of deadlines and keep your project moving.</p></article>
+    <article class="feature-card"><span class="feature-icon"><Icon name="LayoutDashboard"/></span><h3>One shared workspace</h3><p>Keep your team connected with a clear view of what happens next.</p></article>
+   </div>
+  </section>
+
+  <section class="welcome-final-cta" aria-label="Get started with GroupSync">
+   <h2>Your next great project<br>starts here.</h2>
+   <p>Less chasing. More doing. Better together.</p>
+   <div class="gs-actions"><RouterLink to="/login" class="gs-primary">Get started</RouterLink><RouterLink to="/login" class="gs-secondary">Sign in</RouterLink></div>
+  </section>
+
+  <footer class="welcome-footer"><span class="welcome-brand">GroupSync.</span><span>Stay connected. Stay in sync.</span><span class="footer-links"><RouterLink to="/login">Sign in</RouterLink><RouterLink to="/login">Get started</RouterLink></span></footer>
  </div>
 </template>

@@ -47,21 +47,13 @@ application layouts remain unchanged. */
 .aurora-one {
   left:-30%;
   top:0;
-  background:radial-gradient(ellipse,#6296ff75,transparent 68%)
+  background:radial-gradient(ellipse,#6296ff6b,transparent 62%)
 }
 .aurora-two {
   right:-20%;
-  bottom:-22%;
-  background:radial-gradient(ellipse,#9564f67a,transparent 68%);
+  bottom:-6%;
+  background:radial-gradient(ellipse,#9564f666,transparent 58%);
   animation-delay:-8s
-}
-.gs-cursor-light {
-  position:absolute;
-  inset:-20%;
-  pointer-events:none;
-  z-index:-1;
-  background:radial-gradient(ellipse at center,#fff9,transparent 45%);
-  transform:translate(calc(var(--px)*80px),calc(var(--py)*65px))
 }
 .gs-nav {
   position:absolute;
@@ -710,31 +702,123 @@ application layouts remain unchanged. */
 .welcome-premium .welcome-companion>p {
   line-height:1.8
 }
-.welcome-premium .audience-switch {
-  display:flex;
-  justify-content:center;
-  margin:25px auto 15px;
-  width:max-content;
+/* Product feature grid: lightweight glass cards on the shared canvas. */
+.feature-grid {
+  display:grid;
+  grid-template-columns:repeat(3,minmax(0,1fr));
+  gap:16px;
+  margin:44px auto 0;
   max-width:100%;
-  padding:4px;
-  background:#e6e8f6;
-  border-radius:25px
+  text-align:left
 }
-.welcome-premium .audience-switch button {
-  border:0;
-  border-radius:22px;
-  background:none;
-  color:#59658b;
-  padding:9px 15px;
-  font-size:12px
+.feature-card {
+  padding:24px 22px;
+  border-radius:16px;
+  background:#ffffff8c;
+  border:1px solid #ffffffd9;
+  box-shadow:0 6px 22px #2c3a7410;
+  backdrop-filter:blur(12px);
+  -webkit-backdrop-filter:blur(12px);
+  transition:transform .25s cubic-bezier(.22,1,.36,1),box-shadow .25s cubic-bezier(.22,1,.36,1),border-color .25s
 }
-.welcome-premium .audience-switch .chosen {
+.feature-card:hover {
+  transform:translateY(-4px);
+  box-shadow:0 14px 32px #2c3a741c;
+  border-color:#c9d2f6
+}
+.feature-icon {
+  display:grid;
+  place-items:center;
+  width:40px;
+  height:40px;
+  border-radius:11px;
+  background:linear-gradient(140deg,#e3ebff,#e9e0fc);
+  color:#3d4a80;
+  box-shadow:inset 0 1px #fff;
+  margin-bottom:14px;
+  transition:background .25s
+}
+.feature-card:hover .feature-icon {
+  background:linear-gradient(140deg,#d5e1ff,#dcd0fa)
+}
+.feature-card h3 {
+  font-size:15px;
+  font-weight:700;
+  letter-spacing:-.01em;
+  color:#1e2c64;
+  margin:0 0 7px
+}
+.feature-card p {
+  font-size:13.5px;
+  line-height:1.65;
+  color:#5b6685;
+  margin:0
+}
+/* Final call-to-action. */
+.welcome-final-cta {
+  max-width:620px;
+  margin:0 auto;
+  padding:90px 24px 100px;
+  text-align:center
+}
+.welcome-final-cta h2 {
+  font-size:clamp(28px,3.6vw,44px);
+  font-weight:700;
+  letter-spacing:-.045em;
+  line-height:1.14;
+  color:#172650;
+  margin:0 0 14px
+}
+.welcome-final-cta p {
+  font-size:15px;
+  color:#5b6685;
+  margin:0 0 28px
+}
+.welcome-final-cta .gs-actions {
+  margin-top:0
+}
+.welcome-final-cta .gs-secondary {
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  gap:9px;
+  min-height:46px;
+  min-width:172px;
+  padding:12px 19px;
+  border-radius:12px;
+  font-size:14px;
+  font-weight:600;
+  white-space:nowrap;
+  color:#2c3a74;
+  background:#ffffff9c;
+  border:1px solid #d6dcf3;
+  transition:transform .2s,box-shadow .2s,background .2s
+}
+.welcome-final-cta .gs-secondary:hover {
   background:#fff;
-  color:#3d4587;
-  box-shadow:0 3px 12px #39357c0d
+  box-shadow:0 8px 20px #293d8720;
+  transform:translateY(-1px)
 }
-.welcome-premium .audience-description {
-  font-size:14px
+.welcome-premium .footer-links {
+  display:flex;
+  gap:22px;
+  align-items:center
+}
+.welcome-premium .footer-links a {
+  color:#43517d;
+  font-weight:500;
+  transition:color .2s
+}
+.welcome-premium .footer-links a:hover {
+  color:#172650
+}
+.welcome-premium .gs-nav .nav-link {
+  border:0;
+  background:none;
+  padding:0;
+  font-size:inherit;
+  color:inherit;
+  cursor:pointer
 }
 .welcome-premium .welcome-footer {
   background:transparent
@@ -1206,18 +1290,28 @@ no scroll is triggered. */
   .welcome-premium .welcome-companion {
     padding-top:45px
   }
-  .welcome-premium .audience-switch button {
-    padding:8px 12px;
-    font-size:11px
-  }
 }
 @media(prefers-reduced-motion:reduce) {
   .welcome-premium *,.welcome-premium *::before {
     animation:none!important;
     transition:none!important
   }
-  .gs-parallax,.gs-cursor-light {
+  .gs-parallax {
     transform:none!important
+  }
+}
+/* Feature grid responsive: three columns on desktop, two on tablets, one on phones. */
+@media(max-width:980px) {
+  .feature-grid {
+    grid-template-columns:repeat(2,minmax(0,1fr))
+  }
+}
+@media(max-width:640px) {
+  .feature-grid {
+    grid-template-columns:1fr
+  }
+  .welcome-final-cta {
+    padding:60px 20px 70px
   }
 }
 @media(min-width:901px) {
