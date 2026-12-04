@@ -3,92 +3,96 @@ import { nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import Icon from '../../components/Icon.vue'
 import Otter from '../../components/Otter.vue'
 import './welcome-premium.css'
-
-const audience = ref('team')
-const organized = ref(false)
-const arranging = ref(false)
-const scene = ref(null), composition = ref(null), previewHeading = ref(null), howButton = ref(null)
-const checked = ref(['research']), reminderRead = ref(false), selectedDay = ref(1)
-const cardNodes = new Map()
-let animations = [], disposed = false
-const cards = [
- { id:'deadlines', title:'Upcoming deadlines', icon:'Clock3', section:'Your next milestones', tone:'blue' },
- { id:'schedule', title:'Weekly schedule', icon:'CalendarDays', section:'Calendar', tone:'lavender' },
- { id:'checklist', title:'Project checklist', icon:'ListTodo', section:'Tasks', tone:'sage' },
- { id:'reminder', title:'Reminder', icon:'Bell', section:'Reminders', tone:'peach' },
- { id:'team', title:'Team members', icon:'Users', section:'Team workspace', tone:'blue' }
+const audience = ref('team'), organized = ref(false), arranging = ref(false)
+const stage = ref(null), copy = ref(null), play = ref(null)
+const nodes = new Map()
+let animations = [], frame = 0, disposed = false
+const groups = [
+ {id:'calendar',label:'Weekly calendar',items:[
+  {id:'schedule',title:'Weekly Schedule',icon:'CalendarDays',tone:'blue',kind:'schedule'},
+  {id:'meeting',title:'Team Meeting',meta:'Tue / 10:00',icon:'Users',tone:'blue'},
+  {id:'discussion',title:'Group Discussion',meta:'Wed / 14:00',icon:'MessageSquare',tone:'purple'},
+  {id:'room',title:'Book Room',meta:'Thu / 09:00',icon:'CalendarDays',tone:'mint'}]},
+ {id:'tasks',label:'Project tasks',items:[
+  {id:'checklist',title:'Project Checklist',icon:'ListTodo',tone:'purple',kind:'checklist'},
+  {id:'design',title:'Design UI',meta:'In progress',icon:'CheckCircle2',tone:'purple'},
+  {id:'slides',title:'Draft Slides',meta:'To do',icon:'FileText',tone:'blue'}]},
+ {id:'deadlines',label:'Upcoming deadlines',items:[
+  {id:'deadline',title:'Assignment Deadline',meta:'Friday / 5 PM',icon:'Clock3',tone:'rose'},
+  {id:'proposal',title:'Submit Proposal',meta:'Tomorrow',icon:'FileText',tone:'amber'}]},
+ {id:'team',label:'Team collaboration',items:[
+  {id:'team',title:'Team Members',icon:'Users',tone:'blue',kind:'team'}]}
 ]
-const weekdays=['T','W','T','F','S']
-const dayNotes=['Research and planning','Time to bring ideas together','Team sync at 2:00 PM','A little room to focus','Review the week, together']
-const team=[{initials:'YL',name:'You',role:'Design',color:'#667c9c'},{initials:'AT',name:'Amelia',role:'Research',color:'#a297b9'},{initials:'ML',name:'Marcus',role:'Writing',color:'#88a79a'},{initials:'SK',name:'Sarah',role:'Review',color:'#b9a38b'}]
-function bindCard(id,node){if(node)cardNodes.set(id,node);else cardNodes.delete(id)}
-function cancelMotion(){animations.forEach(animation=>animation.cancel());animations=[]}
-function motionIsReduced(){return window.matchMedia('(prefers-reduced-motion: reduce)').matches}
-async function arrangeCards(next=true){
- if(arranging.value)return
- if(organized.value===next){composition.value?.scrollIntoView({behavior:motionIsReduced()?'instant':'smooth',block:'start'});return}
+function bind(id,node){ if(node) nodes.set(id,node); else nodes.delete(id) }
+const reduced = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches
+function cancelMotion(){ animations.forEach(a=>a.cancel()); animations=[]; cancelAnimationFrame(frame) }
+async function arrange(){
+ if(arranging.value) return
  cancelMotion()
- const first=new Map([...cardNodes].map(([id,node])=>[id,node.getBoundingClientRect()]))
- arranging.value=true
- organized.value=next
+ // Release focus while its visual position moves; restore it without scrolling below.
+ play.value?.blur()
+ const elements=[...nodes.values(),copy.value]
+ const first=elements.map(el=>el.getBoundingClientRect())
+ arranging.value=true; organized.value=!organized.value
+ stage.value?.style.setProperty('--px','0'); stage.value?.style.setProperty('--py','0')
  await nextTick()
- if(disposed)return
- if(!motionIsReduced()){
-  animations=[...cardNodes].map(([id,node],index)=>{
-   const start=first.get(id),end=node.getBoundingClientRect()
-   return node.animate([
-    {transform:`translate(${start.left-end.left}px, ${start.top-end.top}px) scale(${start.width/end.width}, ${start.height/end.height})`},
-    {transform:'translate(0, 0) scale(1)'}
-   ],{duration:780,delay:index*38,easing:'cubic-bezier(.22,1,.36,1)',fill:'backwards'})
+ if(disposed) return
+ if(!reduced()) {
+  animations=elements.map((el,index)=>{
+   const end=el.getBoundingClientRect(),start=first[index]
+   const dx=start.left-end.left,dy=start.top-end.top,sx=start.width/end.width,sy=start.height/end.height
+   return el.animate([
+    {transform:`translate(${dx}px,${dy}px) scale(${sx},${sy})`,offset:0},
+    {transform:'translate(0,-3px) scale(1.012)',offset:.84},
+    {transform:'translate(0,0) scale(1)',offset:1}
+   ],{duration:1400,delay:index===elements.length-1?0:index*55,easing:'cubic-bezier(.22,.75,.18,1)',fill:'backwards'})
   })
-  await Promise.allSettled(animations.map(animation=>animation.finished))
+  await Promise.allSettled(animations.map(a=>a.finished))
  }
- if(disposed)return
- animations=[]
- arranging.value=false
- if(next){previewHeading.value?.focus({preventScroll:true});composition.value?.scrollIntoView({behavior:motionIsReduced()?'instant':'smooth',block:'start'})}
- else{howButton.value?.focus({preventScroll:true});scene.value?.scrollIntoView({behavior:motionIsReduced()?'instant':'smooth',block:'start'})}
+ if(disposed) return
+ animations=[]; arranging.value=false
+ await nextTick()
+ if(disposed) return
+ play.value?.focus({preventScroll:true})
 }
+function pointer(event){
+ if(organized.value||arranging.value||reduced()||event.pointerType!=='mouse')return
+ const box=stage.value.getBoundingClientRect(),x=(event.clientX-box.left)/box.width-.5,y=(event.clientY-box.top)/box.height-.5
+ cancelAnimationFrame(frame)
+ frame=requestAnimationFrame(()=>{stage.value?.style.setProperty('--px',String(x));stage.value?.style.setProperty('--py',String(y))})
+}
+function resetPointer(){stage.value?.style.setProperty('--px','0');stage.value?.style.setProperty('--py','0')}
 onMounted(()=>window.addEventListener('resize',cancelMotion,{passive:true}))
 onBeforeUnmount(()=>{disposed=true;cancelMotion();window.removeEventListener('resize',cancelMotion)})
 </script>
 <template>
  <div class="welcome-page welcome-premium">
-  <section ref="scene" class="welcome-sky" :class="{'is-organized':organized,'is-arranging':arranging}">
-   <div class="welcome-halo halo-blue" aria-hidden="true"></div><div class="welcome-halo halo-lavender" aria-hidden="true"></div>
-   <nav class="welcome-nav" aria-label="Welcome navigation">
-    <RouterLink to="/" class="welcome-brand"><span class="welcome-logo"><Icon name="RefreshCw" :size="18"/></span>GroupSync<span class="welcome-wordmark-dot">.</span></RouterLink>
-    <div class="welcome-links"><button :disabled="arranging" @click="arrangeCards(true)">How it works</button><RouterLink to="/login">Sign in</RouterLink></div>
-    <RouterLink to="/login" class="nav-cta">Explore the workspace</RouterLink>
-   </nav>
-   <div class="welcome-intro">
-    <span class="welcome-eyebrow"><Icon name="Sparkles" :size="14"/>A little less chaos. A lot more together.</span>
-    <h1>Less chaos.<br><span>More together.</span></h1>
-    <p>One calm space for your group project.<br>Clear tasks, shared time, and a companion who keeps you in sync.</p>
-    <div class="welcome-hero-actions"><RouterLink class="button welcome-primary" to="/login">Find your flow</RouterLink><button ref="howButton" class="button welcome-demo-control" :disabled="arranging" :aria-expanded="organized" aria-controls="welcome-workspace" @click="arrangeCards(true)"><span class="how-play" aria-hidden="true">▷</span>{{arranging?'Bringing it together…':'See how it works'}}</button><div class="hero-syncy"><Otter state="normal"/><span>Hi, I’m Syncy.</span></div></div>
-    <span class="welcome-caption">A shared plan. A little peace of mind.</span>
+  <section ref="stage" class="gs-stage" :class="{organized,arranging}" @pointermove="pointer" @pointerleave="resetPointer" aria-label="Interactive GroupSync preview">
+   <div class="gs-aurora aurora-one" aria-hidden="true"></div><div class="gs-aurora aurora-two" aria-hidden="true"></div><div class="gs-cursor-light" aria-hidden="true"></div>
+   <nav class="gs-nav" aria-label="Welcome navigation"><RouterLink to="/" class="gs-wordmark">GroupSync<span>.</span></RouterLink><div><RouterLink to="/login">Sign in</RouterLink><RouterLink class="gs-nav-action" to="/login">Explore workspace</RouterLink></div></nav>
+   <div ref="copy" class="gs-copy">
+    <span class="gs-eyebrow"><span></span>{{organized?'A shared plan. A clear next step.':'A little less chaos. A lot more together.'}}</span>
+    <h1 v-if="!organized">Less chaos.<br><span>More together.</span></h1><h1 v-else>Everything <span>in sync.</span></h1>
+    <p>{{organized?'One workspace. One schedule. Everyone on the same page.':"Bring your team's tasks, schedules and deadlines together in one shared workspace."}}</p>
+    <div class="gs-actions"><RouterLink to="/login" class="gs-primary">Find your flow</RouterLink><button ref="play" :disabled="arranging" :aria-expanded="organized" aria-controls="gs-workspace" @click="arrange"><Icon :name="organized?'RotateCcw':'Play'" :size="16"/>{{arranging?'Bringing it together...':organized?'Scatter again':'See how it works'}}</button></div>
    </div>
-   <div ref="composition" id="welcome-workspace" class="card-composition" :class="{'organized-workspace':organized}" :aria-busy="arranging">
-    <header v-show="organized" class="composition-heading"><div><span class="composition-kicker"><Icon name="RefreshCw" :size="14"/>ONE SHARED WORKSPACE</span><h2 ref="previewHeading" tabindex="-1">Everything finds its place.</h2><p>The same plans. A little more in sync.</p></div><button class="scatter-button" :disabled="arranging" @click="arrangeCards(false)"><Icon name="RotateCcw" :size="14"/>Scatter again</button></header>
-    <div class="scene-cards">
-     <article v-for="card in cards" :key="card.id" :ref="node=>bindCard(card.id,node)" class="scene-card" :class="`card-${card.id}`" :data-card-id="card.id" :aria-label="card.title">
-      <div class="float-card" :class="`card-tone-${card.tone}`">
-       <span v-show="organized" class="card-section-label">{{card.section}}</span>
-       <header class="float-card-heading"><span class="card-icon"><Icon :name="card.icon" :size="16"/></span><h3>{{card.title}}</h3><span class="card-decoration" aria-hidden="true">···</span></header>
-       <template v-if="card.id==='deadlines'"><div class="deadline-preview-row"><span class="deadline-date"><small>DEC</small><strong>08</strong></span><div><strong>Project proposal</strong><span>Final draft · 5:00 PM</span></div><span class="card-mini-badge">Soon</span></div><div class="deadline-preview-row secondary-deadline"><span class="deadline-date"><small>DEC</small><strong>12</strong></span><div><strong>Team presentation</strong><span>One step at a time.</span></div></div></template>
-       <template v-else-if="card.id==='schedule'"><div class="mini-schedule-month"><span>December 2026</span><span>01–05</span></div><div class="mini-schedule-days"><button v-for="(day,index) in weekdays" :key="index" :aria-label="`Preview December ${index+1}`" :aria-pressed="selectedDay===index" :class="{selected:selectedDay===index}" @click="selectedDay=index"><span>{{day}}</span><strong>{{index+1}}</strong></button></div><div class="mini-week-grid" aria-label="Example weekly schedule"><div v-for="n in 5" :key="n" :class="{selected:selectedDay===n-1}" class="mini-week-column"></div><span class="mini-event event-research">Research</span><span class="mini-event event-team">Team sync</span><span class="mini-event event-review">Review</span></div><div class="mini-schedule-note"><span class="tiny-dot"></span>{{dayNotes[selectedDay]}}</div></template>
-       <template v-else-if="card.id==='checklist'"><p class="card-project-name">Sustainable Campus <span>{{checked.length}}/3</span></p><label v-for="item in [{id:'research',label:'Gather the research'},{id:'draft',label:'Bring the story together'},{id:'review',label:'Review with the team'}]" :key="item.id" class="welcome-check"><input type="checkbox" v-model="checked" :value="item.id"><span>{{item.label}}</span></label><div class="checklist-progress"><span :style="{width:checked.length/3*100+'%'}"></span></div></template>
-       <template v-else-if="card.id==='reminder'"><span class="reminder-time">{{reminderRead?'A LITTLE LESS TO THINK ABOUT':'A GENTLE HEADS-UP'}}</span><h4>{{reminderRead?'You’re all set.':'A little team time.'}}</h4><p>{{reminderRead?'Your team check-in is on your radar.':'Your project check-in starts in 30 minutes.'}}</p><button class="reminder-action" :aria-pressed="reminderRead" @click="reminderRead=!reminderRead"><Icon :name="reminderRead?'CheckCheck':'CheckCircle2'" :size="14"/>{{reminderRead?'Noted':'Got it, thanks'}}</button></template>
-       <template v-else-if="card.id==='team'"><div class="welcome-team-avatars"><span v-for="member in team" :key="member.initials" :style="{background:member.color}" :title="member.name">{{member.initials}}</span></div><p>Different strengths.<br><strong>One shared goal.</strong></p><div v-show="organized" class="organized-team-members"><span v-for="member in team" :key="member.name"><strong>{{member.name}}</strong><small>{{member.role}}</small></span></div></template>
-      </div>
+   <div class="gs-workspace-frame" :class="{visible:organized}" aria-hidden="true"><div><span class="gs-mini-brand">GroupSync.</span><span>YOUR TEAM WORKSPACE</span><span class="gs-frame-state">In sync</span></div></div>
+   <div id="gs-workspace" class="gs-deck" :aria-busy="arranging">
+    <section v-for="group in groups" :key="group.id" class="gs-slot" :class="'slot-'+group.id" :aria-label="group.label">
+     <span v-show="organized && group.id==='deadlines'" class="gs-slot-label">Upcoming deadlines</span>
+     <article v-for="(item,index) in group.items" :key="item.id" :ref="el=>bind(item.id,el)" class="gs-card" :class="['item-'+item.id,'tone-'+item.tone,{'is-panel':item.kind}]" :data-card-id="item.id" :style="{'--delay':(-index*1.7)+'s'}">
+      <div class="gs-parallax"><div class="gs-surface"><div class="gs-card-title"><Icon :name="item.icon" :size="17"/><strong>{{item.title}}</strong><span v-if="item.meta">{{item.meta}}</span></div>
+       <div v-if="item.kind==='schedule'" class="gs-mini-week"><span v-for="(day,i) in ['M','T','W','T','F']" :key="i" :class="{today:i===1}">{{day}}<b>{{i+7}}</b></span></div>
+       <div v-if="item.kind==='checklist'" class="gs-mini-checklist"><span><Icon name="CheckCircle2" :size="14"/>Research complete</span><i><b></b></i></div>
+       <div v-if="item.kind==='team'" class="gs-people"><span v-for="(person,i) in ['YL','AT','ML','SK']" :key="person" :class="'person-'+i">{{person}}</span><small>Different strengths.<br><b>One shared goal.</b></small></div>
+      </div></div>
      </article>
-    </div>
-    <div v-show="organized" class="composition-footer"><span><Icon name="CheckCircle2" :size="15"/>A place for every part of your project.</span><RouterLink to="/login">Explore your workspace</RouterLink></div>
+    </section>
    </div>
-   <p class="arrangement-status sr-only" role="status">{{arranging?'Organizing your cards.':organized?'Your five cards are now organized into calendar, tasks, reminders, milestones, and team workspace sections.':'Five project cards, ready to come together.'}}</p>
-   <div class="welcome-scene-foot" v-show="!organized"><span class="scene-foot-line"></span>Less chasing. More creating.<span class="scene-foot-line"></span></div>
+   <div class="gs-syncy"><Otter :state="arranging?'thinking':organized?'success':'normal'"/><span>{{organized?'Together, we have got this.':'A little help from Syncy.'}}</span></div>
+   <p class="sr-only" role="status">{{arranging?'Organizing your project.':organized?'Calendar, tasks, deadlines and team are now organized.':'Ten project items, ready to come together.'}}</p>
   </section>
   <section class="welcome-companion" id="how-it-works"><div class="companion-orbit" aria-hidden="true"></div><span class="welcome-note">A friendly face in your corner.</span><h2>A little clarity.<br>A lot more together.</h2><p>Syncy keeps the next step in sight,<br>so your team has space to do its best work.</p><div class="audience-switch" aria-label="Choose your perspective"><button :class="{chosen:audience==='team'}" :aria-pressed="audience==='team'" @click="audience='team'">For the whole team</button><button :class="{chosen:audience==='you'}" :aria-pressed="audience==='you'" @click="audience='you'">For your peace of mind</button></div><p class="audience-description" aria-live="polite">{{audience==='team'?'A shared plan everyone can see, with space for every contribution.':'Know what matters today, without keeping it all in your head.'}}</p><div class="welcome-principles"><div><Icon name="ListTodo"/><h3>A clear next step</h3><p>Give every task an owner and room to move forward.</p></div><div><Icon name="CalendarDays"/><h3>Time, well shared</h3><p>Bring meetings and milestones into one calendar.</p></div><div><Icon name="Sparkles"/><h3>A thoughtful check-in</h3><p>See project signals without another wall of messages.</p></div></div><RouterLink class="button primary" to="/login">Meet your workspace</RouterLink><small class="welcome-demo-note">Explore the demo. No account needed.</small></section>
-  <footer class="welcome-footer"><span class="welcome-brand"><Icon name="RefreshCw" :size="18"/>GroupSync</span><span>Stay connected. Stay in sync.</span><RouterLink to="/login">Enter demo</RouterLink></footer>
+  <footer class="welcome-footer"><span class="welcome-brand">GroupSync.</span><span>Stay connected. Stay in sync.</span><RouterLink to="/login">Enter demo</RouterLink></footer>
  </div>
 </template>
