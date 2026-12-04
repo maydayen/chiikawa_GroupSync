@@ -16,7 +16,7 @@ const titles = {
 }
 const heading = computed(() => titles[props.open] || { eyebrow: '', title: '' })
 
-// Map drawer tab to the panel section it should show.
+// Map modal tab to the panel section it should show.
 const sectionFor = { availability: 'availability', timetable: 'timetable', meetings: 'meetings' }
 const section = computed(() => sectionFor[props.open] || 'all')
 
@@ -31,10 +31,10 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
 </script>
 <template>
   <Teleport to="body">
-    <Transition name="drawer">
-      <div v-if="open" class="drawer-root" @keydown.esc="emit('close')">
-        <div class="drawer-scrim" @click="emit('close')"></div>
-        <aside class="drawer-panel" role="dialog" aria-modal="true" :aria-label="heading.title">
+    <Transition name="modal">
+      <div v-if="open" class="modal-root" @keydown.esc="emit('close')">
+        <div class="modal-scrim" @click="emit('close')"></div>
+        <aside class="modal-panel" role="dialog" aria-modal="true" :aria-label="heading.title">
           <header class="drawer-header">
             <div>
               <p class="eyebrow">{{ heading.eyebrow }}</p>
@@ -51,9 +51,9 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
   </Teleport>
 </template>
 <style>
-.drawer-root{position:fixed;inset:0;z-index:80}
-.drawer-scrim{position:absolute;inset:0;background:#1c2e3f55;backdrop-filter:blur(2px)}
-.drawer-panel{position:absolute;top:0;right:0;bottom:0;width:min(480px,100vw);background:#fff;box-shadow:-18px 0 60px #1c2e3f2b;display:flex;flex-direction:column;overflow:hidden}
+.modal-root{position:fixed;inset:0;z-index:80;display:flex;align-items:center;justify-content:center;padding:20px}
+.modal-scrim{position:absolute;inset:0;background:#1c2e3f55;backdrop-filter:blur(2px)}
+.modal-panel{position:relative;width:min(560px,100vw);max-height:calc(100dvh - 40px);background:#fff;border-radius:20px;box-shadow:0 24px 70px #1c2e3f3d;display:flex;flex-direction:column;overflow:hidden}
 .drawer-header{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;padding:24px 26px 18px;border-bottom:1px solid #edf0f1;position:relative;z-index:2}
 .drawer-header h2{font-size:19px;font-weight:650;letter-spacing:-.4px;margin:4px 0 0;color:#111827}
 .drawer-header .eyebrow{margin-bottom:4px}
@@ -61,8 +61,8 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
 .drawer-body .avail-panels{border-top:0;margin-top:0;padding-top:0}
 .drawer-body .avail-panel{padding-bottom:20px;border-bottom:1px solid #f1f4f6;margin-bottom:16px}
 .drawer-body .avail-panel:last-child{border-bottom:0}
-.drawer-enter-active,.drawer-leave-active{transition:opacity .2s ease}
-.drawer-enter-active .drawer-panel,.drawer-leave-active .drawer-panel{transition:transform .25s cubic-bezier(.32,.72,.35,1)}
-.drawer-enter-from,.drawer-leave-to{opacity:0}
-.drawer-enter-from .drawer-panel,.drawer-leave-to .drawer-panel{transform:translateX(30px)}
+.modal-enter-active,.modal-leave-active{transition:opacity .18s ease}
+.modal-enter-active .modal-panel,.modal-leave-active .modal-panel{transition:transform .2s cubic-bezier(.32,.72,.35,1)}
+.modal-enter-from,.modal-leave-to{opacity:0}
+.modal-enter-from .modal-panel,.modal-leave-to .modal-panel{transform:scale(.96) translateY(8px)}
 </style>
