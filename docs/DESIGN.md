@@ -1,6 +1,6 @@
 # GroupSync visual system
 
-The welcome page keeps its centered hero, five scattered cards, and soft grid. Off-white surfaces, blue/lavender light, glass navigation, readable navy text, and the original small illustrated Syncy near the CTA refine the composition. Cards stay visible until the visitor chooses See how it works; scrolling alone never hides them. The workspace uses muted blue, sage, lavender, and cream with readable dark text and white content surfaces.
+The welcome page keeps its centered hero, ten scattered cards, and soft grid. Off-white glass surfaces, animated blue/lavender aurora light, navy text, and the original small illustrated Syncy refine the composition. The text-only GroupSync. wordmark and transparent Syncy face favicon carry the brand across entry points. Cards stay visible until the visitor chooses See how it works; scrolling alone never hides them. The workspace uses muted blue, sage, lavender, and cream with readable dark text and white content surfaces.
 
 ## Typography and materials
 
@@ -20,7 +20,7 @@ Task status pills use slate for To do, blue for In progress, amber for Review, a
 
 ## Motion and accessibility
 
-Motion uses short opacity and transform transitions for page changes, buttons, and small surfaces. Shadows provide hover feedback. The five keyed card elements move between scattered positions and a responsive workspace grid using transform-only Web Animations. Their interaction state survives arrangement and replay. Keyboard activation transfers focus to the workspace heading; reduced-motion users get an immediate layout change. Resize and unmount cancel outstanding animations. Gradient artwork and glass blurs remain static; there is no animation library or scroll animation loop. Global reduced-motion rules stop transitions and animations, including Syncy. Forms have labels, native selects retain keyboard behaviour, dialogs use native focus trapping and Escape dismissal, and focus indicators remain visible.
+Motion uses short opacity and transform transitions for page changes, buttons, and small surfaces. Shadows provide hover feedback. The ten keyed card elements move between scattered positions and a responsive workspace grid using transform-only Web Animations. The same elements remain mounted during arrangement and replay, inside a fixed-height hero. Focus returns to the replay control without requesting a scroll; reduced-motion users get an immediate layout change. Resize and unmount cancel outstanding animations. Aurora layers use slow transform animation, and pointer movement subtly offsets the scattered cards; there is no animation library or scroll animation loop. Global reduced-motion rules stop transitions and animations, including Syncy. Forms have labels, native selects retain keyboard behaviour, dialogs use native focus trapping and Escape dismissal, and focus indicators remain visible.
 
 The workspace switches to a mobile drawer below 760px. Calendar Day view fits narrow screens; Week view preserves readable columns through internal horizontal scrolling. The calendar sidebar hides below 1150px while the main view controls stay available.
 
