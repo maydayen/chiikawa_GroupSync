@@ -39,6 +39,7 @@ async function scrollChatToBottom() {
 
 async function runInitialAnalysis() {
   if (loading.value) return
+  const requestProject = s.selected
   loading.value = true
   errorMessage.value = ''
 
@@ -63,6 +64,8 @@ async function runInitialAnalysis() {
       projectDue: s.project.due,
       today: s.today
     })
+    if(s.selected !== requestProject) return
+    if(!Array.isArray(result?.tasks) || !result.tasks.length) throw new Error('No tasks were generated. Please retry or add more project details.')
     s.distributedTasks = result.tasks
     s.analysisSummary = result.summary
     s.analysisInteractionId = result.interactionId
@@ -92,6 +95,7 @@ async function sendFollowUp(textOverride) {
     role: 'user',
     text
   })
+  const requestProject = s.selected
   loading.value = true
   errorMessage.value = ''
   await scrollChatToBottom()
@@ -105,6 +109,8 @@ async function sendFollowUp(textOverride) {
       projectName: s.project.name,
       today: s.today
     })
+    if(s.selected !== requestProject) return
+    if(!Array.isArray(result?.tasks) || !result.tasks.length) throw new Error('No tasks were generated. Please retry or add more project details.')
     s.distributedTasks = result.tasks
     if (result.summary) s.analysisSummary = result.summary
     if (result.interactionId) s.analysisInteractionId = result.interactionId
@@ -122,8 +128,9 @@ async function sendFollowUp(textOverride) {
 }
 
 function backToSetup() {
-  s.setOverviewStage('setup')
-  router.push('/dashboard')
+  // Keep the analysis stage: setup must redirect back here after resubmitting,
+  // while the route guard still blocks un-onboarded projects from reaching us.
+  router.push('/setup')
 }
 
 function saveToProject() {
@@ -156,7 +163,7 @@ onMounted(() => {
         <button
           type="button"
           class="button primary"
-          :disabled="!s.distributedTasks.length"
+          :disabled="loading || !s.distributedTasks.length"
           @click="saveToProject"
         >
           <Icon name="CheckCircle2" :size="15" />

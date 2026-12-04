@@ -38,6 +38,45 @@ npm test
 
 The build writes static assets to dist/. Preview serves that build, normally at http://127.0.0.1:4173. Hash routing supports static hosting without route rewrites. Tests cover project calculations, calendar date navigation, event validation, and overlapping event layouts; browser checks are also needed for layout and interactions.
 
+## Schedule: availability, AI timetable import & meeting coordination
+
+The Schedule page sidebar adds team coordination panels (work in demo mode too; shared sync requires the migration below):
+
+1. **Run `supabase/migration-availability.sql`** in the Supabase SQL editor. It creates `availability`, `meetings`, and `meeting_responses` tables with row-level security for project members, and adds them to realtime.
+2. **My availability** — mark yourself busy or free per date/time; members see each other's busy days in the Team availability panel.
+3. **Timetable screenshot** — upload a class timetable image and "Extract schedule with AI" reads it (OCR via Gemini) into a checklist; tick the events you want and add them to the calendar.
+4. **Meetings** — propose a meeting, or click "AI: suggest best slots" to get ranked time slots from everyone's availability, busy calendar events, and the desired duration. Propose one with a click.
+5. **Confirm / reject** — members respond to proposed meetings; response avatars show who confirmed. When all confirm, the meeting is marked confirmed.
+6. **Attendance** — after a confirmed meeting, the proposer ticks who attended.
+
+## Shared team workspaces (Supabase + Gmail sign-in)
+
+Team members sign in with Google and see the same projects, tasks, schedule, and expenses. Inviting someone is just entering their Gmail in the sidebar: when they sign in with that email they join the project automatically.
+
+### One-time setup
+
+1. **Create a free Supabase project** at [supabase.com](https://supabase.com). Open **SQL Editor** and paste the whole of `supabase/migration-shared.sql`, then run it. This creates the tables, row-level security policies, and the auto-join-on-invite triggers.
+2. **Enable sign-in providers** in **Authentication → Providers**:
+   - *Google*: needs an OAuth client from [Google Cloud Console](https://console.cloud.google.com/apis/credentials) (add your Supabase redirect URI, shown on the provider page). Teammates can then click **Continue with Google**.
+   - *Email*: enable it and turn off "Confirm email" for friction-free magic links if you prefer — the app also supports **Email me a sign-in link** without Google setup.
+3. **Add the keys** to `.env` locally, and to **Netlify → Site configuration → Environment variables**:
+
+   ```
+   VITE_SUPABASE_URL=https://YOUR-PROJECT.supabase.co
+   VITE_SUPABASE_ANON_KEY=eyJ...
+   ```
+
+   These two are safe to expose (that is what the anon key is designed for); row-level security protects the data. The `GEMINI_API_KEY` remains server-only.
+
+4. In **Authentication → URL Configuration**, add your site URL (e.g. `http://127.0.0.1:5173` and your Netlify URL) to the redirect allow-list.
+
+### How it works
+
+- **Demo mode** still runs when the Supabase variables are missing: in-memory data, no sign-in required, nothing synced.
+- Signed-in users get a **shared workspace**: every task, expense, calendar event, and budget change is written to Supabase and broadcast to teammates in real time.
+- **Add member** (sidebar) invites by email; pending invites show as dashed avatars and become members on that person's first sign-in.
+- All database access is protected by RLS: only project members (or invited emails) can read or write a project's data.
+
 ## Deploy to Netlify (enables the Gemini task analysis for everyone)
 
 The Gemini analysis runs on a serverless function (`netlify/functions/analysis.mjs`); the API key stays on the server and is never sent to browsers.

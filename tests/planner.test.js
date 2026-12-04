@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { effortHours, planTaskEvents } from '../src/stores/calendar.js'
+import { effortHours, planTaskEvents } from '../src/stores/planner.js'
 
 test('effort parses hours and day estimates with a sane fallback', () => {
   assert.equal(effortHours('2h'), 2)

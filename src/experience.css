@@ -91,3 +91,26 @@ input,textarea,select{transition:box-shadow .18s var(--ease),border-color .18s v
 @media(prefers-reduced-motion:reduce){.event-dialog[open]{animation:none}}
 
 .calendar-event.compact{padding:5px 7px;justify-content:center}.calendar-event.compact strong{display:block;white-space:nowrap;text-overflow:ellipsis}.calendar-event.compact span,.calendar-event.compact small{display:none}
+.login-form .google-button{margin-top:26px;justify-content:center;gap:10px;background:#fff;border:1px solid #dce5eb;color:#3d4f5c}
+.login-form .google-button:hover{box-shadow:0 4px 14px #344a671f}
+.login-form .login-divider{display:flex;align-items:center;gap:12px;margin:22px 0 0;color:#83929f;font-size:.72rem;letter-spacing:.08em;text-transform:uppercase}
+.login-form .login-divider::before,.login-form .login-divider::after{content:"";flex:1;height:1px;background:#dce5eb}
+.login-form .login-success{color:#2f6b4f;margin:15px 0 0;font-size:.8125rem}
+
+/* Team availability heat-map overlay (schedule week/day grid) */
+.heat-cell{position:absolute;left:0;right:0;pointer-events:none;border-radius:4px}
+.heat-cell.full{background:#86efaf66}
+.heat-cell.most{background:#bbf7d044}
+.heat-cell.light{background:#dcfce726}
+
+/* Unified Create/Propose modal: header row, segmented toggle, spacing */
+.event-dialog .event-dialog-title{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;min-width:0}
+.event-dialog .event-dialog-title h2{white-space:nowrap}
+.event-dialog .event-mode-toggle{display:grid;grid-template-columns:1fr 1fr;gap:4px;background:#F3F4F6;border-radius:10px;padding:4px;margin:16px 0 0}
+.event-dialog .event-mode-toggle button{display:flex;align-items:center;justify-content:center;gap:6px;border:0;background:transparent;border-radius:8px;padding:8px 10px;font-size:.8125rem;font-weight:600;color:#6b7280;cursor:pointer;transition:background .15s ease,color .15s ease,box-shadow .15s ease}
+.event-dialog .event-mode-toggle button:hover{color:#111827}
+.event-dialog .event-mode-toggle button.active{background:#FFFFFF;color:#111827;box-shadow:0 1px 3px rgba(0,0,0,0.12)}
+.event-dialog form>.event-mode-toggle+label,.event-dialog form>.event-mode-toggle+.event-form-row{margin-top:14px}
+.event-dialog label{margin:14px 0}
+.event-dialog .event-form-row{margin-top:14px}
+.event-dialog .meeting-proposal{margin-top:12px}

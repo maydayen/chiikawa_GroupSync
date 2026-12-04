@@ -1,24 +1,42 @@
 <script setup>
-import { computed, ref, watch } from 'vue'
-import { useRoute } from 'vue-router'
+import { computed, onMounted, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { endDemoSession } from './stores/demoSession'
 import { useProjectStore } from './stores/project'
+import { useAuthStore } from './stores/auth'
+import { isDemoMode } from './services/supabase'
 import Icon from './components/Icon.vue'
 import Otter from './components/Otter.vue'
-const store=useProjectStore(),route=useRoute(),menu=ref(false),notifications=ref(false),profile=ref(false)
-const newProjectOpen=ref(false),npName=ref(''),npCourse=ref(''),npDue=ref(''),npBudget=ref(0)
+const store=useProjectStore(),auth=useAuthStore(),route=useRoute(),router=useRouter(),menu=ref(false),notifications=ref(false),profile=ref(false),teamPanel=ref(false)
 const showNewProject=computed(()=>!route.meta.public)
-function createProject(){
- const id=store.addProject({name:npName.value,course:npCourse.value,due:npDue.value,budget:npBudget.value})
- if(!id){store.notify('Give the new project a name.');return}
- newProjectOpen.value=false;npName.value='';npCourse.value='';npDue.value='';npBudget.value=0;menu.value=false
+function switchProject(event){store.selectProject(event.target.value)}
+// Demo-seeded workspaces are part of the sample content; user-created
+// projects (demo mode) and any shared project can be deleted.
+const canDeleteProject=computed(()=>store.projects.length>1&&(!isDemoMode||!store.project?.demo))
+async function confirmDelete(){
+ const name=store.project?.name||'this project'
+ if(!window.confirm(`Delete "${name}"? Its tasks, expenses, and schedule will be removed for everyone.`))return
+ await store.deleteProject(store.selected)
+}
+async function sendInvite(){
+ if(!inviteEmail.value.trim())return
+ inviting.value=true
+ const ok=await store.inviteMember(inviteEmail.value.trim())
+ inviting.value=false
+ if(ok)inviteEmail.value=''
 }
 const nav=[['/dashboard','LayoutDashboard','Overview'],['/analysis','MessageSquare','Task analysis'],['/tasks','ListTodo','Tasks'],['/meetings','CalendarDays','Schedule'],['/budget','Wallet','Budget'],['/assistant','Sparkles','Syncy assistant']]
 const pageTitle=computed(()=>nav.find(([path])=>path===route.path)?.[2] || route.meta.title)
-const initials=computed(()=>store.displayName?
-store.displayName.slice(0,2).toUpperCase():'YL')
+const accountName=computed(()=>auth.isSignedIn?(auth.displayName||auth.user?.email||'Signed in'):(store.displayName||'Your workspace'))
+const initials=computed(()=>accountName.value?accountName.value.slice(0,2).toUpperCase():'YL')
 
 const workspaceScroll = ref(null)
+
+// Signed-in users load the team's shared content as soon as the shell mounts.
+onMounted(async () => {
+  if (!auth.ready && !isDemoMode) await auth.init()
+  if (auth.isSignedIn && !store.loadingShared) await store.loadWorkspace()
+})
 
 watch(() => route.path, () => {
     workspaceScroll.value?.scrollTo({
@@ -32,7 +50,11 @@ watch(() => route.path, () => {
     profile.value = false
 }, { flush: 'post' })
 
-function leave(){endDemoSession();profile.value=false;store.assistantOpen=false}
+async function leave(){
+ if(auth.isSignedIn)await auth.signOut()
+ endDemoSession();store.leaveDemoWorkspace();profile.value=false;store.unsubscribeRealtime()
+ router.push('/')
+}
 </script>
 <template>
     <RouterView v-if="route.meta.public"/>
@@ -40,28 +62,24 @@ function leave(){endDemoSession();profile.value=false;store.assistantOpen=false}
     <a class="skip" href="#main" @click.prevent="$el.querySelector('main').focus()">Skip to content</a>
     <div v-if="menu" class="scrim" @click="menu=false"></div>
     <aside class="sidebar" :class="{open:menu}" @keydown.esc="menu=false">
-    <div class="workspace-brand-row"><RouterLink to="/dashboard" class="brand" @click="menu=false">Synkita.</RouterLink><button class="icon-button sidebar-close" aria-label="Close navigation" @click="menu=false"><Icon name="X" :size="16"/></button></div>
-    <label class="project-picker"><span class="project-tile"><Icon name="Sprout" :size="16"/></span><span><span class="sr-only">Switch project</span><select v-model="store.selected" @change="menu=false"><option v-for="p in store.projects" :key="p.id" :value="p.id">{{p.name}}</option></select><small>{{store.project.course.split(' · ')[0]}} · Team workspace</small></span></label>
-    <button v-if="showNewProject" class="sidebar-help project-new-btn" @click="newProjectOpen=!newProjectOpen"><Icon :name="newProjectOpen?'X':'Plus'" :size="17"/>{{newProjectOpen?'Cancel new project':'New project'}}</button>
-    <form v-if="newProjectOpen" class="new-project-form" @submit.prevent="createProject">
-      <label>Project name<input v-model="npName" required maxlength="60" placeholder="e.g. Robotics competition"></label>
-      <label>Course or label<input v-model="npCourse" maxlength="60" placeholder="Optional"></label>
-      <label>Deadline<input v-model="npDue" type="date" :min="store.today"></label>
-      <label>Budget (RM)<input v-model.number="npBudget" type="number" min="0" step="0.01" placeholder="0.00"></label>
-      <button class="button primary" type="submit">Create project</button>
-    </form>
+    <div class="workspace-brand-row"><RouterLink to="/dashboard" class="brand" @click="menu=false"><span class="brand-mark"><Icon name="RefreshCw" :size="18"/></span>Synkita</RouterLink><button class="icon-button sidebar-close" aria-label="Close navigation" @click="menu=false"><Icon name="X" :size="16"/></button></div>
+    <label class="project-picker"><span class="project-tile"><Icon name="Sprout" :size="16"/></span><span><span class="sr-only">Switch project</span><select :value="store.selected" @change="switchProject" @click="menu=false"><option v-for="p in store.projects" :key="p.id" :value="p.id">{{p.name}}</option></select><small>{{store.project.course.split(' · ')[0]}} · Team workspace</small></span></label>
+    <button v-if="canDeleteProject" class="sidebar-help project-delete-btn" @click="confirmDelete"><Icon name="Trash2" :size="15"/>Delete project</button>
+    <RouterLink v-if="showNewProject" to="/setup?create=1" class="sidebar-help project-new-btn" @click="menu=false"><Icon name="Plus" :size="17"/>New project</RouterLink>
     <p class="workspace-label">Workspace</p>
     <nav aria-label="Main navigation"><RouterLink v-for="[path,icon,label] in nav" :key="path" :to="path" @click="menu=false"><Icon :name="icon" :size="17"/><span>{{label}}</span><span v-if="path==='/tasks' && store.late.length" class="nav-count">{{store.late.length}}</span></RouterLink></nav>
-    <div class="sidebar-secondary"><p class="workspace-label">Your team</p><div class="sidebar-people"><span v-for="m in store.members" :key="m.name" class="avatar" :style="{background:m.color}" :title="m.name">{{m.initials}}</span></div><span class="team-meta">{{store.members.length}} {{store.members.length===1?'member':'members'}} · One shared space</span></div>
-    <div class="sidebar-bottom"><button class="sidebar-help" @click="store.notify('Demo workspace: edits reset on reload. Use Tasks to manage work and Schedule to create or edit events.')"><Icon name="CircleHelp" :size="17"/>Workspace guide</button><RouterLink class="sidebar-help" to="/" @click="leave"><Icon name="RefreshCw" :size="17"/>Back to welcome</RouterLink><div class="sidebar-account"><button @click="profile=!profile;notifications=false" :aria-expanded="profile" aria-label="Open profile"><span class="account-avatar">{{initials}}</span><span><strong>{{store.displayName || 'Your workspace'}}</strong><small>Student · Demo account</small></span><Icon name="ChevronDown" :size="15"/></button><div v-if="profile" class="popover"><strong>{{store.displayName || 'Your demo profile'}}</strong><p>Authentication is not connected yet.</p><RouterLink to="/" @click="leave">Leave demo workspace</RouterLink></div></div></div>
+    <div class="sidebar-secondary"><p class="workspace-label">Your team</p><div class="sidebar-people"><span v-for="m in store.members" :key="m.id||m.name" class="avatar" :style="{background:m.color}" :title="m.name">{{m.initials}}</span><span v-for="i in store.invites" :key="i.id" class="avatar invite-avatar" :title="`Invited: ${i.email}`"><Icon name="Clock" :size="12"/></span></div><span class="team-meta">{{store.members.length}} {{store.members.length===1?'member':'members'}}<template v-if="store.invites.length"> · {{store.invites.length}} invited</template> · One shared space</span>
+    <div class="team-manage"><button class="sidebar-help" @click="teamPanel=!teamPanel"><Icon :name="teamPanel?'X':'UserPlus'" :size="15"/>{{teamPanel?'Close':'Add member'}}</button>
+    <form v-if="teamPanel" class="invite-form" @submit.prevent="sendInvite"><label>Add by email<input v-model="inviteEmail" type="email" required placeholder="teammate@gmail.com"></label><button class="button primary" type="submit" :disabled="inviting">{{inviting?'Inviting…':'Send invite'}}</button><p v-if="store.invites.length" class="invite-list"><span v-for="i in store.invites" :key="i.id" class="invite-chip">{{i.email}}<button type="button" class="invite-remove" :aria-label="`Remove invite for ${i.email}`" @click="store.removeInvite(i.id)"><Icon name="X" :size="12"/></button></span></p></form></div></div>
+    <div class="sidebar-bottom"><button class="sidebar-help" @click="store.notify(isDemoMode?'Demo workspace: edits reset on reload. Set up Supabase (see README) to share this space with your team.':'Shared workspace: every change is saved for all team members instantly.')"><Icon name="CircleHelp" :size="17"/>Workspace guide</button><RouterLink class="sidebar-help" to="/" @click="leave"><Icon name="RefreshCw" :size="17"/>Back to welcome</RouterLink><div class="sidebar-account"><button @click="profile=!profile;notifications=false" :aria-expanded="profile" aria-label="Open profile"><span class="account-avatar">{{initials}}</span><span><strong>{{accountName}}</strong><small>{{auth.isSignedIn?auth.user?.email:'Student · Demo account'}}</small></span><Icon name="ChevronDown" :size="15"/></button><div v-if="profile" class="popover"><strong>{{accountName}}</strong><p v-if="auth.isSignedIn">Signed in to a shared team workspace. Projects, tasks and expenses are synced with your team.</p><p v-else>Demo mode: data lives in this browser only. Sign in with Google from the welcome page to share with your team.</p><RouterLink v-if="!auth.isSignedIn && isDemoMode" to="/login">Sign in with Google</RouterLink><RouterLink to="/" @click="leave">{{auth.isSignedIn?'Sign out':'Leave demo workspace'}}</RouterLink></div></div></div>
     </aside>
     <div ref="workspaceScroll" class="app-main">
-    <header class="topbar"><button class="icon-button mobile-toggle" aria-label="Toggle navigation" :aria-expanded="menu" @click="menu=!menu"><Icon name="Menu" :size="19"/></button><div class="breadcrumb"><span class="breadcrumb-project">{{store.project.name}}</span><Icon name="ChevronRight" :size="12"/><strong>{{pageTitle}}</strong></div><div class="top-actions"><span class="demo-pill">Demo workspace</span><div class="popover-anchor"><button class="icon-button" aria-label="Notifications" :aria-expanded="notifications" @click="notifications=!notifications;profile=false"><Icon name="Bell" :size="18"/><i v-if="store.late.length" class="notification-dot"></i></button><div v-if="notifications" class="popover"><strong>Project notifications</strong><p>{{store.late.length ? `${store.late.length} task needs a deadline check.`:'You are all caught up.'}}</p><RouterLink to="/tasks" @click="notifications=false">Review tasks</RouterLink></div></div></div></header>
+    <header class="topbar"><button class="icon-button mobile-toggle" aria-label="Toggle navigation" :aria-expanded="menu" @click="menu=!menu"><Icon name="Menu" :size="19"/></button><div class="breadcrumb"><span class="breadcrumb-project">{{store.project.name}}</span><Icon name="ChevronRight" :size="12"/><strong>{{pageTitle}}</strong></div><div class="top-actions"><span class="demo-pill">{{auth.isSignedIn?'Shared workspace':'Demo workspace'}}</span><div class="popover-anchor"><button class="icon-button" aria-label="Notifications" :aria-expanded="notifications" @click="notifications=!notifications;profile=false"><Icon name="Bell" :size="18"/><i v-if="store.late.length" class="notification-dot"></i></button><div v-if="notifications" class="popover"><strong>Project notifications</strong><p>{{store.late.length ? `${store.late.length} task needs a deadline check.`:'You are all caught up.'}}</p><RouterLink to="/tasks" @click="notifications=false">Review tasks</RouterLink></div></div></div></header>
     <main id="main" tabindex="-1"><RouterView v-slot="{Component}"><Transition name="page" mode="out-in"><div class="route-surface" :key="route.path+'|'+store.selected"><component :is="Component"/></div></Transition></RouterView></main>
     <footer class="page-footer">Synkita<span>A little less chaos. A lot more together.</span></footer>
     </div>
     <div v-if="store.notice" class="toast" role="status"><Icon name="CheckCircle2" :size="18"/><span>{{store.notice}}</span><button class="icon-button" aria-label="Dismiss notification" @click="store.resetNotice()"><Icon name="X" :size="16"/></button></div>
-    <aside v-if="store.assistantOpen" class="agent-popover" @keydown.esc="store.assistantOpen=false" aria-label="Syncy assistant"><div class="panel-heading"><h2>A little help from Syncy</h2><button class="icon-button" aria-label="Close assistant" @click="store.assistantOpen=false"><Icon name="X"/></button></div><p>{{store.late.length?'A task is past its due date. Check in with its owner and agree on a new deadline.':'Your project has no overdue tasks. What would you like to tackle next?'}}</p><small>Based on demo project data · Not an AI-generated analysis</small><RouterLink to="/assistant" class="button primary" @click="store.assistantOpen=false">Open project assistant</RouterLink></aside>
+    <aside v-if="store.assistantOpen" class="agent-popover" @keydown.esc="store.assistantOpen=false" aria-label="Syncy assistant"><div class="panel-heading"><h2>A little help from Syncy</h2><button class="icon-button" aria-label="Close assistant" @click="store.assistantOpen=false"><Icon name="X"/></button></div><p>{{store.late.length?'A task is past its due date. Check in with its owner and agree on a new deadline.':'Your project has no overdue tasks. What would you like to tackle next?'}}</p><small>Based on {{auth.isSignedIn?'shared project':'demo'}} data · Not an AI-generated analysis</small><RouterLink to="/assistant" class="button primary" @click="store.assistantOpen=false">Open project assistant</RouterLink></aside>
     <div v-if="route.path!=='/dashboard' && route.path!=='/assistant'" class="floating-agent"><Otter :state="store.mood" :aria-expanded="store.assistantOpen" aria-label="Talk to Syncy, your project companion" @activate="store.assistantOpen=!store.assistantOpen"/><span aria-hidden="true">Ask Syncy</span></div>
     </div>
 </template>

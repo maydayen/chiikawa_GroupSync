@@ -128,7 +128,7 @@ const statusClass = (t) =>
             type="button"
             class="preview-today"
             :style="s.selected === p.id ? 'background: #2b3438; color: #fff; border-color: #2b3438; font-weight: 500;' : ''"
-            @click="s.selected = p.id"
+            @click="s.selectProject(p.id)"
           >
             {{ p.name }}
           </button>
@@ -171,24 +171,24 @@ const statusClass = (t) =>
     </form>
 
     <div class="overview-metrics" aria-label="Project summary">
-      <div>
+      <div class="metric-card metric-progress">
         <span>Project progress</span>
         <strong>{{ s.completion }}<small>%</small></strong>
         <div class="overview-progress">
           <i :style="{ width: s.completion + '%', background: barColor(s.completion) }"></i>
         </div>
       </div>
-      <div>
+      <div class="metric-card metric-tasks">
         <span>Tasks completed</span>
         <strong>{{ completed }}<small> / {{ s.projectTasks.length }}</small></strong>
         <p>{{ s.projectTasks.length - completed }} remaining</p>
       </div>
-      <div>
+      <div class="metric-card metric-deadline">
         <span>Upcoming deadline</span>
         <strong class="metric-date">{{ s.project.due.split(',')[0] }}</strong>
         <p>{{ s.late.length ? `${s.late.length} task needs attention` : 'Everything is on track' }}</p>
       </div>
-      <div>
+      <div class="metric-card metric-budget">
         <span>Budget available</span>
         <strong><small>RM </small>{{ s.project.budget - s.spent }}</strong>
         <div class="overview-progress" style="margin-top: 10px; height: 4px;">
@@ -304,28 +304,38 @@ const statusClass = (t) =>
           <div v-if="!upcoming.length" class="overview-empty">
             <Icon name="CheckCircle2" :size="18" />Nothing here needs your attention.
           </div>
-          <div v-for="task in upcoming" :key="task.id" class="overview-task-row">
-            <button
-              class="task-check"
-              :aria-label="`Mark ${task.title} complete`"
-              @click="task.status = 'Done'; s.notify('Task completed. Nice teamwork!')"
-            ></button>
-            <div class="overview-task-name">
-              <strong>{{ task.title }}</strong>
-              <span>
-                {{ task.owner }} ·
-                <span :class="{ 'late-text': task.due < s.today }">{{ format(task.due, { month: 'short', day: 'numeric' }) }}</span>
-              </span>
-            </div>
-            <span class="status-control">
-              <select v-model="task.status" class="status-select" :class="statusClass(task)" :aria-label="`Status for ${task.title}`">
-                <option>To do</option>
-                <option>In progress</option>
-                <option>Review</option>
-                <option value="Done">Completed</option>
-              </select>
-              <Icon class="status-chevron" name="ChevronDown" :size="13" />
-            </span>
+          <div class="overview-task-grid">
+            <article
+              v-for="(task, index) in upcoming"
+              :key="task.id"
+              class="task-card"
+              :class="[statusClass(task), { 'task-active': index === 0 && taskFilter === 'upcoming', 'task-late': task.due < s.today }]"
+            >
+              <div class="task-card-head">
+                <strong>{{ task.title }}</strong>
+                <span>
+                  {{ task.owner }} ·
+                  <span :class="{ 'late-text': task.due < s.today }">{{ format(task.due, { month: 'short', day: 'numeric' }) }}</span>
+                </span>
+              </div>
+              <div class="task-card-actions">
+                <span class="status-pill" :class="statusClass(task)">{{ task.status === 'Done' ? 'Completed' : task.status }}</span>
+                <button
+                  class="task-check"
+                  :aria-label="`Mark ${task.title} complete`"
+                  @click="task.status = 'Done'; s.notify('Task completed. Nice teamwork!')"
+                ></button>
+                <span class="status-control">
+                  <select v-model="task.status" class="status-select" :class="statusClass(task)" :aria-label="`Status for ${task.title}`">
+                    <option>To do</option>
+                    <option>In progress</option>
+                    <option>Review</option>
+                    <option value="Done">Completed</option>
+                  </select>
+                  <Icon class="status-chevron" name="ChevronDown" :size="13" />
+                </span>
+              </div>
+            </article>
           </div>
         </section>
       </div>
@@ -360,13 +370,13 @@ const statusClass = (t) =>
             :key="event.id"
             :to="{ path: '/meetings', query: { date: event.date, event: event.id } }"
             class="overview-agenda-item"
+            :class="event.kind"
           >
-            <span class="agenda-colour" :class="event.kind"></span>
-            <div>
+            <div class="agenda-item-body">
               <strong>{{ event.title }}</strong>
-              <span>{{ event.start }} – {{ event.end }}</span>
-              <small v-if="event.location">{{ event.location }}</small>
+              <small v-if="event.location" class="agenda-location">{{ event.location }}</small>
             </div>
+            <span class="agenda-time-pill">{{ event.start }}</span>
           </RouterLink>
           <RouterLink :to="{ path: '/meetings', query: { date: selected } }" class="agenda-create">
             <Icon name="Plus" :size="14" />Plan a moment
