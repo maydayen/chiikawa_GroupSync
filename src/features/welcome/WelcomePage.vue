@@ -112,9 +112,9 @@ onBeforeUnmount(()=>{disposed=true;cancelMotion();clearTimeout(settled)})
 </script>
 <template>
  <div class="welcome-page welcome-premium">
-  <section ref="stage" class="gs-stage" :class="{organized,arranging,'stage-switching':switching,settling}" aria-label="Interactive GroupSync preview">
+  <section ref="stage" class="gs-stage" :class="{organized,arranging,'stage-switching':switching,settling}" aria-label="Interactive Synkita preview">
    <div class="gs-aurora aurora-one" aria-hidden="true"></div><div class="gs-aurora aurora-two" aria-hidden="true"></div>
-   <nav class="gs-nav" aria-label="Welcome navigation"><RouterLink to="/" class="gs-wordmark">GroupSync<span>.</span></RouterLink><div><a href="#features" @click.prevent="scrollToFeatures">Features</a><button class="nav-link" type="button" @click="seeHowItWorks">How it works</button><RouterLink to="/login">Sign in</RouterLink><RouterLink class="gs-nav-action" to="/login">Get started</RouterLink></div></nav>
+   <nav class="gs-nav" aria-label="Welcome navigation"><RouterLink to="/" class="gs-wordmark">Synkita<span>.</span></RouterLink><div><a href="#features" @click.prevent="scrollToFeatures">Features</a><button class="nav-link" type="button" @click="seeHowItWorks">How it works</button><RouterLink to="/login">Sign in</RouterLink><RouterLink class="gs-nav-action" to="/login">Get started</RouterLink></div></nav>
    <div class="gs-copy">
     <span class="gs-eyebrow"><span></span>{{organized?'A shared plan. A clear next step.':'A little less chaos. A lot more together.'}}</span>
     <Transition name="gs-headline">
@@ -123,7 +123,7 @@ onBeforeUnmount(()=>{disposed=true;cancelMotion();clearTimeout(settled)})
     <p>{{organized?'One workspace. One schedule. Everyone on the same page.':"Bring your team's tasks, schedules and deadlines together in one shared workspace."}}</p>
     <div class="gs-actions"><RouterLink to="/login" class="gs-primary">Get started</RouterLink><button ref="play" :disabled="arranging" :aria-expanded="organized" aria-controls="gs-workspace" @click="arrange"><Icon :name="organized?'RotateCcw':'Play'" :size="16"/>{{organized?'Start over':'See how it works'}}</button></div>
    </div>
-   <div class="gs-workspace-frame" :class="{visible:organized}" aria-hidden="true"><div><span class="gs-mini-brand">GroupSync.</span><span>YOUR TEAM WORKSPACE</span><span class="gs-frame-state">In sync</span></div></div>
+   <div class="gs-workspace-frame" :class="{visible:organized}" aria-hidden="true"><div><span class="gs-mini-brand">Synkita.</span><span>YOUR TEAM WORKSPACE</span><span class="gs-frame-state">In sync</span></div></div>
    <div id="gs-workspace" class="gs-deck" :aria-busy="arranging">
     <section v-for="group in groups" :key="group.id" class="gs-slot" :class="'slot-'+group.id" :aria-label="group.label">
      <span v-show="organized && group.id==='deadlines'" class="gs-slot-label">Upcoming deadlines</span>
@@ -139,7 +139,7 @@ onBeforeUnmount(()=>{disposed=true;cancelMotion();clearTimeout(settled)})
    <div class="gs-syncy"><Otter :state="arranging?'thinking':organized?'success':'normal'"/><span>{{organized?'Together, we have got this.':'A little help from Syncy.'}}</span></div>
    <p class="sr-only" role="status">{{arranging?(organized?'Scattering back to the start.':'Guiding each task to its place.'):organized?'Calendar, tasks, deadlines and team are now organized.':'Ten project items, ready to come together.'}}</p>
   </section>
-  <section class="welcome-companion" id="features" aria-label="GroupSync features">
+  <section class="welcome-companion" id="features" aria-label="Synkita features">
    <div class="companion-orbit" aria-hidden="true"></div>
    <span class="welcome-note">Built for better collaboration</span>
    <h2>Great teamwork starts<br>with everyone in sync.</h2>
@@ -154,12 +154,12 @@ onBeforeUnmount(()=>{disposed=true;cancelMotion();clearTimeout(settled)})
    </div>
   </section>
 
-  <section class="welcome-final-cta" aria-label="Get started with GroupSync">
+  <section class="welcome-final-cta" aria-label="Get started with Synkita">
    <h2>Your next great project<br>starts here.</h2>
    <p>Less chasing. More doing. Better together.</p>
    <div class="gs-actions"><RouterLink to="/login" class="gs-primary">Get started</RouterLink><RouterLink to="/login" class="gs-secondary">Sign in</RouterLink></div>
   </section>
 
-  <footer class="welcome-footer"><span class="welcome-brand">GroupSync.</span><span>Stay connected. Stay in sync.</span><span class="footer-links"><RouterLink to="/login">Sign in</RouterLink><RouterLink to="/login">Get started</RouterLink></span></footer>
+  <footer class="welcome-footer"><span class="welcome-brand">Synkita.</span><span>Stay connected. Stay in sync.</span><span class="footer-links"><RouterLink to="/login">Sign in</RouterLink><RouterLink to="/login">Get started</RouterLink></span></footer>
  </div>
 </template>

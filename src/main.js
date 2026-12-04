@@ -17,5 +17,5 @@ const routes = [
   {path:'/:pathMatch(.*)*',redirect:'/'}
 ]
 const router=createRouter({history:createWebHashHistory(),routes,scrollBehavior:()=>({top:0})})
-router.afterEach(to=>{document.title=`${to.meta.title} · GroupSync`})
+router.afterEach(to=>{document.title=`${to.meta.title} · Synkita`})
 createApp(App).use(createPinia()).use(router).mount('#app')
