@@ -2,9 +2,10 @@ import { createClient } from '@supabase/supabase-js'
 
 // Works in Vite (import.meta.env) and in plain Node (tests): Node supplies
 // env vars directly, and import.meta.env exists but is empty there.
+const HAS_PROCESS = typeof process !== 'undefined' && typeof process.env !== 'undefined'
 function env(key) {
   try {
-    return import.meta.env?.[key] ?? process.env?.[key] ?? ''
+    return import.meta.env?.[key] ?? (HAS_PROCESS ? process.env[key] : '') ?? ''
   } catch {
     return ''
   }

@@ -1,4 +1,4 @@
-import { createApp } from 'vue'
+import { createApp, watch } from 'vue'
 import { createPinia } from 'pinia'
 import { createRouter, createWebHashHistory } from 'vue-router'
 import App from './App.vue'
@@ -9,6 +9,7 @@ import { isDemoMode } from './services/supabase'
 import { hasDemoSession } from './stores/demoSession'
 import { installWorkspacePersistence } from './stores/workspacePersistence'
 import { workspaceRedirect } from './stores/onboarding'
+import { useProjectStore } from './stores/project'
 const routes = [
   {path:'/',component:()=>import('./features/welcome/WelcomePage.vue'),meta:{title:'Welcome',public:true}},
   {path:'/login',component:()=>import('./features/welcome/LoginPage.vue'),meta:{title:'Sign in',public:true}},
@@ -53,6 +54,17 @@ router.beforeEach(async (to) => {
   if (!auth.ready) await auth.init()
   if (!auth.isSignedIn) return { path: '/login' }
   return true
+})
+
+// Switching projects while /setup is open must never show the upload screen
+// for a project that is already planned: send planned projects to their
+// dashboard. (A component watcher can't do this — the route-surface key
+// remounts the page before the watcher can act.)
+watch(() => useProjectStore(pinia).selected, (id) => {
+  const store = useProjectStore(pinia)
+  if (router.currentRoute.value.path === '/setup' && (store.overviewStages[id] || (store.project?.onboarded ? 'dashboard' : 'setup')) !== 'setup') {
+    router.replace('/dashboard')
+  }
 })
 
 app.use(router)

@@ -1,5 +1,5 @@
 <script setup>
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useProjectStore } from '../../stores/project'
 import { useAuthStore } from '../../stores/auth'
@@ -11,6 +11,17 @@ const s = useProjectStore()
 const auth = useAuthStore()
 const router = useRouter()
 const route = useRoute()
+
+// Switching projects while on /setup remounts this page (the route surface
+// keys on the selected project). If the newly selected project is already
+// planned, go straight to its dashboard instead of showing the upload screen.
+// main.js also guards this at the router level for the mid-session case.
+if ((s.overviewStages[s.selected] || (s.project?.onboarded ? 'dashboard' : 'setup')) !== 'setup') {
+  router.replace('/dashboard')
+}
+watch(() => s.selected, () => {
+  if ((s.overviewStages[s.selected] || (s.project?.onboarded ? 'dashboard' : 'setup')) !== 'setup') router.replace('/dashboard')
+})
 
 // "create" mode starts a brand-new project (name + doc + team + invites);
 // "edit" mode reconfigures the currently selected project (setup round-trip
