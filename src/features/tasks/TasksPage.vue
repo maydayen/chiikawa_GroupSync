@@ -55,6 +55,13 @@ const filteredTasks = computed(() => {
       if (sortBy.value === 'priority') {
         return (priorityRank[a.priority] || 9) - (priorityRank[b.priority] || 9)
       }
+      if (sortBy.value === 'tag') {
+        // Group by first tag label, then keep due-date order inside each group.
+        const tagA = (getTaskTags(a)[0]?.label || '').toLowerCase()
+        const tagB = (getTaskTags(b)[0]?.label || '').toLowerCase()
+        if (tagA !== tagB) return tagA.localeCompare(tagB)
+        return a.due.localeCompare(b.due)
+      }
       return a.due.localeCompare(b.due)
     })
 })
@@ -299,6 +306,7 @@ function resetForm() {
         <select v-model="sortBy" class="cu-pill-select" aria-label="Sort tasks">
           <option value="due">Sort: Due date</option>
           <option value="priority">Sort: Priority</option>
+          <option value="tag">Sort: Tag</option>
         </select>
 
         <button type="button" class="cu-pill-btn" :class="{ active: onlyMe }" @click="onlyMe = !onlyMe">
