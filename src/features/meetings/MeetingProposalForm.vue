@@ -144,7 +144,6 @@ defineExpose({ submitProposal: proposeMeeting })
         </div>
         <button v-if="meeting.status !== 'cancelled'" type="button" class="meeting-cancel" @click="cancelMeeting(meeting.id)">Cancel meeting</button>
       </div>
-      <p v-if="!projectMeetings.length" class="avail-empty">No meetings yet. Fill the form and save to propose one.</p>
     </div>
   </div>
 </template>
