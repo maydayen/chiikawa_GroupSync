@@ -1,6 +1,8 @@
 /* Welcome-only interactive stage;
 application layouts remain unchanged. */
 .welcome-premium {
+  position:relative;
+  isolation:isolate;
   overflow-anchor:none;
   color:#142452;
   overflow:clip;
@@ -8,19 +10,19 @@ application layouts remain unchanged. */
      lavender/purple gradient extends down the page and gradually softens,
      so there is no seam between the hero and the content below. */
   background:
+    radial-gradient(ellipse 75vw 85vh at 5% 22vh,#6296ff6b,transparent 68%),
+    radial-gradient(ellipse 65vw 80vh at 95% 75vh,#9564f666,transparent 68%),
     radial-gradient(ellipse 70% 46% at 86% 100%,#ded4fb3d,transparent 72%),
     radial-gradient(ellipse 60% 40% at 8% 92%,#cfe0fa38,transparent 72%),
     linear-gradient(180deg,#eef3ff 0%,#f2eeff 34%,#f4f2fd 58%,#f6f7ff 82%,#f7f8ff 100%)
 }
 .gs-stage {
-  --px:0;
-  --py:0;
   position:relative;
   isolation:isolate;
   height:100svh;
   min-height:640px;
   max-height:1020px;
-  overflow:clip;
+  overflow:visible;
   overflow-anchor:none;
   background:transparent
 }
@@ -34,26 +36,6 @@ application layouts remain unchanged. */
   /* The grid texture fades out gradually toward the hero's bottom edge and
      a soft band below it, so the texture dissolves instead of cutting off. */
   mask-image:linear-gradient(#0008 62%,#0005 82%,transparent 100%)
-}
-.gs-aurora {
-  position:absolute;
-  width:75%;
-  height:90%;
-  z-index:-2;
-  border-radius:50%;
-  pointer-events:none;
-  animation:gs-aurora 18s ease-in-out infinite alternate
-}
-.aurora-one {
-  left:-30%;
-  top:0;
-  background:radial-gradient(ellipse,#6296ff6b,transparent 62%)
-}
-.aurora-two {
-  right:-20%;
-  bottom:-6%;
-  background:radial-gradient(ellipse,#9564f666,transparent 58%);
-  animation-delay:-8s
 }
 .gs-nav {
   position:absolute;
@@ -687,11 +669,6 @@ application layouts remain unchanged. */
   }
   50% {
     transform:translateY(calc(var(--float)*-1)) rotate(var(--angle))
-  }
-}
-@keyframes gs-aurora {
-  to {
-    transform:translate(5%,4%) scale(1.1)
   }
 }
 .welcome-premium .welcome-companion {

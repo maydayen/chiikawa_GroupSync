@@ -118,7 +118,6 @@ onBeforeUnmount(()=>{disposed=true;cancelMotion();clearTimeout(settled)})
 <template>
  <div class="welcome-page welcome-premium">
   <section ref="stage" class="gs-stage" :class="{organized,arranging,'stage-switching':switching,settling}" aria-label="Interactive Synkita preview">
-   <div class="gs-aurora aurora-one" aria-hidden="true"></div><div class="gs-aurora aurora-two" aria-hidden="true"></div>
    <nav class="gs-nav" aria-label="Welcome navigation"><RouterLink to="/" class="gs-wordmark">Synkita<span>.</span></RouterLink><div><a href="#features" @click.prevent="scrollToFeatures">Features</a><button class="nav-link" type="button" @click="seeHowItWorks">How it works</button><RouterLink to="/login">Sign in</RouterLink><RouterLink class="gs-nav-action" to="/login">Get started</RouterLink></div></nav>
    <div class="gs-copy">
     <span class="gs-eyebrow"><span></span>{{organized?'A shared plan. A clear next step.':'A little less chaos. A lot more together.'}}</span>
