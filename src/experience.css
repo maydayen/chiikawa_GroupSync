@@ -40,3 +40,9 @@ input,textarea,select{transition:box-shadow .18s var(--ease),border-color .18s v
 .login-form .login-divider{display:flex;align-items:center;gap:12px;margin:22px 0 0;color:#83929f;font-size:.72rem;letter-spacing:.08em;text-transform:uppercase}
 .login-form .login-divider::before,.login-form .login-divider::after{content:"";flex:1;height:1px;background:#dce5eb}
 .login-form .login-success{color:#2f6b4f;margin:15px 0 0;font-size:.8125rem}
+
+/* Team availability heat-map overlay (schedule week/day grid) */
+.heat-cell{position:absolute;left:0;right:0;pointer-events:none;border-radius:4px}
+.heat-cell.full{background:#86efaf66}
+.heat-cell.most{background:#bbf7d044}
+.heat-cell.light{background:#dcfce726}
