@@ -89,15 +89,7 @@ application layouts remain unchanged. */
   align-items:center;
   gap:8px;
   font-size:12px;
-  color:#485483;
-  transition:opacity 320ms cubic-bezier(.22,1,.36,1)
-}
-/* All supporting content is timed from the click: .settling fades it out
-   quickly, then its removal lets the base transition fade it back in with
-   a stagger while the cards are still moving. */
-.settling .gs-eyebrow {
-  opacity:0;
-  transition:opacity 300ms cubic-bezier(.22,1,.36,1)
+  color:#485483
 }
 .gs-eyebrow>span {
   width:6px;
@@ -119,32 +111,17 @@ application layouts remain unchanged. */
   background-clip:text;
   -webkit-text-fill-color:transparent
 }
-/* Headline fade-through: the outgoing headline lifts 6px while fading over
-   350ms; the incoming one fades in over 450ms after a 220ms delay so the two
-   phases read as one continuous, unhurried transition with no blank pause.
-   Opacity and transform only — never size, so the type cannot distort. */
-.gs-headline-enter-active {
-  transition:opacity 450ms cubic-bezier(.22,1,.36,1) 220ms,transform 450ms cubic-bezier(.22,1,.36,1) 220ms
-}
-.gs-headline-leave-active {
-  transition:opacity 350ms cubic-bezier(.22,1,.36,1),transform 350ms cubic-bezier(.22,1,.36,1)
+.gs-headline-enter-active,.gs-headline-leave-active {
+  transition:opacity 275ms ease
 }
 .gs-headline-leave-active {
   position:absolute;
+  left:0;
   width:100%;
   pointer-events:none
 }
-.gs-headline-enter-from {
-  opacity:0;
-  transform:translateY(6px)
-}
-.gs-headline-leave-to {
-  opacity:0;
-  transform:translateY(-6px)
-}
-.gs-headline-enter-to,.gs-headline-leave-from {
-  opacity:1;
-  transform:translateY(0)
+.gs-headline-enter-from,.gs-headline-leave-to {
+  opacity:0
 }
 .gs-copy>p {
   font-size:16px;
@@ -152,23 +129,13 @@ application layouts remain unchanged. */
   max-width:440px;
   margin:0 auto;
   color:#515d81;
-  text-wrap:balance;
-  transition:opacity 400ms cubic-bezier(.22,1,.36,1) 400ms
-}
-.settling .gs-copy>p {
-  opacity:0;
-  transition:opacity 300ms cubic-bezier(.22,1,.36,1)
+  text-wrap:balance
 }
 .gs-actions {
   display:flex;
   justify-content:center;
   gap:12px;
-  margin-top:25px;
-  transition:opacity 400ms cubic-bezier(.22,1,.36,1) 500ms
-}
-.settling .gs-actions {
-  opacity:0;
-  transition:opacity 300ms cubic-bezier(.22,1,.36,1)
+  margin-top:25px
 }
 .gs-actions>a,.gs-actions>button {
   display:inline-flex;
@@ -205,8 +172,7 @@ application layouts remain unchanged. */
   transform:translateY(0) scale(.98)
 }
 .gs-actions>button:disabled {
-  cursor:wait;
-  opacity:.8
+  cursor:default
 }
 .gs-deck {
   position:absolute;
@@ -219,15 +185,17 @@ application layouts remain unchanged. */
 }
 .gs-card {
   position:absolute;
-  transform-origin:0 0;
+  transform-origin:center;
+  transform:translate3d(0,0,0) rotate(var(--angle));
   pointer-events:auto;
   min-width:0;
   width:210px;
   --angle:0deg;
   --float:6px
 }
-.gs-parallax {
-  transform:translate(calc(var(--px)*12px),calc(var(--py)*8px))
+.gs-idle {
+  animation:gs-float 6s ease-in-out infinite;
+  transform:translate3d(0,0,0)
 }
 .gs-surface {
   padding:14px 17px;
@@ -238,27 +206,23 @@ application layouts remain unchanged. */
   color:var(--text);
   box-shadow:0 13px 32px #303f7916,inset 0 1px #fff;
   backdrop-filter:blur(14px);
-  transform:rotate(var(--angle));
-  animation:gs-float 6s ease-in-out infinite;
-  animation-delay:var(--delay);
   transition:box-shadow .2s
 }
-/* Magnetic docking: during motion the idle float/rotation is paused on the
-   surface and the outer card owns position + rotation (WAAPI), so there is
-   exactly one transform controller per card — no competing systems.
-   --dock=1 fades the travelling shell out near arrival while the organised
-   slot content (already laid out by .organized) fades in underneath: the
-   handoff is opacity-only, GPU-composited, with no layout thrash. */
+/* Only the outer card owns travel and rotation. The idle wrapper restarts
+   at zero after landing; the local snapshot never changes its dimensions. */
+.gs-card-snapshot {
+  position:absolute;
+  left:50%;
+  top:50%;
+  transform:translate3d(-50%,-50%,0);
+  pointer-events:none
+}
+.arranging .gs-card {
+  will-change:transform
+}
 .arranging .gs-surface {
-  animation:none;
-  transform:none;
-  backdrop-filter:none
-}
-.gs-card {
-  transition:opacity .18s cubic-bezier(.22,1,.36,1)
-}
-.gs-card[style*="--dock: 1"],.gs-card[style*="--dock:1"] {
-  opacity:.55
+  backdrop-filter:none;
+  transition:none
 }
 .gs-card:hover .gs-surface {
   box-shadow:0 17px 38px #303f7928,inset 0 1px #fff
@@ -593,11 +557,11 @@ application layouts remain unchanged. */
   --angle:0deg;
   --float:0px
 }
-.organized .gs-parallax {
-  transform:none
+.organized .gs-idle,.arranging .gs-idle {
+  animation:none;
+  transform:translate3d(0,0,0)
 }
 .organized .gs-surface {
-  animation:none;
   padding:10px 12px;
   border-radius:9px;
   box-shadow:0 3px 6px #303f7908
@@ -651,12 +615,6 @@ application layouts remain unchanged. */
 .organized .gs-syncy>span {
   display:none
 }
-.arranging .gs-surface {
-  animation:none
-}
-.arranging .gs-parallax {
-  transform:none
-}
 .arranging .gs-card {
   pointer-events:none
 }
@@ -665,10 +623,10 @@ application layouts remain unchanged. */
 }
 @keyframes gs-float {
   0%,100% {
-    transform:translateY(0) rotate(var(--angle))
+    transform:translate3d(0,0,0)
   }
   50% {
-    transform:translateY(calc(var(--float)*-1)) rotate(var(--angle))
+    transform:translate3d(0,calc(var(--float)*-1),0)
   }
 }
 .welcome-premium .welcome-companion {
@@ -1279,7 +1237,7 @@ no scroll is triggered. */
     animation:none!important;
     transition:none!important
   }
-  .gs-parallax {
+  .gs-idle {
     transform:none!important
   }
 }
