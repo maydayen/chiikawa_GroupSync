@@ -4,11 +4,9 @@ export function workspaceRedirect(to, store) {
   // Demo projects (seeded, onboarded) follow upstream main: everything is
   // accessible, including analysis.
   if (store.project?.demo || store.project?.onboarded) return null
-  // Fresh projects: the setup screen appears once. Until the document/team
-  // step is submitted (stage moves to 'analysis' or 'dashboard'), steer the
-  // user back to setup — except the dashboard, which shows the clean empty
-  // state and offers a skip path.
+  // Fresh/empty projects: every workspace tab is fully accessible with clean
+  // empty states. Setup remains reachable from the dashboard and sidebar,
+  // and the analysis stage still steers users to the analysis page.
   if (store.overviewStage === 'analysis') return to.path === '/analysis' ? null : '/analysis'
-  if (store.overviewStage === 'setup' && to.path !== '/dashboard') return '/setup'
   return null
 }
