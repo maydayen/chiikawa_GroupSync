@@ -3,7 +3,7 @@ import { nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import Icon from '../../components/Icon.vue'
 import Otter from '../../components/Otter.vue'
 import './welcome-premium.css'
-const audience = ref('team'), organized = ref(false), arranging = ref(false), switching = ref(false)
+const audience = ref('team'), organized = ref(false), arranging = ref(false), switching = ref(false), settling = ref(false)
 const stage = ref(null), play = ref(null)
 const nodes = new Map()
 let animations = [], frame = 0, disposed = false, settled = 0
@@ -27,13 +27,18 @@ function bind(id,node){ if(node) nodes.set(id,node); else nodes.delete(id) }
 const reduced = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches
 function cancelMotion(){ animations.forEach(a=>a.cancel()); animations=[]; cancelAnimationFrame(frame) }
 async function arrange(){
- // Debounce: ignore clicks while a transition (headline crossfade or card
- // motion) is still in flight so rapid clicks cannot interrupt or desync it.
+ // Debounce: ignore clicks while any part of the transition (headline
+ // crossfade, card motion or the replay pause) is still in flight.
  if(arranging.value||switching.value) return
  switching.value=true
+ settling.value=!reduced()
  cancelMotion()
+ clearTimeout(settled)
  // Release focus while its visual position moves; restore it without scrolling below.
  play.value?.blur()
+ // Capture the direction before flipping: true when this click replays the
+ // organised demonstration back to scattered first.
+ const replaying=organized.value
  const elements=[...nodes.values()]
  const first=elements.map(el=>el.getBoundingClientRect())
  arranging.value=true; organized.value=!organized.value
@@ -50,17 +55,27 @@ async function arrange(){
     {transform:'translate(0,0) scale(1)',offset:1}
    ],{duration:1400,delay:index*55,easing:'cubic-bezier(.22,.75,.18,1)',fill:'backwards'})
   })
-  await Promise.allSettled(animations.map(a=>a.finished))
  }
- if(disposed) return
- animations=[]; arranging.value=false
- // Hold the lock through the headline fade-through (350ms exit + 280ms delay
- // + 450ms entrance ≈ 1080ms) so the two headline states never overlap a
- // fresh click; reduced motion swaps instantly with no hold.
- const hold=reduced()?0:1080
- clearTimeout(settled)
+ // Supporting text and CTA fade back in from 350ms (their own CSS delays
+ // stagger them to ~400/500ms) — removing .settling triggers those
+ // transitions while the cards are still moving.
+ const fadeBack=setTimeout(()=>{if(!disposed)settling.value=false},reduced()?0:350)
+ // The click lock covers the whole transformation so rapid clicks can never
+ // desync the states. A replay holds a little longer so the scattered
+ // state can breathe before the demonstration runs again automatically.
+ const hold=reduced()?0:(replaying?2200:1600)
  settled=setTimeout(()=>{
   if(disposed) return
+  clearTimeout(fadeBack)
+  animations=[]; arranging.value=false
+  if(replaying&&!reduced()){
+   // Replay demo: release the lock, let the scattered state breathe for a
+   // beat, then run the organised demonstration again automatically — the
+   // loop stays continuous and intentional without overlapping animations.
+   switching.value=false
+   settled=setTimeout(()=>{if(!disposed)arrange()},600)
+   return
+  }
   switching.value=false
   play.value?.focus({preventScroll:true})
  },hold)
@@ -77,7 +92,7 @@ onBeforeUnmount(()=>{disposed=true;cancelMotion();clearTimeout(settled);window.r
 </script>
 <template>
  <div class="welcome-page welcome-premium">
-  <section ref="stage" class="gs-stage" :class="{organized,arranging,'stage-switching':switching}" @pointermove="pointer" @pointerleave="resetPointer" aria-label="Interactive GroupSync preview">
+  <section ref="stage" class="gs-stage" :class="{organized,arranging,'stage-switching':switching,settling}" @pointermove="pointer" @pointerleave="resetPointer" aria-label="Interactive GroupSync preview">
    <div class="gs-aurora aurora-one" aria-hidden="true"></div><div class="gs-aurora aurora-two" aria-hidden="true"></div><div class="gs-cursor-light" aria-hidden="true"></div>
    <nav class="gs-nav" aria-label="Welcome navigation"><RouterLink to="/" class="gs-wordmark">GroupSync<span>.</span></RouterLink><div><RouterLink to="/login">Sign in</RouterLink><RouterLink class="gs-nav-action" to="/login">Explore workspace</RouterLink></div></nav>
    <div class="gs-copy">
@@ -86,7 +101,7 @@ onBeforeUnmount(()=>{disposed=true;cancelMotion();clearTimeout(settled);window.r
      <h1 v-if="!organized" key="scattered">Less chaos.<br><span>More together.</span></h1><h1 v-else key="organized">Everything <span>in sync.</span></h1>
     </Transition>
     <p>{{organized?'One workspace. One schedule. Everyone on the same page.':"Bring your team's tasks, schedules and deadlines together in one shared workspace."}}</p>
-    <div class="gs-actions"><RouterLink to="/login" class="gs-primary">Find your flow</RouterLink><button ref="play" :disabled="arranging" :aria-expanded="organized" aria-controls="gs-workspace" @click="arrange"><Icon :name="organized?'RotateCcw':'Play'" :size="16"/>{{arranging?'Bringing it together...':organized?'Scatter again':'See how it works'}}</button></div>
+    <div class="gs-actions"><RouterLink to="/login" class="gs-primary">Find your flow</RouterLink><button ref="play" :disabled="arranging" :aria-expanded="organized" aria-controls="gs-workspace" @click="arrange"><Icon :name="organized?'RotateCcw':'Play'" :size="16"/>{{arranging?'Bringing it together...':organized?'Replay demo':'See how it works'}}</button></div>
    </div>
    <div class="gs-workspace-frame" :class="{visible:organized}" aria-hidden="true"><div><span class="gs-mini-brand">GroupSync.</span><span>YOUR TEAM WORKSPACE</span><span class="gs-frame-state">In sync</span></div></div>
    <div id="gs-workspace" class="gs-deck" :aria-busy="arranging">
@@ -102,7 +117,7 @@ onBeforeUnmount(()=>{disposed=true;cancelMotion();clearTimeout(settled);window.r
     </section>
    </div>
    <div class="gs-syncy"><Otter :state="arranging?'thinking':organized?'success':'normal'"/><span>{{organized?'Together, we have got this.':'A little help from Syncy.'}}</span></div>
-   <p class="sr-only" role="status">{{arranging?'Organizing your project.':organized?'Calendar, tasks, deadlines and team are now organized.':'Ten project items, ready to come together.'}}</p>
+   <p class="sr-only" role="status">{{arranging?(organized?'Scattering back to the start.':'Organizing your project.'):organized?'Calendar, tasks, deadlines and team are now organized.':'Ten project items, ready to come together.'}}</p>
   </section>
   <section class="welcome-companion" id="how-it-works"><div class="companion-orbit" aria-hidden="true"></div><span class="welcome-note">A friendly face in your corner.</span><h2>A little clarity.<br>A lot more together.</h2><p>Syncy keeps the next step in sight,<br>so your team has space to do its best work.</p><div class="audience-switch" aria-label="Choose your perspective"><button :class="{chosen:audience==='team'}" :aria-pressed="audience==='team'" @click="audience='team'">For the whole team</button><button :class="{chosen:audience==='you'}" :aria-pressed="audience==='you'" @click="audience='you'">For your peace of mind</button></div><p class="audience-description" aria-live="polite">{{audience==='team'?'A shared plan everyone can see, with space for every contribution.':'Know what matters today, without keeping it all in your head.'}}</p><div class="welcome-principles"><div><Icon name="ListTodo"/><h3>A clear next step</h3><p>Give every task an owner and room to move forward.</p></div><div><Icon name="CalendarDays"/><h3>Time, well shared</h3><p>Bring meetings and milestones into one calendar.</p></div><div><Icon name="Sparkles"/><h3>A thoughtful check-in</h3><p>See project signals without another wall of messages.</p></div></div><RouterLink class="button primary" to="/login">Meet your workspace</RouterLink><small class="welcome-demo-note">Explore the demo. No account needed.</small></section>
   <footer class="welcome-footer"><span class="welcome-brand">GroupSync.</span><span>Stay connected. Stay in sync.</span><RouterLink to="/login">Enter demo</RouterLink></footer>

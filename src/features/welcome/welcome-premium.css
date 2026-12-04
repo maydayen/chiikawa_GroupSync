@@ -107,11 +107,14 @@ application layouts remain unchanged. */
   align-items:center;
   gap:8px;
   font-size:12px;
-  color:#485483;
-  transition:opacity 350ms cubic-bezier(.22,1,.36,1)
+  color:#485483
 }
-.stage-switching .gs-eyebrow {
-  opacity:0
+/* All supporting content is timed from the click: .settling fades it out
+   quickly, then its removal lets the base transition fade it back in with
+   a stagger while the cards are still moving. */
+.settling .gs-eyebrow {
+  opacity:0;
+  transition:opacity 300ms cubic-bezier(.22,1,.36,1)
 }
 .gs-eyebrow>span {
   width:6px;
@@ -134,11 +137,11 @@ application layouts remain unchanged. */
   -webkit-text-fill-color:transparent
 }
 /* Headline fade-through: the outgoing headline lifts 6px while fading over
-   350ms; the incoming one fades in over 450ms after a 280ms delay so the two
+   350ms; the incoming one fades in over 450ms after a 220ms delay so the two
    phases read as one continuous, unhurried transition with no blank pause.
    Opacity and transform only — never size, so the type cannot distort. */
 .gs-headline-enter-active {
-  transition:opacity 450ms cubic-bezier(.22,1,.36,1) 280ms,transform 450ms cubic-bezier(.22,1,.36,1) 280ms
+  transition:opacity 450ms cubic-bezier(.22,1,.36,1) 220ms,transform 450ms cubic-bezier(.22,1,.36,1) 220ms
 }
 .gs-headline-leave-active {
   transition:opacity 350ms cubic-bezier(.22,1,.36,1),transform 350ms cubic-bezier(.22,1,.36,1)
@@ -167,20 +170,22 @@ application layouts remain unchanged. */
   margin:0 auto;
   color:#515d81;
   text-wrap:balance;
-  transition:opacity 350ms cubic-bezier(.22,1,.36,1)
+  transition:opacity 400ms cubic-bezier(.22,1,.36,1) 400ms
 }
-.stage-switching .gs-copy>p {
-  opacity:0
+.settling .gs-copy>p {
+  opacity:0;
+  transition:opacity 300ms cubic-bezier(.22,1,.36,1)
 }
 .gs-actions {
   display:flex;
   justify-content:center;
   gap:12px;
   margin-top:25px;
-  transition:opacity 350ms cubic-bezier(.22,1,.36,1)
+  transition:opacity 400ms cubic-bezier(.22,1,.36,1) 500ms
 }
-.stage-switching .gs-actions {
-  opacity:0
+.settling .gs-actions {
+  opacity:0;
+  transition:opacity 300ms cubic-bezier(.22,1,.36,1)
 }
 .gs-actions>a,.gs-actions>button {
   display:inline-flex;
