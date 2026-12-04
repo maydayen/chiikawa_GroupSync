@@ -24,6 +24,11 @@ const groups = [
   {id:'team',title:'Team Members',icon:'Users',tone:'blue',kind:'team'}]}
 ]
 function bind(id,node){ if(node) nodes.set(id,node); else nodes.delete(id) }
+// Cache each card's scattered tilt once at mount: .organized zeroes --angle,
+// so reading it during the organised state would return 0deg and flatten the
+// reverse animation. The static .item-* stylesheet values are the source of
+// truth for the scattered rotation.
+const scatteredTilts=new Map()
 const reduced = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches
 function cancelMotion(){ animations.forEach(a=>a.cancel()); animations=[]; cancelAnimationFrame(frame) }
 async function arrange(){
@@ -39,27 +44,36 @@ async function arrange(){
  const goingOrganized=!organized.value
  const elements=[...nodes.values()]
  const first=elements.map(el=>el.getBoundingClientRect())
+ // Use the cached scattered tilts (recorded at mount): reading --angle during
+ // the organised state would return 0deg and flatten the reverse animation.
+ const tilts=elements.map(el=>scatteredTilts.get(el.dataset.cardId)||0)
  arranging.value=true; organized.value=goingOrganized
  stage.value?.style.setProperty('--px','0'); stage.value?.style.setProperty('--py','0')
  await nextTick()
  if(disposed) return
  if(!reduced()) {
-  // Magnetic docking, two coordinated phases per card:
-  // Phase A (glide, 0-70%): travel at the ORIGINAL size — translate3d and
-  // rotation only, no scale — so text, icons and avatars keep natural
-  // proportions for the whole flight.
-  // Phase B (dock, 70-100%): the container adapts to the destination shape
-  // through layout dimensions (width/height/padding/radius) while the
-  // content reflows naturally — still no transform scaling anywhere.
+  // Magnetic docking as one continuous motion: position, rotation and size
+  // are animated in a single keyframe track so there is no visible phase
+  // boundary — the card glides while straightening (or re-tilting) and
+  // adapting its shape, arriving at position, angle and dimensions together.
+  // Rotation targets the card's own --angle custom property, so the tilt
+  // resolves from the same source the scattered CSS uses and the reverse
+  // animation lands already tilted (no two-step posture correction).
+  // No transform scale is used anywhere: size changes are layout dimensions,
+  // so text, icons and avatars keep their natural proportions throughout.
   animations=elements.map((el,index)=>{
    const end=el.getBoundingClientRect(),start=first[index]
    const dx=start.left-end.left,dy=start.top-end.top
-   const drift=Math.min(Math.abs(dx),Math.abs(dy))*0.08
+   const drift=Math.min(Math.abs(dx),Math.abs(dy))*0.06
+   // goingOrganized: start tilted (scattered angle), straighten to 0.
+   // going scattered: start straight (0), tilt to the scattered angle.
+   const fromRot=goingOrganized?tilts[index]:0
+   const toRot=goingOrganized?0:tilts[index]
    return el.animate([
-    {transform:`translate3d(${dx}px,${dy}px,0) rotate(${start.left<end.left?-3:3}deg)`,width:start.width+'px',height:start.height+'px',offset:0},
-    {transform:`translate3d(${dx*0.45-drift*0.4}px,${dy*0.45-drift}px,0) rotate(0deg)`,width:start.width+'px',height:start.height+'px',offset:.7},
-    {transform:'translate3d(0,0,0) rotate(0deg)',width:end.width+'px',height:end.height+'px',offset:1}
-   ],{duration:900,delay:index*55,easing:'cubic-bezier(.22,1,.36,1)',fill:'backwards'})
+    {transform:`translate3d(${dx}px,${dy}px,0) rotate(${fromRot}deg)`,width:start.width+'px',offset:0,easing:'cubic-bezier(.3,.6,.4,1)'},
+    {transform:`translate3d(${dx*.55+drift*-0.5}px,${dy*.55+drift*-1}px,0) rotate(${fromRot+(toRot-fromRot)*.5}deg)`,width:(start.width+(end.width-start.width)*.35)+'px',offset:.62,easing:'cubic-bezier(.22,1,.36,1)'},
+    {transform:`translate3d(0,0,0) rotate(${toRot}deg)`,width:end.width+'px',offset:1}
+   ],{duration:820,delay:index*38,fill:'backwards'})
   })
  }
  // Supporting text and CTA fade back in from 350ms (their own CSS delays
@@ -85,7 +99,15 @@ function pointer(event){
  frame=requestAnimationFrame(()=>{stage.value?.style.setProperty('--px',String(x));stage.value?.style.setProperty('--py',String(y))})
 }
 function resetPointer(){stage.value?.style.setProperty('--px','0');stage.value?.style.setProperty('--py','0')}
-onMounted(()=>window.addEventListener('resize',cancelMotion,{passive:true}))
+onMounted(()=>{
+ window.addEventListener('resize',cancelMotion,{passive:true})
+ // Record each card's scattered tilt from its computed style while the
+ // scattered CSS is guaranteed to be active (pre-first-transition).
+ nextTick(()=>{
+  if(disposed) return
+  nodes.forEach((el,id)=>{scatteredTilts.set(id,parseFloat(getComputedStyle(el).getPropertyValue('--angle'))||0)})
+ })
+})
 onBeforeUnmount(()=>{disposed=true;cancelMotion();clearTimeout(settled);window.removeEventListener('resize',cancelMotion)})
 </script>
 <template>
@@ -99,7 +121,7 @@ onBeforeUnmount(()=>{disposed=true;cancelMotion();clearTimeout(settled);window.r
      <h1 v-if="!organized" key="scattered">Less chaos.<br><span>More together.</span></h1><h1 v-else key="organized">Everything <span>in sync.</span></h1>
     </Transition>
     <p>{{organized?'One workspace. One schedule. Everyone on the same page.':"Bring your team's tasks, schedules and deadlines together in one shared workspace."}}</p>
-    <div class="gs-actions"><RouterLink to="/login" class="gs-primary">Find your flow</RouterLink><button ref="play" :disabled="arranging" :aria-expanded="organized" aria-controls="gs-workspace" @click="arrange"><Icon :name="organized?'RotateCcw':'Play'" :size="16"/>{{arranging?(organized?'Scattering back...':'Bringing it together...'):organized?'Start over':'See how it works'}}</button></div>
+    <div class="gs-actions"><RouterLink to="/login" class="gs-primary">Find your flow</RouterLink><button ref="play" :disabled="arranging" :aria-expanded="organized" aria-controls="gs-workspace" @click="arrange"><Icon :name="organized?'RotateCcw':'Play'" :size="16"/>{{organized?'Start over':'See how it works'}}</button></div>
    </div>
    <div class="gs-workspace-frame" :class="{visible:organized}" aria-hidden="true"><div><span class="gs-mini-brand">GroupSync.</span><span>YOUR TEAM WORKSPACE</span><span class="gs-frame-state">In sync</span></div></div>
    <div id="gs-workspace" class="gs-deck" :aria-busy="arranging">
