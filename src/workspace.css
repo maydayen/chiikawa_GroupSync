@@ -356,3 +356,13 @@ body:has(.workspace-shell) {
 .new-project-page .create-actions{display:flex;justify-content:flex-end;gap:10px}
 .project-delete-btn{color:#9b5e5e;margin-top:-2px}
 .project-delete-btn:hover{background:#fdf2f2;color:#9b3943}
+
+/* UI polish: card elevation, toolbar weight, rhythm, contrast, floating pill */
+body:has(.workspace-shell){background:#f4f5f7}
+.workspace-shell .panel{border-color:transparent;box-shadow:0 1px 3px rgba(0,0,0,0.06)}
+.workspace-shell .search{background:#f3f4f6;border-color:transparent;border-radius:8px}
+.workspace-shell .search:hover,.workspace-shell .search:focus-within{background:#eef0f3}
+.workspace-shell .toolbar .search input{background:transparent}
+.workspace-shell .toolbar select,.workspace-shell .toolbar .tabs{border-radius:8px}
+.workspace-shell .toolbar select{background-color:#f3f4f6;border-color:transparent;border-radius:8px}
+.workspace-shell .toolbar select:hover{background-color:#eef0f3}
