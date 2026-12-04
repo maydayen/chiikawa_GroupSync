@@ -12,21 +12,25 @@ const auth = useAuthStore()
 const router = useRouter()
 const route = useRoute()
 
-// Switching projects while on /setup remounts this page (the route surface
-// keys on the selected project). If the newly selected project is already
-// planned, go straight to its dashboard instead of showing the upload screen.
-// main.js also guards this at the router level for the mid-session case.
-if ((s.overviewStages[s.selected] || (s.project?.onboarded ? 'dashboard' : 'setup')) !== 'setup') {
-  router.replace('/dashboard')
-}
-watch(() => s.selected, () => {
-  if ((s.overviewStages[s.selected] || (s.project?.onboarded ? 'dashboard' : 'setup')) !== 'setup') router.replace('/dashboard')
-})
-
 // "create" mode starts a brand-new project (name + doc + team + invites);
 // "edit" mode reconfigures the currently selected project (setup round-trip
 // from the analysis page).
 const mode = computed(() => (route.query.create === '1' || route.query.create === '' ? 'create' : 'edit'))
+
+// Switching projects while on /setup remounts this page (the route surface
+// keys on the selected project). In edit mode, if the newly selected project
+// is already planned, go straight to its dashboard instead of showing the
+// upload screen. Create mode (New project button) always shows the screen —
+// it is explicitly requested.
+const planned = () => (s.overviewStages[s.selected] || (s.project?.onboarded ? 'dashboard' : 'setup')) !== 'setup'
+// Edit mode reached with an already-planned project (remount after a switch
+// or "Edit document & team" on a planned project) shows the dashboard.
+// Create mode always shows: the main.js watcher redirects a project switch
+// BEFORE this page remounts, so reaching here in create mode is intentional.
+if (mode.value !== 'create' && planned()) {
+  router.replace('/dashboard')
+}
+
 const projectName = ref('')
 const projectCourse = ref('')
 const pendingEmails = ref([])
