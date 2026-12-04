@@ -63,8 +63,21 @@ const weekDays = computed(() => Array.from({ length: 7 }, (_, i) => shiftDay(wee
 function memberRows(memberId) {
   return availability.forProject(project.selected).filter((r) => r.userId === memberId)
 }
+function memberDayEntries(memberId, day) {
+  return memberRows(memberId).filter((r) => r.date === day)
+}
+function daySummary(memberId, day) {
+  const entries = memberDayEntries(memberId, day)
+  if (!entries.length) return 'Free all day'
+  return entries.map((r) => '' + (r.kind === 'busy' ? 'Busy' : 'Free') + ' '+ r.start + '–' + r.end + (r.note ? ' (' + r.note + ')' : '')).join(', ')
+}
+function weekSummary(memberId) {
+  const entries = memberRows(memberId).slice().sort((a, b) => a.date.localeCompare(b.date) || a.start.localeCompare(b.start))
+  if (!entries.length) return 'No entries this week'
+  return entries.map((r) => (r.kind === 'busy' ? 'Busy' : 'Free') + ' '+ r.date.slice(5) + ' '+ r.start + '–' + r.end + (r.note ? ' (' + r.note + ')' : '')).join('; ')
+}
 function memberBusyOn(memberId, day) {
-  return memberRows(memberId).filter((r) => r.date === day && r.kind === 'busy').length
+  return memberDayEntries(memberId, day).filter((r) => r.kind === 'busy').length
 }
 
 // ===== Timetable upload / OCR =====
@@ -281,8 +294,9 @@ async function proposeFromSlot(slot) {
       <div v-for="member in project.members" :key="member.id || member.name" class="team-avail-row">
         <span class="avatar" :style="{ background: member.color }">{{ member.initials }}</span>
         <div class="team-avail-days">
-          <span v-for="day in weekDays" :key="day" class="team-avail-day" :class="{ busy: memberBusyOn(member.id || member.name, day) > 0 }" :title="`${member.name} on ${day}`">{{ Number(day.slice(-2)) }}</span>
+          <span v-for="day in weekDays" :key="day" class="team-avail-day" :class="{ busy: memberBusyOn(member.id || member.name, day) > 0, free: memberDayEntries(member.id || member.name, day).some((r) => r.kind === 'available') }" :title="`${member.name} · ${day}: ${daySummary(member.id || member.name, day)}`">{{ Number(day.slice(-2)) }}</span>
         </div>
+        <span class="team-avail-times">{{ member.name }} · {{ weekSummary(member.id || member.name) }}</span>
       </div>
     </div>
 

@@ -53,7 +53,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
 <style>
 .modal-root{position:fixed;inset:0;z-index:80;display:flex;align-items:center;justify-content:center;padding:20px}
 .modal-scrim{position:absolute;inset:0;background:#1c2e3f55;backdrop-filter:blur(2px)}
-.modal-panel{position:relative;width:min(560px,100vw);max-height:calc(100dvh - 40px);background:#fff;border-radius:20px;box-shadow:0 24px 70px #1c2e3f3d;display:flex;flex-direction:column;overflow:hidden}
+.modal-panel{position:relative;width:min(640px,100vw);max-height:calc(100dvh - 40px);background:#fff;border-radius:20px;box-shadow:0 24px 70px #1c2e3f3d;display:flex;flex-direction:column;overflow:hidden}
 .drawer-header{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;padding:24px 26px 18px;border-bottom:1px solid #edf0f1;position:relative;z-index:2}
 .drawer-header h2{font-size:19px;font-weight:650;letter-spacing:-.4px;margin:4px 0 0;color:#111827}
 .drawer-header .eyebrow{margin-bottom:4px}

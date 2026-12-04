@@ -435,3 +435,6 @@ body:has(.workspace-shell){background:#f4f5f7}
 .slot-item .avail-save{padding:5px 9px;font-size:11px}
 
 .schedule-actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center;justify-content:flex-end}
+
+.team-avail-times{display:block;font-size:10.5px;color:#64748b;margin-left:27px;line-height:1.55;max-width:calc(100% - 30px);overflow-wrap:anywhere;white-space:normal}
+.team-avail-day.free{background:#dcfce7;color:#15803d}
