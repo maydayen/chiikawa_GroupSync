@@ -498,6 +498,7 @@ function resetForm() {
           <tr>
             <th>Task</th>
             <th>Owner</th>
+            <th>Tags</th>
             <th>Due date</th>
             <th>Priority</th>
             <th>Status</th>
@@ -512,6 +513,18 @@ function resetForm() {
               </strong>
             </td>
             <td>{{ t.owner }}</td>
+            <td>
+              <div class="cu-tags" style="margin-bottom: 0;">
+                <span
+                  v-for="tag in getTaskTags(t)"
+                  :key="tag.label"
+                  class="cu-tag"
+                  :style="{ background: tag.bg, color: tag.color }"
+                >
+                  {{ tag.label }}
+                </span>
+              </div>
+            </td>
             <td>
               <span class="cu-tag cu-due-pill" :style="{ background: getDueBadge(t).bg, color: getDueBadge(t).color }">
                 {{ getDueBadge(t).text }}
