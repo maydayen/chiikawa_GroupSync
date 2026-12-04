@@ -40,7 +40,7 @@ function leave(){endDemoSession();profile.value=false;store.assistantOpen=false}
     <a class="skip" href="#main" @click.prevent="$el.querySelector('main').focus()">Skip to content</a>
     <div v-if="menu" class="scrim" @click="menu=false"></div>
     <aside class="sidebar" :class="{open:menu}" @keydown.esc="menu=false">
-    <div class="workspace-brand-row"><RouterLink to="/dashboard" class="brand" @click="menu=false"><span class="brand-mark"><Icon name="RefreshCw" :size="18"/></span>GroupSync</RouterLink><button class="icon-button sidebar-close" aria-label="Close navigation" @click="menu=false"><Icon name="X" :size="16"/></button></div>
+    <div class="workspace-brand-row"><RouterLink to="/dashboard" class="brand" @click="menu=false">GroupSync.</RouterLink><button class="icon-button sidebar-close" aria-label="Close navigation" @click="menu=false"><Icon name="X" :size="16"/></button></div>
     <label class="project-picker"><span class="project-tile"><Icon name="Sprout" :size="16"/></span><span><span class="sr-only">Switch project</span><select v-model="store.selected" @change="menu=false"><option v-for="p in store.projects" :key="p.id" :value="p.id">{{p.name}}</option></select><small>{{store.project.course.split(' · ')[0]}} · Team workspace</small></span></label>
     <button v-if="showNewProject" class="sidebar-help project-new-btn" @click="newProjectOpen=!newProjectOpen"><Icon :name="newProjectOpen?'X':'Plus'" :size="17"/>{{newProjectOpen?'Cancel new project':'New project'}}</button>
     <form v-if="newProjectOpen" class="new-project-form" @submit.prevent="createProject">

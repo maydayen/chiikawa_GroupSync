@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 280 210">      <g class="head">
+        <path d="M51 65 Q37 54 24 65 Q8 82 31 99 Q20 125 28 150 Q40 185 140 185 Q240 185 252 150 Q260 125 249 99 Q272 82 256 65 Q243 54 229 65 Q198 17 140 17 Q82 17 51 65Z" fill="#33457F" stroke="#19274E" stroke-width="6" stroke-linejoin="round"/>
+        <path d="M141 20 Q199 22 229 68 Q244 61 253 68 Q266 81 245 94Z" fill="#5367A1"/>
+        <path d="M29 123 Q53 114 80 128 Q104 140 121 123 Q140 103 159 123 Q176 140 200 128 Q227 114 251 123 Q257 156 229 170 Q200 184 140 182 Q80 184 51 170 Q23 156 29 123Z" fill="#F8F3EA"/>
+        <g class="brows" stroke="#F8F3EA" stroke-width="7" stroke-linecap="round">
+          
+          
+          
+          <path d="M85 80 H98 M182 80 H195"/>
+        </g>
+        
+        
+        <g class="eyes" fill="#F8F3EA"><ellipse cx="92" cy="105" rx="7" ry="11"/><ellipse cx="188" cy="105" rx="7" ry="11"/></g>
+        <path d="M126 132 Q140 126 154 132 Q158 137 146 147 Q140 152 134 147 Q122 137 126 132Z" fill="#19274E"/>
+        <g fill="none" stroke="#19274E" stroke-width="5" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M48 145 L66 140 M54 157 L70 149 M232 145 L214 140 M226 157 L210 149"/>
+          
+          
+          
+          
+          <path d="M103 153 Q112 174 140 158 Q168 174 177 153"/>
+        </g>
+        
+      </g>
+</svg>
