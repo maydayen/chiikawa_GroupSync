@@ -4,9 +4,22 @@ import { useAuthStore } from './auth.js'
 
 // Demo-mode seed: shows the feature without Supabase.
 const DEMO_ROWS = [
-  { id: 'busy-demo-1', project: 'campus', userId: 'me', date: '2026-12-01', start: '13:00', end: '15:00', kind: 'busy', note: 'Class: Statistics' },
-  { id: 'busy-demo-2', project: 'campus', userId: 'me', date: '2026-12-03', start: '09:00', end: '11:00', kind: 'busy', note: 'Lecture' },
-  { id: 'avail-demo-1', project: 'campus', userId: 'me', date: '2026-12-02', start: '14:00', end: '18:00', kind: 'available', note: 'Free for group work' }
+  // You
+  { id: 'busy-demo-1', project: 'campus', userId: 'You', date: '2026-12-01', start: '13:00', end: '15:00', kind: 'busy', note: 'Class: Statistics' },
+  { id: 'busy-demo-2', project: 'campus', userId: 'You', date: '2026-12-03', start: '09:00', end: '11:00', kind: 'busy', note: 'Lecture' },
+  { id: 'avail-demo-1', project: 'campus', userId: 'You', date: '2026-12-02', start: '14:00', end: '18:00', kind: 'available', note: 'Free for group work' },
+  // Amelia — busy mornings, free afternoons
+  { id: 'busy-demo-3', project: 'campus', userId: 'Amelia', date: '2026-12-01', start: '09:00', end: '12:00', kind: 'busy', note: 'Morning lectures' },
+  { id: 'busy-demo-4', project: 'campus', userId: 'Amelia', date: '2026-12-03', start: '09:00', end: '12:00', kind: 'busy', note: 'Lab session' },
+  { id: 'avail-demo-2', project: 'campus', userId: 'Amelia', date: '2026-12-01', start: '14:00', end: '18:00', kind: 'available', note: 'Afternoons free' },
+  // Marcus — part-time job Tue/Thu afternoons
+  { id: 'busy-demo-5', project: 'campus', userId: 'Marcus', date: '2026-12-01', start: '14:00', end: '17:00', kind: 'busy', note: 'Part-time job' },
+  { id: 'busy-demo-6', project: 'campus', userId: 'Marcus', date: '2026-12-03', start: '14:00', end: '17:00', kind: 'busy', note: 'Part-time job' },
+  { id: 'avail-demo-3', project: 'campus', userId: 'Marcus', date: '2026-12-02', start: '09:00', end: '13:00', kind: 'available', note: 'Mornings free' },
+  // Sarah — family dinner Wed evening, free mornings
+  { id: 'busy-demo-7', project: 'campus', userId: 'Sarah', date: '2026-12-02', start: '17:00', end: '19:00', kind: 'busy', note: 'Family dinner' },
+  { id: 'avail-demo-4', project: 'campus', userId: 'Sarah', date: '2026-12-02', start: '09:00', end: '13:00', kind: 'available', note: 'Free mornings' },
+  { id: 'avail-demo-5', project: 'campus', userId: 'Sarah', date: '2026-12-04', start: '13:00', end: '18:00', kind: 'available', note: 'Free Friday afternoon' }
 ]
 
 export const useAvailabilityStore = defineStore('availability', {

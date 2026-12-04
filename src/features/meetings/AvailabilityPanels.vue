@@ -29,7 +29,7 @@ const availStart = ref('13:00')
 const availEnd = ref('15:00')
 const availKind = ref('busy')
 const availNote = ref('')
-const myId = computed(() => auth.user?.id || 'me')
+const myId = computed(() => auth.user?.id || (project.members.find(m => m.name === 'You')?.name ?? 'me'))
 const myRows = computed(() => availability.mine(project.selected, myId.value)
   .slice()
   .sort((a, b) => a.date.localeCompare(b.date) || a.start.localeCompare(b.start)))
@@ -275,13 +275,13 @@ async function proposeFromSlot(slot) {
     </div>
 
     <!-- Team availability (shared mode) -->
-    <div v-if="auth.isSignedIn" v-show="showSection('availability')" class="avail-panel">
+    <div v-show="showSection('availability')" class="avail-panel">
       <div class="calendar-filter-title">TEAM AVAILABILITY</div>
-      <p class="avail-hint">Busy days this week per member (dark = busy).</p>
+      <p class="avail-hint">{{ auth.isSignedIn ? 'Busy days this week per member (dark = busy).' : 'Demo team schedule — busy days marked dark.' }}</p>
       <div v-for="member in project.members" :key="member.id || member.name" class="team-avail-row">
         <span class="avatar" :style="{ background: member.color }">{{ member.initials }}</span>
         <div class="team-avail-days">
-          <span v-for="day in weekDays" :key="day" class="team-avail-day" :class="{ busy: memberBusyOn(member.id, day) > 0 }" :title="`${member.name} on ${day}`">{{ Number(day.slice(-2)) }}</span>
+          <span v-for="day in weekDays" :key="day" class="team-avail-day" :class="{ busy: memberBusyOn(member.id || member.name, day) > 0 }" :title="`${member.name} on ${day}`">{{ Number(day.slice(-2)) }}</span>
         </div>
       </div>
     </div>
