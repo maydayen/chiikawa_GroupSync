@@ -100,8 +100,7 @@ application layouts remain unchanged. */
   left:28%;
   width:44%;
   text-align:center;
-  z-index:5;
-  transform-origin:0 0
+  z-index:5
 }
 .gs-eyebrow {
   display:inline-flex;
@@ -129,6 +128,17 @@ application layouts remain unchanged. */
   background:linear-gradient(100deg,#285fea,#7c36da);
   background-clip:text;
   -webkit-text-fill-color:transparent
+}
+.gs-headline-enter-active,.gs-headline-leave-active {
+  transition:opacity 275ms ease
+}
+.gs-headline-leave-active {
+  position:absolute;
+  width:100%;
+  pointer-events:none
+}
+.gs-headline-enter-from,.gs-headline-leave-to {
+  opacity:0
 }
 .gs-copy>p {
   font-size:16px;

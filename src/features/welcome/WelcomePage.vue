@@ -4,7 +4,7 @@ import Icon from '../../components/Icon.vue'
 import Otter from '../../components/Otter.vue'
 import './welcome-premium.css'
 const audience = ref('team'), organized = ref(false), arranging = ref(false)
-const stage = ref(null), copy = ref(null), play = ref(null)
+const stage = ref(null), play = ref(null)
 const nodes = new Map()
 let animations = [], frame = 0, disposed = false
 const groups = [
@@ -31,7 +31,7 @@ async function arrange(){
  cancelMotion()
  // Release focus while its visual position moves; restore it without scrolling below.
  play.value?.blur()
- const elements=[...nodes.values(),copy.value]
+ const elements=[...nodes.values()]
  const first=elements.map(el=>el.getBoundingClientRect())
  arranging.value=true; organized.value=!organized.value
  stage.value?.style.setProperty('--px','0'); stage.value?.style.setProperty('--py','0')
@@ -45,7 +45,7 @@ async function arrange(){
     {transform:`translate(${dx}px,${dy}px) scale(${sx},${sy})`,offset:0},
     {transform:'translate(0,-3px) scale(1.012)',offset:.84},
     {transform:'translate(0,0) scale(1)',offset:1}
-   ],{duration:1400,delay:index===elements.length-1?0:index*55,easing:'cubic-bezier(.22,.75,.18,1)',fill:'backwards'})
+   ],{duration:1400,delay:index*55,easing:'cubic-bezier(.22,.75,.18,1)',fill:'backwards'})
   })
   await Promise.allSettled(animations.map(a=>a.finished))
  }
@@ -70,9 +70,11 @@ onBeforeUnmount(()=>{disposed=true;cancelMotion();window.removeEventListener('re
   <section ref="stage" class="gs-stage" :class="{organized,arranging}" @pointermove="pointer" @pointerleave="resetPointer" aria-label="Interactive GroupSync preview">
    <div class="gs-aurora aurora-one" aria-hidden="true"></div><div class="gs-aurora aurora-two" aria-hidden="true"></div><div class="gs-cursor-light" aria-hidden="true"></div>
    <nav class="gs-nav" aria-label="Welcome navigation"><RouterLink to="/" class="gs-wordmark">GroupSync<span>.</span></RouterLink><div><RouterLink to="/login">Sign in</RouterLink><RouterLink class="gs-nav-action" to="/login">Explore workspace</RouterLink></div></nav>
-   <div ref="copy" class="gs-copy">
+   <div class="gs-copy">
     <span class="gs-eyebrow"><span></span>{{organized?'A shared plan. A clear next step.':'A little less chaos. A lot more together.'}}</span>
-    <h1 v-if="!organized">Less chaos.<br><span>More together.</span></h1><h1 v-else>Everything <span>in sync.</span></h1>
+    <Transition name="gs-headline">
+     <h1 v-if="!organized" key="scattered">Less chaos.<br><span>More together.</span></h1><h1 v-else key="organized">Everything <span>in sync.</span></h1>
+    </Transition>
     <p>{{organized?'One workspace. One schedule. Everyone on the same page.':"Bring your team's tasks, schedules and deadlines together in one shared workspace."}}</p>
     <div class="gs-actions"><RouterLink to="/login" class="gs-primary">Find your flow</RouterLink><button ref="play" :disabled="arranging" :aria-expanded="organized" aria-controls="gs-workspace" @click="arrange"><Icon :name="organized?'RotateCcw':'Play'" :size="16"/>{{arranging?'Bringing it together...':organized?'Scatter again':'See how it works'}}</button></div>
    </div>
