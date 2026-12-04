@@ -241,7 +241,7 @@ async function proposeFromSlot(slot) {
 <template>
   <div class="avail-panels" :class="'section-' + (section || 'all')">
     <!-- My availability -->
-    <div v-show="showSection('availability')" class="avail-panel">
+"showSection('availability')" class="avail-panel">
       <div class="calendar-filter-title">MY AVAILABILITY</div>
       <div class="avail-form">
         <input type="date" v-model="availDate" aria-label="Availability date">
@@ -288,7 +288,7 @@ async function proposeFromSlot(slot) {
     </div>
 
     <!-- Team availability (shared mode) -->
-    <div v-show="showSection('availability')" class="avail-panel">
+    <div v-show="showSection('team')" class="avail-panel">
       <div class="calendar-filter-title">TEAM AVAILABILITY</div>
       <p class="avail-hint">{{ auth.isSignedIn ? 'Busy days this week per member (dark = busy).' : 'Demo team schedule — busy days marked dark.' }}</p>
       <div v-for="member in project.members" :key="member.id || member.name" class="team-avail-row">
@@ -301,7 +301,7 @@ async function proposeFromSlot(slot) {
     </div>
 
     <!-- Meeting proposals -->
-    <div v-show="showSection('meetings')" class="avail-panel">
+    <div v-show="showSection('team')" class="avail-panel">
       <div class="calendar-filter-title">MEETINGS</div>
       <div class="avail-form">
         <input v-model="propTitle" maxlength="80" placeholder="Meeting title, e.g. Sprint planning">
@@ -332,14 +332,8 @@ async function proposeFromSlot(slot) {
             <span v-for="response in meetings.responsesFor(meeting.id)" :key="response.userId" class="meeting-member" :style="{ borderColor: memberColor(response.userId) }" :title="`${memberName(response.userId)}: ${response.response}${response.attended ? ' · attended' : ''}`">{{ memberName(response.userId).slice(0, 2).toUpperCase() }}</span>
           </div>
           <div v-if="!auth.isSignedIn || meetings.myResponse(meeting.id, auth.user?.id || 'me')?.response !== 'cancelled'" class="meeting-actions">
-            <template v-if="auth.isSignedIn">
-              <button type="button" class="meeting-btn confirm" @click="respond(meeting.id, 'confirmed')">Confirm</button>
-              <button type="button" class="meeting-btn reject" @click="respond(meeting.id, 'rejected')">Reject</button>
-            </template>
-            <template v-else>
-              <button type="button" class="meeting-btn confirm" @click="respond(meeting.id, 'confirmed')">Confirm</button>
-              <button type="button" class="meeting-btn reject" @click="respond(meeting.id, 'rejected')">Reject</button>
-            </template>
+            <button type="button" class="meeting-btn confirm" @click="respond(meeting.id, 'confirmed')">Confirm</button>
+            <button type="button" class="meeting-btn reject" @click="respond(meeting.id, 'rejected')">Reject</button>
           </div>
           <div v-if="meeting.date <= project.today || meeting.status === 'confirmed'" class="meeting-attendance">
             <span class="avail-hint">Attendance:</span>
@@ -353,5 +347,4 @@ async function proposeFromSlot(slot) {
         <p v-if="!projectMeetings.length" class="avail-empty">No meetings yet. Propose one or let AI suggest slots.</p>
       </div>
     </div>
-  </div>
 </template>
