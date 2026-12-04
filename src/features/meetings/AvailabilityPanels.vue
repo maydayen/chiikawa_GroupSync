@@ -16,8 +16,12 @@ const availability = useAvailabilityStore()
 const meetings = useMeetingsStore()
 
 const props = defineProps({
-  selected: { type: String, required: true }
+  selected: { type: String, required: true },
+  section: { type: String, default: 'all' }
 })
+function showSection(name) {
+  return !props.section || props.section === 'all' || props.section === name
+}
 
 // ===== My availability =====
 const availDate = ref(props.selected)
@@ -222,9 +226,9 @@ async function proposeFromSlot(slot) {
 }
 </script>
 <template>
-  <div class="avail-panels">
+  <div class="avail-panels" :class="'section-' + (section || 'all')">
     <!-- My availability -->
-    <div class="avail-panel">
+    <div v-show="showSection('availability')" class="avail-panel">
       <div class="calendar-filter-title">MY AVAILABILITY</div>
       <div class="avail-form">
         <input type="date" v-model="availDate" aria-label="Availability date">
@@ -250,7 +254,7 @@ async function proposeFromSlot(slot) {
     </div>
 
     <!-- Timetable upload -->
-    <div class="avail-panel">
+    <div v-show="showSection('timetable')" class="avail-panel">
       <div class="calendar-filter-title">TIMETABLE SCREENSHOT</div>
       <p class="avail-hint">Upload a class timetable image — AI extracts the schedule with OCR.</p>
       <input ref="fileInput" type="file" accept="image/*" class="sr-only" @change="onTimetableChange" />
@@ -271,7 +275,7 @@ async function proposeFromSlot(slot) {
     </div>
 
     <!-- Team availability (shared mode) -->
-    <div v-if="auth.isSignedIn" class="avail-panel">
+    <div v-if="auth.isSignedIn" v-show="showSection('availability')" class="avail-panel">
       <div class="calendar-filter-title">TEAM AVAILABILITY</div>
       <p class="avail-hint">Busy days this week per member (dark = busy).</p>
       <div v-for="member in project.members" :key="member.id || member.name" class="team-avail-row">
@@ -283,7 +287,7 @@ async function proposeFromSlot(slot) {
     </div>
 
     <!-- Meeting proposals -->
-    <div class="avail-panel">
+    <div v-show="showSection('meetings')" class="avail-panel">
       <div class="calendar-filter-title">MEETINGS</div>
       <div class="avail-form">
         <input v-model="propTitle" maxlength="80" placeholder="Meeting title, e.g. Sprint planning">

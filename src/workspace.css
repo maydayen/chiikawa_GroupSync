@@ -433,3 +433,5 @@ body:has(.workspace-shell){background:#f4f5f7}
 .slot-text strong{color:#1f2937}
 .slot-text small{display:block;color:#8a97a5;font-size:10.5px}
 .slot-item .avail-save{padding:5px 9px;font-size:11px}
+
+.schedule-actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center;justify-content:flex-end}
