@@ -114,3 +114,9 @@ input,textarea,select{transition:box-shadow .18s var(--ease),border-color .18s v
 .event-dialog label{margin:14px 0}
 .event-dialog .event-form-row{margin-top:14px}
 .event-dialog .meeting-proposal{margin-top:12px}
+
+/* Events | Team availability segmented pill */
+.view-switcher{display:flex;gap:3px;background:#F3F4F6;border-radius:10px;padding:3px}
+.view-switcher button{border:0;background:transparent;border-radius:8px;padding:7px 14px;font-size:.75rem;font-weight:600;color:#6b7280;cursor:pointer;transition:background .15s ease,color .15s ease,box-shadow .15s ease}
+.view-switcher button:hover{color:#111827}
+.view-switcher button.active{background:#FFFFFF;color:#111827;box-shadow:0 1px 3px rgba(0,0,0,0.12)}
