@@ -3,10 +3,10 @@ import { nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import Icon from '../../components/Icon.vue'
 import Otter from '../../components/Otter.vue'
 import './welcome-premium.css'
-const audience = ref('team'), organized = ref(false), arranging = ref(false)
+const audience = ref('team'), organized = ref(false), arranging = ref(false), switching = ref(false)
 const stage = ref(null), play = ref(null)
 const nodes = new Map()
-let animations = [], frame = 0, disposed = false
+let animations = [], frame = 0, disposed = false, settled = 0
 const groups = [
  {id:'calendar',label:'Weekly calendar',items:[
   {id:'schedule',title:'Weekly Schedule',icon:'CalendarDays',tone:'blue',kind:'schedule'},
@@ -27,7 +27,10 @@ function bind(id,node){ if(node) nodes.set(id,node); else nodes.delete(id) }
 const reduced = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches
 function cancelMotion(){ animations.forEach(a=>a.cancel()); animations=[]; cancelAnimationFrame(frame) }
 async function arrange(){
- if(arranging.value) return
+ // Debounce: ignore clicks while a transition (headline crossfade or card
+ // motion) is still in flight so rapid clicks cannot interrupt or desync it.
+ if(arranging.value||switching.value) return
+ switching.value=true
  cancelMotion()
  // Release focus while its visual position moves; restore it without scrolling below.
  play.value?.blur()
@@ -51,9 +54,16 @@ async function arrange(){
  }
  if(disposed) return
  animations=[]; arranging.value=false
- await nextTick()
- if(disposed) return
- play.value?.focus({preventScroll:true})
+ // Hold the lock through the headline fade-through (350ms exit + 280ms delay
+ // + 450ms entrance ≈ 1080ms) so the two headline states never overlap a
+ // fresh click; reduced motion swaps instantly with no hold.
+ const hold=reduced()?0:1080
+ clearTimeout(settled)
+ settled=setTimeout(()=>{
+  if(disposed) return
+  switching.value=false
+  play.value?.focus({preventScroll:true})
+ },hold)
 }
 function pointer(event){
  if(organized.value||arranging.value||reduced()||event.pointerType!=='mouse')return
@@ -63,11 +73,11 @@ function pointer(event){
 }
 function resetPointer(){stage.value?.style.setProperty('--px','0');stage.value?.style.setProperty('--py','0')}
 onMounted(()=>window.addEventListener('resize',cancelMotion,{passive:true}))
-onBeforeUnmount(()=>{disposed=true;cancelMotion();window.removeEventListener('resize',cancelMotion)})
+onBeforeUnmount(()=>{disposed=true;cancelMotion();clearTimeout(settled);window.removeEventListener('resize',cancelMotion)})
 </script>
 <template>
  <div class="welcome-page welcome-premium">
-  <section ref="stage" class="gs-stage" :class="{organized,arranging}" @pointermove="pointer" @pointerleave="resetPointer" aria-label="Interactive GroupSync preview">
+  <section ref="stage" class="gs-stage" :class="{organized,arranging,'stage-switching':switching}" @pointermove="pointer" @pointerleave="resetPointer" aria-label="Interactive GroupSync preview">
    <div class="gs-aurora aurora-one" aria-hidden="true"></div><div class="gs-aurora aurora-two" aria-hidden="true"></div><div class="gs-cursor-light" aria-hidden="true"></div>
    <nav class="gs-nav" aria-label="Welcome navigation"><RouterLink to="/" class="gs-wordmark">GroupSync<span>.</span></RouterLink><div><RouterLink to="/login">Sign in</RouterLink><RouterLink class="gs-nav-action" to="/login">Explore workspace</RouterLink></div></nav>
    <div class="gs-copy">
