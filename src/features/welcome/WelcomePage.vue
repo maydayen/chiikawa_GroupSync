@@ -39,7 +39,10 @@ function captureCard(el) {
   const style=getComputedStyle(node)
   return snapshotProperties.map(p=>`${p}:${style.getPropertyValue(p)}`).join(';')
  })
+ const surfaceStyle=getComputedStyle(surface)
  return {el,surface,styles,x:rect.left+rect.width/2,y:rect.top+rect.height/2,
+  width:rect.width,height:rect.height,
+  radius:surfaceStyle.borderRadius,padding:surfaceStyle.padding,
   angle:Math.atan2(transform.b,transform.a)*180/Math.PI}
 }
 function createSnapshot({surface,styles}) {
@@ -75,7 +78,10 @@ async function arrange(){
  if(moving) {
   const destinations=cards.map(({el,surface})=>{
    const rect=surface.getBoundingClientRect()
+   const style=getComputedStyle(surface)
    return {x:rect.left+rect.width/2,y:rect.top+rect.height/2,
+    width:rect.width,height:rect.height,
+    radius:style.borderRadius,padding:style.padding,
     angle:parseFloat(getComputedStyle(el).getPropertyValue('--angle'))||0}
   })
   const duration=goingOrganized?820:580, stagger=goingOrganized?10:5
@@ -89,11 +95,21 @@ async function arrange(){
     {transform:`translate3d(${card.x-end.x}px,${card.y-end.y}px,0) rotate(${card.angle}deg)`},
     {transform:target}
    ],timing)
-   // The old surface travels with this same wrapper, then crossfades locally
-   // into the destination dimensions in the final 20%. The card stays visible.
-   const outgoing=clone.animate([{opacity:1,offset:0},{opacity:1,offset:.8},{opacity:0}],{...timing,easing:'linear'})
-   const incoming=surface.animate([{opacity:0,offset:0},{opacity:0,offset:.8},{opacity:1}],{...timing,easing:'linear'})
-   ;[movement,outgoing,incoming].forEach(animation=>{animation.startTime=started;animations.push(animation)})
+   // True shape morph on the travelling shell: width, height, border radius
+   // and padding interpolate continuously from the source pill geometry to
+   // the destination card geometry while the wrapper glides and rotates.
+   // The clone is absolutely positioned, so its resizing never triggers
+   // page-wide layout; its frozen inner content keeps natural proportions.
+   const morph=clone.animate([
+    {width:card.width+'px',height:card.height+'px',borderRadius:card.radius,padding:card.padding,offset:0,easing:'cubic-bezier(.3,.1,.2,1)'},
+    {width:end.width+'px',height:end.height+'px',borderRadius:end.radius,padding:end.padding,offset:1}
+   ],timing)
+   // Secondary inner blocks that only exist in one state crossfade briefly;
+   // the shell, title and identifying icon stay visible the whole way.
+   const extras=clone.querySelectorAll('.gs-mini-week,.gs-mini-checklist,.gs-people,.gs-card-title>span')
+   const extrasFade=extras.length?clone.animate(
+    [{opacity:1},{opacity:1,offset:.35},{opacity:.25,offset:.65},{opacity:1}],{...timing,easing:'linear'}):null
+   ;[movement,morph,extrasFade].forEach(animation=>{if(animation){animation.startTime=started;animations.push(animation)}})
    movement.finished.then(()=>{if(!disposed)el.style.transform=target}).catch(()=>{})
   })
   await Promise.allSettled(animations.map(animation=>animation.finished))
