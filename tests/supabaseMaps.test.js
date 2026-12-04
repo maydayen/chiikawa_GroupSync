@@ -1,0 +1,86 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import {
+  statusToDb, statusFromDb, priorityToDb, priorityFromDb,
+  normalizeEmail, colorForUser, initialsFor,
+  taskToDb, taskFromDb, expenseFromDb, eventFromDb
+} from '../src/stores/supabaseMaps.js'
+
+test('status mapping round-trips all four labels', () => {
+  for (const label of ['To do', 'In progress', 'Review', 'Done']) {
+    assert.equal(statusFromDb(statusToDb(label)), label)
+  }
+})
+
+test('unknown status falls back safely', () => {
+  assert.equal(statusToDb('Whatever'), 'todo')
+  assert.equal(statusFromDb('whatever'), 'To do')
+})
+
+test('priority mapping round-trips', () => {
+  for (const label of ['Low', 'Medium', 'High']) {
+    assert.equal(priorityFromDb(priorityToDb(label)), label)
+  }
+  assert.equal(priorityToDb('Urgent'), 'medium')
+})
+
+test('normalizeEmail lowercases and validates', () => {
+  assert.equal(normalizeEmail('  Team.Mate@Gmail.COM '), 'team.mate@gmail.com')
+  assert.equal(normalizeEmail('not-an-email'), null)
+  assert.equal(normalizeEmail(''), null)
+})
+
+test('colorForUser is deterministic and in palette', () => {
+  const a = colorForUser('uuid-1')
+  assert.equal(a, colorForUser('uuid-1'))
+  assert.notEqual(a, colorForUser('uuid-2'))
+  assert.match(a, /^#[0-9a-f]{6}$/)
+})
+
+test('initialsFor builds two-letter initials', () => {
+  assert.equal(initialsFor('Amelia Tan'), 'AT')
+  assert.equal(initialsFor('cher'), 'C')
+  assert.equal(initialsFor(''), '?')
+})
+
+test('taskToDb maps owner name to member id and enums', () => {
+  const db = taskToDb(
+    { title: ' Draft report ', owner: 'Amelia', due: '2026-12-04', status: 'In progress', priority: 'High' },
+    { Amelia: 'uuid-a' }
+  )
+  assert.deepEqual(db, {
+    title: 'Draft report',
+    assignee_id: 'uuid-a',
+    due_date: '2026-12-04',
+    status: 'in_progress',
+    priority: 'high'
+  })
+})
+
+test('taskFromDb falls back to Unassigned for unknown members', () => {
+  const ui = taskFromDb(
+    { id: 't1', project_id: 'p1', title: 'Review', assignee_id: 'gone', due_date: null, status: 'done', priority: 'low' },
+    {}
+  )
+  assert.equal(ui.owner, 'Unassigned')
+  assert.equal(ui.status, 'Done')
+  assert.equal(ui.due, '')
+})
+
+test('expenseFromDb maps paid_by to member name', () => {
+  const ui = expenseFromDb(
+    { id: 'e1', project_id: 'p1', description: 'Printing', paid_by: 'uuid-a', amount: '32.5', spent_on: '2026-11-29' },
+    { 'uuid-a': { name: 'Marcus' } }
+  )
+  assert.equal(ui.owner, 'Marcus')
+  assert.equal(ui.amount, 32.5)
+})
+
+test('eventFromDb maps snake_case row to UI event', () => {
+  const ui = eventFromDb({
+    id: 'ev1', project_id: 'p1', title: 'Check-in', date: '2026-12-01',
+    start_time: '09:00', end_time: '10:00', kind: 'team', location: 'Library', note: ''
+  })
+  assert.equal(ui.start, '09:00')
+  assert.equal(ui.project, 'p1')
+})

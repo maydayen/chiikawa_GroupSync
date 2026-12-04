@@ -1,0 +1,180 @@
+-- GroupSync shared-workspace migration. Run in the Supabase SQL editor.
+-- Builds on the proposal in schema.sql: adds profiles, project invites,
+-- calendar events, and RLS policies keyed on project membership.
+
+-- ===== Profiles (one row per auth user) =====
+create table if not exists public.profiles (
+  id uuid primary key references auth.users(id) on delete cascade,
+  display_name text not null default '',
+  email text not null default '',
+  color text not null default '#5c79a4',
+  created_at timestamptz not null default now()
+);
+
+-- Project id used by helper functions below.
+create or replace function public.is_project_member(pid uuid, uid uuid)
+returns boolean language sql security definer set search_path = public stable as $$
+  select exists (select 1 from public.project_members m where m.project_id = pid and m.user_id = uid)
+$$;
+
+-- ===== Invites: the project owner enters teammate emails here =====
+create table if not exists public.project_invites (
+  id uuid primary key default gen_random_uuid(),
+  project_id uuid not null references public.projects(id) on delete cascade,
+  email text not null, -- normalized lowercase
+  invited_by uuid not null references auth.users(id),
+  created_at timestamptz not null default now(),
+  unique(project_id, email)
+);
+
+-- ===== Calendar events =====
+create table if not exists public.calendar_events (
+  id uuid primary key default gen_random_uuid(),
+  project_id uuid not null references public.projects(id) on delete cascade,
+  title text not null,
+  date date not null,
+  start_time text not null,
+  end_time text not null,
+  kind text not null default 'team' check (kind in ('team','focus','deadline','milestone','meeting')),
+  location text not null default '',
+  note text not null default '',
+  created_by uuid references auth.users(id),
+  created_at timestamptz not null default now()
+);
+
+-- ===== Auto-join on first sign-in: turn matching invites into membership =====
+create or replace function public.accept_matching_invites()
+returns trigger language plpgsql security definer set search_path = public as $$
+declare pid uuid;
+begin
+  update public.profiles p
+    set display_name = coalesce(nullif(new.raw_user_meta_data->>'full_name', ''), new.raw_user_meta_data->>'name', split_part(coalesce(new.email, ''), '@', 1)),
+        email = coalesce(new.email, '')
+    where p.id = new.id and p.display_name = '';
+  for pid in select project_id from public.project_invites where email = lower(new.email)
+  loop
+    insert into public.project_members (project_id, user_id, role)
+    values (pid, new.id, 'member')
+    on conflict (project_id, user_id) do nothing;
+    delete from public.project_invites where project_id = pid and email = lower(new.email);
+  end loop;
+  return new;
+end $$;
+
+drop trigger if exists on_auth_user_created on auth.users;
+create trigger on_auth_user_created
+  after insert on auth.users
+  for each row execute function public.accept_matching_invites();
+
+-- ===== Auto-create profile on signup (covers users created before this migration) =====
+create or replace function public.create_missing_profile()
+returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  insert into public.profiles (id, email, display_name)
+  values (new.id, coalesce(new.email, ''),
+          coalesce(new.raw_user_meta_data->>'full_name', new.raw_user_meta_data->>'name', split_part(coalesce(new.email, ''), '@', 1)))
+  on conflict (id) do nothing;
+  return new;
+end $$;
+
+drop trigger if exists on_auth_create_profile on auth.users;
+create trigger on_auth_create_profile
+  after insert on auth.users
+  for each row execute function public.create_missing_profile();
+
+-- ===== Row level security =====
+alter table public.profiles enable row level security;
+alter table public.project_invites enable row level security;
+alter table public.calendar_events enable row level security;
+
+-- Profiles: readable by anyone signed in; editable only by the owner.
+drop policy if exists "profiles readable" on public.profiles;
+create policy "profiles readable" on public.profiles for select to authenticated using (true);
+drop policy if exists "profiles self update" on public.profiles;
+create policy "profiles self update" on public.profiles for update to authenticated using (auth.uid() = id);
+
+-- Projects: visible to members and to users with a matching pending invite.
+drop policy if exists "projects member or invited" on public.projects;
+create policy "projects member or invited" on public.projects for select to authenticated
+  using (public.is_project_member(id, auth.uid()) or
+    exists (select 1 from public.project_invites i where i.project_id = id and i.email = auth.email()));
+
+-- Anyone signed in may create a project; they become its owner member.
+drop policy if exists "projects create" on public.projects;
+create policy "projects create" on public.projects for insert to authenticated
+  with check (owner_id = auth.uid());
+
+drop policy if exists "projects member update" on public.projects;
+create policy "projects member update" on public.projects for update to authenticated
+  using (public.is_project_member(id, auth.uid()));
+
+drop policy if exists "projects owner delete" on public.projects;
+create policy "projects owner delete" on public.projects for delete to authenticated
+  using (owner_id = auth.uid());
+
+-- Membership: members see each other; owners add members.
+drop policy if exists "members of visible projects" on public.project_members;
+create policy "members of visible projects" on public.project_members for select to authenticated
+  using (exists (select 1 from public.projects p where p.id = project_id and
+    (public.is_project_member(project_id, auth.uid()) or p.owner_id = auth.uid() or
+     exists (select 1 from public.project_invites i where i.project_id = project_id and i.email = auth.email()))));
+
+drop policy if exists "owners add members" on public.project_members;
+create policy "owners add members" on public.project_members for insert to authenticated
+  with check (exists (select 1 from public.projects p where p.id = project_id and p.owner_id = auth.uid()));
+
+drop policy if exists "owners remove members" on public.project_members;
+create policy "owners remove members" on public.project_members for delete to authenticated
+  using (exists (select 1 from public.projects p where p.id = project_id and p.owner_id = auth.uid()));
+
+-- Invites: members can read and create; project owners can delete.
+drop policy if exists "invites readable by members" on public.project_invites;
+create policy "invites readable by members" on public.project_invites for select to authenticated
+  using (public.is_project_member(project_id, auth.uid()));
+
+drop policy if exists "invites create by members" on public.project_invites;
+create policy "invites create by members" on public.project_invites for insert to authenticated
+  with check (public.is_project_member(project_id, auth.uid()) and invited_by = auth.uid());
+
+drop policy if exists "invites delete by owners" on public.project_invites;
+create policy "invites delete by owners" on public.project_invites for delete to authenticated
+  using (exists (select 1 from public.projects p where p.id = project_id and p.owner_id = auth.uid()));
+
+-- Project-scoped tables share one policy pattern.
+drop policy if exists "tasks select" on public.tasks;
+create policy "tasks select" on public.tasks for select to authenticated
+  using (public.is_project_member(project_id, auth.uid()));
+drop policy if exists "tasks write" on public.tasks;
+create policy "tasks write" on public.tasks for all to authenticated
+  using (public.is_project_member(project_id, auth.uid()))
+  with check (public.is_project_member(project_id, auth.uid()));
+
+drop policy if exists "meetings select" on public.meetings;
+create policy "meetings select" on public.meetings for select to authenticated
+  using (public.is_project_member(project_id, auth.uid()));
+drop policy if exists "meetings write" on public.meetings;
+create policy "meetings write" on public.meetings for all to authenticated
+  using (public.is_project_member(project_id, auth.uid()))
+  with check (public.is_project_member(project_id, auth.uid()));
+
+drop policy if exists "expenses select" on public.expenses;
+create policy "expenses select" on public.expenses for select to authenticated
+  using (public.is_project_member(project_id, auth.uid()));
+drop policy if exists "expenses write" on public.expenses;
+create policy "expenses write" on public.expenses for all to authenticated
+  using (public.is_project_member(project_id, auth.uid()))
+  with check (public.is_project_member(project_id, auth.uid()));
+
+drop policy if exists "calendar_events select" on public.calendar_events;
+create policy "calendar_events select" on public.calendar_events for select to authenticated
+  using (public.is_project_member(project_id, auth.uid()));
+drop policy if exists "calendar_events write" on public.calendar_events;
+create policy "calendar_events write" on public.calendar_events for all to authenticated
+  using (public.is_project_member(project_id, auth.uid()))
+  with check (public.is_project_member(project_id, auth.uid()));
+
+-- ===== Realtime: broadcast changes so teammates see edits live =====
+alter publication supabase_realtime add table public.tasks;
+alter publication supabase_realtime add table public.expenses;
+alter publication supabase_realtime add table public.calendar_events;
+alter publication supabase_realtime add table public.project_invites;
