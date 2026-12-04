@@ -259,6 +259,17 @@ application layouts remain unchanged. */
   animation-delay:var(--delay);
   transition:box-shadow .2s
 }
+/* Magnetic docking, phase B: once the card has glided into place, the
+   container adapts to its destination shape through layout properties
+   (padding, radius, shadow) while the content reflows naturally — never
+   through transform scaling, so text and icons stay undistorted. */
+.arranging .gs-surface {
+  animation:none;
+  transform:rotate(0deg)
+}
+.organized .gs-surface {
+  transition:padding .22s cubic-bezier(.22,1,.36,1),border-radius .22s cubic-bezier(.22,1,.36,1),background .22s cubic-bezier(.22,1,.36,1),box-shadow .22s cubic-bezier(.22,1,.36,1),backdrop-filter .22s cubic-bezier(.22,1,.36,1)
+}
 .gs-card:hover .gs-surface {
   box-shadow:0 17px 38px #303f7928,inset 0 1px #fff
 }
