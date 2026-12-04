@@ -438,3 +438,15 @@ body:has(.workspace-shell){background:#f4f5f7}
 
 .team-avail-times{display:block;font-size:10.5px;color:#64748b;margin-left:27px;line-height:1.55;max-width:calc(100% - 30px);overflow-wrap:anywhere;white-space:normal}
 .team-avail-day.free{background:#dcfce7;color:#15803d}
+
+/* Team availability grid view */
+.team-slot{width:100%;height:64px;border:0;border-bottom:1px solid #edf1f3;border-left:1px solid #edf1f3;display:flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:3px;padding:4px 8px;cursor:pointer;position:relative;transition:filter .15s ease}
+.team-slot:hover{filter:brightness(.96)}
+.team-slot.all-free{background:#e8f8ee}
+.team-slot.some-free{background:#f0fbf3}
+.team-slot.few-free{background:#f7f7f8}
+.team-slot-count{font-size:11px;font-weight:700;color:#15803d}
+.team-slot.few-free .team-slot-count{color:#9aa5b0}
+.team-slot-initials{display:flex;gap:3px;flex-wrap:wrap}
+.team-slot-initials i{display:grid;place-items:center;width:20px;height:20px;border-radius:50%;background:#d1fae5;color:#166534;font-size:8.5px;font-weight:700;font-style:normal;border:1.5px solid #fff}
+.team-slot.few-free .team-slot-initials i{background:#f1f5f9;color:#64748b}
