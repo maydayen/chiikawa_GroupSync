@@ -7,10 +7,9 @@ const props = defineProps({
   open: { type: String, default: null },
   selected: { type: String, required: true }
 })
-const emit = defineEmits(['close'])
-
+const emit = defineEmits(['close', 'open'])
 const titles = {
-  availability: { eyebrow: 'WHEN ARE YOU FREE?', title: 'Set availability' },
+  availability: { eyebrow: 'WHEN ARE YOU FREE?', title: 'My availability' },
   timetable: { eyebrow: 'AI TIMETABLE IMPORT', title: 'Import timetable (OCR)' },
   meetings: { eyebrow: 'COORDINATE YOUR TEAM', title: 'Propose meeting' }
 }
@@ -19,6 +18,10 @@ const heading = computed(() => titles[props.open] || { eyebrow: '', title: '' })
 // Map modal tab to the panel section it should show.
 const sectionFor = { availability: 'availability', timetable: 'timetable', meetings: 'meetings' }
 const section = computed(() => sectionFor[props.open] || 'all')
+const tabs = [
+  { id: 'availability', label: 'My hours', icon: 'Clock' },
+  { id: 'timetable', label: 'Import Timetable (OCR)', icon: 'Upload' }
+]
 
 function onKeydown(e) {
   if (e.key === 'Escape' && props.open) emit('close')
@@ -42,6 +45,9 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
             </div>
             <button type="button" class="icon-button drawer-close" aria-label="Close panel" @click="emit('close')"><Icon name="X" /></button>
           </header>
+          <div v-if="props.open==='availability' || props.open==='timetable'" class="drawer-tabs" role="tablist" aria-label="Availability tools">
+            <button v-for="tab in tabs" :key="tab.id" type="button" role="tab" :aria-selected="props.open===tab.id" :class="{active:props.open===tab.id}" @click="emit('open',tab.id)"><Icon :name="tab.icon" :size="14"/>{{ tab.label }}</button>
+          </div>
           <div class="drawer-body">
             <AvailabilityPanels :selected="selected" :section="section" />
           </div>
@@ -65,4 +71,8 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
 .modal-enter-active .modal-panel,.modal-leave-active .modal-panel{transition:transform .2s cubic-bezier(.32,.72,.35,1)}
 .modal-enter-from,.modal-leave-to{opacity:0}
 .modal-enter-from .modal-panel,.modal-leave-to .modal-panel{transform:scale(.96) translateY(8px)}
+.drawer-tabs{display:flex;gap:4px;padding:14px 26px 0;border-bottom:1px solid #edf0f1;background:#fbfcfd}
+.drawer-tabs button{display:inline-flex;align-items:center;gap:6px;border:0;background:transparent;border-radius:8px 8px 0 0;padding:9px 14px;font-size:.75rem;font-weight:600;color:#6b7280;cursor:pointer;border-bottom:2px solid transparent;transition:color .15s ease,border-color .15s ease}
+.drawer-tabs button:hover{color:#111827}
+.drawer-tabs button.active{color:#111827;border-bottom-color:#283b47;background:#fff}
 </style>
