@@ -6,7 +6,6 @@ import { endDemoSession } from './stores/demoSession'
 import { isDemoMode } from './services/supabase'
 import { useProjectStore } from './stores/project'
 import { useAuthStore } from './stores/auth'
-import { isDemoMode } from './services/supabase'
 import Icon from './components/Icon.vue'
 import Otter from './components/Otter.vue'
 import SynkitaLogo from './components/SynkitaLogo.vue'
@@ -533,18 +532,6 @@ async function leave() {
         <Icon name="X" :size="16" />
       </button>
     </div>
-    <aside v-if="store.assistantOpen" class="agent-popover syncy-chat" @keydown.esc="store.assistantOpen=false" aria-label="Ask Syncy about task distribution">
-      <header class="analysis-pane-header">
-        <div class="analysis-chat-title">
-          <div class="analysis-mini-otter"><Otter :state="syncyLoading ? 'thinking' : store.mood" /></div>
-          <div>
-            <h2>Syncy AI</h2>
-            <span>Powered by Gemini · {{ store.contributionDoc.fileName || (store.contributionDoc.content.trim() ? 'Pasted brief' : 'No document yet') }}</span>
-          </div>
-        </div>
-        <button class="icon-button" aria-label="Close assistant" @click="store.assistantOpen=false"><Icon name="X"/></button>
-      </header>
-
     <aside v-if="store.assistantOpen" class="agent-popover" @keydown.esc="store.assistantOpen = false" aria-label="Syncy assistant">
       <div class="panel-heading">
         <h2>A little help from Syncy</h2>
