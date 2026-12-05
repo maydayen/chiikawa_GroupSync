@@ -468,7 +468,8 @@ body:has(.workspace-shell){background:#f4f5f7}
 .team-block.all-free .team-slot-initials i{background:#bbf7d0;color:#166534}
 .team-block.some-free .team-slot-initials i{background:#fef9c2;color:#854d0e}
 
-.team-block.none{cursor:not-allowed;opacity:.85}
+.team-block.none{cursor:default}
+.team-block.none:hover{filter:none}
 
 /* Pending meeting proposals on the calendar */
 .calendar-event.pending{border:1.5px dashed #a78bfa;background:#f5f0fe;opacity:.85}
@@ -484,7 +485,8 @@ body:has(.workspace-shell){background:#f4f5f7}
 .team-block.all-free .team-slot-initials{opacity:0;transition:opacity .15s ease}
 .team-block.all-free:hover .team-slot-initials{opacity:1}
 .team-block.some-free .team-slot-initials{opacity:1}
-.team-block.none{cursor:not-allowed}
+.team-block.none{cursor:default}
+.team-block.none:hover{filter:none}
 .avail-legend{display:grid;gap:6px;font-size:11.5px;color:#576a78;margin-top:4px}
 .avail-legend div{display:flex;align-items:center;gap:8px}
 .legend-chip{width:14px;height:14px;border-radius:4px;flex-shrink:0}
@@ -523,6 +525,9 @@ body:has(.workspace-shell){background:#f4f5f7}
 .drag-ghost.personal{color:#546573;border-color:#546573}
 
 /* Availability Slot Details dialog */
+.slot-details-dialog header{align-items:flex-start}
+.slot-details-dialog .event-dialog-title{display:flex;align-items:flex-start;justify-content:space-between;width:100%}
+.slot-details-dialog .event-dialog-title .icon-button{flex-shrink:0}
 .slot-details-dialog .slot-badge{display:inline-block;font-size:.75rem;font-weight:700;padding:4px 12px;border-radius:999px;margin-top:6px;width:fit-content}
 .slot-details-dialog .slot-badge.all{background:#DCFCE7;color:#166534}
 .slot-details-dialog .slot-badge.some{background:#FEF9C3;color:#854D0E}
