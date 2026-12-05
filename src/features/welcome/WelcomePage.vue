@@ -226,7 +226,7 @@ onBeforeUnmount(() => {
     <section class="gs-stage" :class="{ organized, arranging }" aria-label="Synkita product preview">
       <nav class="gs-nav" aria-label="Welcome navigation">
         <RouterLink to="/" class="gs-wordmark">
-          <SynkitaLogo :size="24" />
+          <SynkitaLogo :size="28" />
           <span>Synkita<em>.</em></span>
         </RouterLink>
         <div>
@@ -274,7 +274,7 @@ onBeforeUnmount(() => {
       <div class="gs-workspace-frame" :class="{ visible: organized }" aria-hidden="true">
         <div class="gs-frame-bar">
           <span class="gs-frame-brand">
-            <SynkitaLogo :size="15" />
+            <SynkitaLogo :size="16" />
             <strong>Synkita</strong>
             <span class="gs-frame-sep">/</span>
             <em>Capstone Team</em>

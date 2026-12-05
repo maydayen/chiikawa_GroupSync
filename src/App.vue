@@ -261,7 +261,7 @@ async function leave() {
           @focus="showTooltip($event, 'Synkita')"
           @blur="hideTooltip"
         >
-          <SynkitaLogo :size="sidebarCollapsed ? 26 : 24" />
+          <SynkitaLogo :size="sidebarCollapsed ? 28 : 27" />
           <span class="sidebar-label brand-text">Synkita<span class="brand-dot">.</span></span>
         </RouterLink>
         <button
