@@ -44,8 +44,8 @@ test('freeMembers excludes busy members and calendar-busy hours', () => {
 
 test('hasExplicitFree detects explicit availability', () => {
   const t = setup()
-  assert.equal(t.hasExplicitFree('2026-12-01', 14), true)
-  assert.equal(t.hasExplicitFree('2026-12-01', 9), false)
+  assert.equal(t.hasExplicitFree('2026-12-01', '14:00', '15:00'), true)
+  assert.equal(t.hasExplicitFree('2026-12-01', '09:00', '10:00'), false)
 })
 
 test('daySummary lists entries or Free all day', () => {

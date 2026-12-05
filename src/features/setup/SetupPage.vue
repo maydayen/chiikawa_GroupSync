@@ -126,10 +126,13 @@ function readFile(file) {
   error.value = ''
   fileName.value = file.name
   fileSize.value = file.size
-  fileMimeType.value = file.type || 'application/octet-stream'
+  fileMimeType.value = file.type || (/\.pdf$/i.test(file.name) ? 'application/pdf' : 'application/octet-stream')
   const reader = new FileReader()
   reader.onload = () => {
-    if (typeof reader.result === 'string') fileBase64.value = reader.result
+    if (typeof reader.result === 'string') {
+      const comma = reader.result.indexOf(',')
+      fileBase64.value = comma !== -1 ? reader.result.slice(comma + 1) : reader.result
+    }
   }
   reader.readAsDataURL(file)
 }

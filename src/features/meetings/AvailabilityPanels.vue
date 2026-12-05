@@ -185,8 +185,34 @@ async function proposeMeeting() {
   }
 }
 
+const rescheduleFor = ref(null)
+const rescheduleDate = ref('')
+const rescheduleStart = ref('')
+function startReschedule(meeting) {
+  rescheduleFor.value = meeting.id
+  rescheduleDate.value = meeting.date
+  rescheduleStart.value = meeting.start
+}
+async function confirmReschedule(meeting) {
+  if (!rescheduleDate.value || !rescheduleStart.value) return
+  await meetings.reschedule(meeting.id, rescheduleDate.value, rescheduleStart.value)
+  rescheduleFor.value = null
+  project.notify('New time suggested — members will be asked to respond again.')
+}
+
 async function respond(meetingId, response) {
   await meetings.respond(meetingId, response)
+  // Update the calendar marker for this proposal (pending -> confirmed/cancelled)
+  const marker = calendar.events.find((e) => e.meetingId === meetingId)
+  if (marker) {
+    const all = meetings.responsesFor(meetingId)
+    const meeting = meetings.meetings.find((m) => m.id === meetingId)
+    if (meeting) {
+      marker.title = meeting.title.replace(' (pending)','') + (meeting.status === 'proposed' ? ' (pending)' : '')
+      marker.status = meeting.status
+    }
+    await calendar.save(marker)
+  }
   project.notify(response === 'confirmed' ? 'You confirmed this meeting.' : 'You rejected this meeting.')
 }
 
@@ -334,6 +360,12 @@ async function proposeFromSlot(slot) {
           <div v-if="!auth.isSignedIn || meetings.myResponse(meeting.id, auth.user?.id || 'me')?.response !== 'cancelled'" class="meeting-actions">
             <button type="button" class="meeting-btn confirm" @click="respond(meeting.id, 'confirmed')">Confirm</button>
             <button type="button" class="meeting-btn reject" @click="respond(meeting.id, 'rejected')">Reject</button>
+            <button type="button" class="meeting-btn suggest" @click="startReschedule(meeting)">Suggest new time</button>
+            <div v-if="rescheduleFor===meeting.id" class="reschedule-row">
+              <input type="date" v-model="rescheduleDate" aria-label="New date">
+              <input type="time" v-model="rescheduleStart" aria-label="New start time">
+              <button type="button" class="avail-save" @click="confirmReschedule(meeting)">Suggest</button>
+            </div>
           </div>
           <div v-if="meeting.date <= project.today || meeting.status === 'confirmed'" class="meeting-attendance">
             <span class="avail-hint">Attendance:</span>
