@@ -22,7 +22,7 @@ const quickOwner = ref('You')
 const quickDue = ref(s.today || '2026-12-04')
 const quickPriority = ref('Medium')
 
-const days = computed(() => Array.from({ length: 5 }, (_, i) => shiftDay(weekStart(selected.value), i)))
+const days = computed(() => Array.from({ length: 7 }, (_, i) => shiftDay(weekStart(selected.value), i)))
 const labels = [
   { id: 'all', name: 'All' },
   { id: 'team', name: 'Meetings' },
@@ -90,7 +90,7 @@ const rubricCriteria = computed(() => {
 })
 
 const range = computed(
-  () => `${format(days.value[0], { month: 'short', day: 'numeric' })} – ${format(days.value[4], { month: 'short', day: 'numeric' })}`
+  () => `${format(days.value[0], { month: 'short', day: 'numeric' })} – ${format(days.value[6], { month: 'short', day: 'numeric' })}`
 )
 const teamLoad = computed(() =>
   s.members.map((m) => ({
@@ -343,7 +343,7 @@ const statusClass = (t) =>
           </div>
 
           <div class="preview-bottom">
-            <span>{{ weekExpanded ? 'Weekdays · 8 AM–6 PM' : 'Compact view · Select a day above to inspect agenda' }}</span>
+            <span>{{ weekExpanded ? 'Mon–Sun · 8 AM–6 PM' : 'Compact view · Select a day above to inspect agenda' }}</span>
             <RouterLink :to="{ path: '/meetings', query: { date: selected } }">View full schedule</RouterLink>
           </div>
         </section>
