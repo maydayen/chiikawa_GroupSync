@@ -52,6 +52,43 @@ function barColor(pct) {
   return '#34A853'                 // High -> Google Green
 }
 
+/* Budget-available mini donut: spent vs remaining, pastel palette like the Budget tab */
+const DONUT_COLORS = { spent: '#9FD682', remaining: '#DCE5F8' }
+const budgetDonut = computed(() => {
+  const budget = Math.max(0, Number(s.project.budget) || 0)
+  const spent = Math.max(0, Math.min(s.spent, budget))
+  const remaining = Math.max(0, budget - spent)
+  const total = spent + remaining
+  const TAU = Math.PI * 2, SIZE = 92, CX = SIZE / 2, CY = SIZE / 2, R = 40, INNER = 27, GAP = 0.03
+  const arcs = []
+  let start = -Math.PI / 2
+  for (const part of [{ key: 'spent', value: spent }, { key: 'remaining', value: remaining }]) {
+    if (part.value <= 0 || total <= 0) { start += part.value > 0 ? (part.value / (total || 1)) * TAU : 0; continue }
+    const sweep = (part.value / total) * TAU
+    const a0 = start + GAP / 2, a1 = start + sweep - GAP / 2
+    start += sweep
+    const large = sweep - GAP > Math.PI ? 1 : 0
+    const x0 = CX + R * Math.cos(a0), y0 = CY + R * Math.sin(a0)
+    const x1 = CX + R * Math.cos(a1), y1 = CY + R * Math.sin(a1)
+    const xi0 = CX + INNER * Math.cos(a1), yi0 = CY + INNER * Math.sin(a1)
+    const xi1 = CX + INNER * Math.cos(a0), yi1 = CY + INNER * Math.sin(a0)
+    arcs.push({ key: part.key, color: DONUT_COLORS[part.key], d: `M ${x0} ${y0} A ${R} ${R} 0 ${large} 1 ${x1} ${y1} L ${xi0} ${yi0} A ${INNER} ${INNER} 0 ${large} 0 ${xi1} ${yi1} Z` })
+  }
+  return { arcs, remaining }
+})
+
+/* Rubric / requirements checking — pulls the pasted brief or uploaded doc name */
+const rubricReady = computed(() => Boolean(
+  (s.contributionDoc && (s.contributionDoc.fileName || s.contributionDoc.content.trim()))
+))
+const rubricTitle = computed(() => (s.contributionDoc && s.contributionDoc.fileName) || (s.contributionDoc && s.contributionDoc.content.trim() ? 'Pasted brief' : ''))
+const rubricCriteria = computed(() => {
+  const text = (s.contributionDoc && s.contributionDoc.content) || ''
+  const lines = text.split(/\r?\n/).map(l => l.trim()).filter(Boolean)
+  const numbered = lines.filter(l => /^(\d+[.)]|[-*•]\s)/.test(l)).map(l => l.replace(/^(\d+[.)]|[-*•])\s*/, '').slice(0, 60))
+  return numbered.slice(0, 3)
+})
+
 const range = computed(
   () => `${format(days.value[0], { month: 'short', day: 'numeric' })} – ${format(days.value[4], { month: 'short', day: 'numeric' })}`
 )
@@ -190,11 +227,34 @@ const statusClass = (t) =>
       </div>
       <div class="metric-card metric-budget">
         <span>Budget available</span>
-        <strong><small>RM </small>{{ s.project.budget - s.spent }}</strong>
-        <div class="overview-progress" style="margin-top: 10px; height: 4px;">
-          <i :style="{ width: budgetRatio + '%', background: barColor(budgetRatio) }"></i>
+        <div class="budget-donut-row">
+          <svg width="92" height="92" viewBox="0 0 92 92" role="img" aria-label="Budget usage donut" class="budget-donut">
+            <circle cx="46" cy="46" r="40" fill="none" stroke="#EEF1F8" stroke-width="13" v-if="!budgetDonut.arcs.length"/>
+            <path v-for="(arc, i) in budgetDonut.arcs" :key="i" :d="arc.d" :fill="arc.color"/>
+            <text x="46" y="50" text-anchor="middle" class="budget-donut-value">{{ budgetDonut.remaining >= 1000 ? Math.round(budgetDonut.remaining / 1000) + 'k' : budgetDonut.remaining }}</text>
+          </svg>
+          <div class="budget-donut-info">
+            <strong><small>RM </small>{{ s.project.budget - s.spent }}</strong>
+            <p>of RM {{ s.project.budget }} allocated</p>
+            <span class="budget-donut-legend"><i class="dot" style="background: #9FD682"></i>spent<i class="dot" style="background: #DCE5F8; margin-left: 6px;"></i>left</span>
+          </div>
         </div>
-        <p>of RM {{ s.project.budget }} allocated</p>
+      </div>
+      <div class="metric-card metric-rubric">
+        <span>Rubric check</span>
+        <template v-if="rubricReady">
+          <strong class="rubric-status ok"><Icon name="CheckCircle2" :size="20" /> Ready</strong>
+          <p v-if="rubricTitle" class="rubric-title">{{ rubricTitle }}</p>
+          <ul v-if="rubricCriteria.length" class="rubric-points">
+            <li v-for="(c, i) in rubricCriteria" :key="i">{{ c }}</li>
+          </ul>
+          <p v-else class="rubric-hint">Brief loaded — verify sections in Syncy assistant.</p>
+        </template>
+        <template v-else>
+          <strong class="rubric-status missing"><Icon name="Clock3" :size="20" /> Not set</strong>
+          <p class="rubric-hint">Add your rubric in Document &amp; team to track submission criteria here.</p>
+        </template>
+        <RouterLink v-if="rubricReady" to="/assistant" class="rubric-link">Verify now</RouterLink>
       </div>
     </div>
 
