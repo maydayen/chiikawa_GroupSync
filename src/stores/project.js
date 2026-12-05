@@ -85,7 +85,7 @@ export const useProjectStore = defineStore('project', {
   }),
   getters: {
     isShared: () => !isDemoMode,
-    project: (s) => s.projects.find((p) => p.id === s.selected),
+    project: (s) => s.projects.find((p) => p.id === s.selected) || s.projects[0] || { id: '', name: 'No project yet', course: 'Custom project', due: 'TBD', budget: 0, onboarded: false },
     projectTasks: (s) => s.tasks.filter((t) => t.project === s.selected),
     projectExpenses: (s) => s.expenses.filter((e) => e.project === s.selected),
     memberByName: (s) => Object.fromEntries(s.members.map((m) => [m.name, m.id])),

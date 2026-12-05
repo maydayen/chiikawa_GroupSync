@@ -2,6 +2,10 @@
 -- Builds on the proposal in schema.sql: adds profiles, project invites,
 -- calendar events, and RLS policies keyed on project membership.
 
+-- Ensure columns required by src/stores/project.js exist on core tables.
+alter table public.projects add column if not exists course text not null default 'Custom project';
+alter table public.tasks add column if not exists created_at timestamptz not null default now();
+
 -- ===== Profiles (one row per auth user) =====
 create table if not exists public.profiles (
   id uuid primary key references auth.users(id) on delete cascade,
@@ -217,7 +221,7 @@ create policy "availability write" on public.availability for all to authenticat
 drop policy if exists "meetings select" on public.meetings;
 create policy "meetings select" on public.meetings for select to authenticated
   using (exists (select 1 from public.project_members m where m.project_id = meetings.project_id and m.user_id = auth.uid()));
-drop policy if exists "meetings write" on public.meetings for all to authenticated;
+drop policy if exists "meetings write" on public.meetings;
 create policy "meetings write" on public.meetings for all to authenticated
   using (exists (select 1 from public.project_members m where m.project_id = meetings.project_id and m.user_id = auth.uid()))
   with check (exists (select 1 from public.project_members m where m.project_id = meetings.project_id and m.user_id = auth.uid()));

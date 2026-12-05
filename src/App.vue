@@ -32,10 +32,25 @@ const initials=computed(()=>accountName.value?accountName.value.slice(0,2).toUpp
 
 const workspaceScroll = ref(null)
 
-// Signed-in users load the team's shared content as soon as the shell mounts.
+// Signed-in users load the team's shared content on mount and right after login.
+let workspaceLoadedFor = null
+async function syncSharedWorkspace() {
+  if (isDemoMode || !auth.isSignedIn || !auth.user?.id) {
+    if (!auth.isSignedIn) workspaceLoadedFor = null
+    return
+  }
+  if (store.loadingShared || workspaceLoadedFor === auth.user.id) return
+  workspaceLoadedFor = auth.user.id
+  await store.loadWorkspace()
+}
+
 onMounted(async () => {
   if (!auth.ready && !isDemoMode) await auth.init()
-  if (auth.isSignedIn && !store.loadingShared) await store.loadWorkspace()
+  await syncSharedWorkspace()
+})
+
+watch(() => auth.isSignedIn, () => {
+  syncSharedWorkspace()
 })
 
 watch(() => route.path, () => {
@@ -63,7 +78,7 @@ async function leave(){
     <div v-if="menu" class="scrim" @click="menu=false"></div>
     <aside class="sidebar" :class="{open:menu}" @keydown.esc="menu=false">
     <div class="workspace-brand-row"><RouterLink to="/dashboard" class="brand" @click="menu=false"><span class="brand-mark"><Icon name="RefreshCw" :size="18"/></span>Synkita</RouterLink><button class="icon-button sidebar-close" aria-label="Close navigation" @click="menu=false"><Icon name="X" :size="16"/></button></div>
-    <label class="project-picker"><span class="project-tile"><Icon name="Sprout" :size="16"/></span><span><span class="sr-only">Switch project</span><select :value="store.selected" @change="switchProject" @click="menu=false"><option v-for="p in store.projects" :key="p.id" :value="p.id">{{p.name}}</option></select><small>{{store.project.course.split(' · ')[0]}} · Team workspace</small></span></label>
+    <label class="project-picker"><span class="project-tile"><Icon name="Sprout" :size="16"/></span><span><span class="sr-only">Switch project</span><select :value="store.selected" @change="switchProject" @click="menu=false"><option v-if="!store.projects.length" value="">No project yet</option><option v-for="p in store.projects" :key="p.id" :value="p.id">{{p.name}}</option></select><small>{{(store.project?.course || 'Workspace').split(' · ')[0]}} · Team workspace</small></span></label>
     <button v-if="canDeleteProject" class="sidebar-help project-delete-btn" @click="confirmDelete"><Icon name="Trash2" :size="15"/>Delete project</button>
     <RouterLink v-if="showNewProject" to="/setup?create=1" class="sidebar-help project-new-btn" @click="menu=false"><Icon name="Plus" :size="17"/>New project</RouterLink>
     <p class="workspace-label">Workspace</p>
