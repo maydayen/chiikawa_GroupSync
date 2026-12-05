@@ -94,7 +94,49 @@ async function leave(){
     <footer class="page-footer">Synkita<span>A little less chaos. A lot more together.</span></footer>
     </div>
     <div v-if="store.notice" class="toast" role="status"><Icon name="CheckCircle2" :size="18"/><span>{{store.notice}}</span><button class="icon-button" aria-label="Dismiss notification" @click="store.resetNotice()"><Icon name="X" :size="16"/></button></div>
-    <aside v-if="store.assistantOpen" class="agent-popover" @keydown.esc="store.assistantOpen=false" aria-label="Syncy assistant"><div class="panel-heading"><h2>A little help from Syncy</h2><button class="icon-button" aria-label="Close assistant" @click="store.assistantOpen=false"><Icon name="X"/></button></div><p>{{store.late.length?'A task is past its due date. Check in with its owner and agree on a new deadline.':'Your project has no overdue tasks. What would you like to tackle next?'}}</p><small>Based on {{auth.isSignedIn?'shared project':'demo'}} data · Not an AI-generated analysis</small><RouterLink to="/assistant" class="button primary" @click="store.assistantOpen=false">Open project assistant</RouterLink></aside>
-    <div v-if="route.path!=='/dashboard' && route.path!=='/assistant'" class="floating-agent"><Otter :state="store.mood" :aria-expanded="store.assistantOpen" aria-label="Talk to Syncy, your project companion" @activate="store.assistantOpen=!store.assistantOpen"/><span aria-hidden="true">Ask Syncy</span></div>
+    <aside v-if="store.assistantOpen" class="agent-popover syncy-chat" @keydown.esc="store.assistantOpen=false" aria-label="Ask Syncy about task distribution">
+      <header class="analysis-pane-header">
+        <div class="analysis-chat-title">
+          <div class="analysis-mini-otter"><Otter :state="syncyLoading ? 'thinking' : store.mood" /></div>
+          <div>
+            <h2>Syncy AI</h2>
+            <span>Powered by Gemini · {{ store.contributionDoc.fileName || (store.contributionDoc.content.trim() ? 'Pasted brief' : 'No document yet') }}</span>
+          </div>
+        </div>
+        <button class="icon-button" aria-label="Close assistant" @click="store.assistantOpen=false"><Icon name="X"/></button>
+      </header>
+
+      <div ref="syncyChatScroll" class="analysis-messages">
+        <div v-if="!store.analysisMessages.length && !syncyLoading" class="analysis-chat-empty">
+          <Icon name="MessageSquare" :size="20" />
+          <p>Chat to modify the task distribution — balance workloads, reassign, split, or add tasks.</p>
+        </div>
+        <div v-for="msg in store.analysisMessages" :key="msg.id" class="chat-bubble" :class="msg.role"><span class="chat-role">{{ msg.role === 'user' ? 'You' : 'Syncy AI' }}</span><p>{{ msg.text }}</p></div>
+        <div v-if="syncyLoading" class="chat-bubble assistant thinking"><span class="chat-role">Syncy AI</span><p>Analyzing your request and updating the task distribution…</p></div>
+      </div>
+
+      <div v-if="syncyError" class="analysis-error" role="alert">
+        <span>{{ syncyError }}</span>
+        <button type="button" class="text-link" @click="sendSyncyMessage(store.lastSyncyText||'Balance workload evenly across the team')">Retry</button>
+      </div>
+
+      <div class="analysis-quick-prompts" aria-label="Quick edit suggestions">
+        <button v-for="q in quickSyncyPrompts" :key="q" type="button" :disabled="syncyLoading" @click="sendSyncyMessage(q)">{{ q }}</button>
+      </div>
+
+      <form class="analysis-chat-form" @submit.prevent="sendSyncyMessage()">
+        <input v-model="syncyChatInput" type="text" :disabled="syncyLoading" placeholder="Ask AI to edit, reassign, split, or add tasks…" aria-label="Message AI to edit task distribution" />
+        <button type="submit" class="syncy-send-btn" :disabled="syncyLoading || !syncyChatInput.trim()" aria-label="Send message"><Icon name="Send" :size="16" /></button>
+      </form>
+      <small>Changes apply to the task distribution on the Task Distribution tab.</small>
+    </aside>
+    <div class="floating-agent">
+      <Otter
+        :state="syncyLoading ? 'thinking' : store.mood"
+        :aria-expanded="store.assistantOpen"
+        aria-label="Talk to Syncy, your project companion"
+        @activate="openSyncyChat"
+      />
+      <span aria-hidden="true">Ask Syncy</span>
     </div>
 </template>
