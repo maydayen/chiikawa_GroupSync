@@ -1,8 +1,9 @@
 <script setup>
-import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { PanelLeftClose, PanelLeftOpen } from 'lucide-vue-next'
 import { endDemoSession } from './stores/demoSession'
+import { isDemoMode } from './services/supabase'
 import { useProjectStore } from './stores/project'
 import { useAuthStore } from './stores/auth'
 import { isDemoMode } from './services/supabase'
@@ -312,6 +313,15 @@ async function leave() {
           @tooltip-enter="showTooltip"
           @tooltip-leave="hideTooltip"
         />
+        <button
+          v-if="showNewProject && !(sidebarCollapsed && !menu)"
+          type="button"
+          class="sidebar-help sidebar-new-project-btn"
+          @click="goNewProject"
+        >
+          <Icon name="Plus" :size="15" />
+          <span>New project</span>
+        </button>
       </div>
 
       <p class="workspace-label">Workspace</p>
@@ -523,6 +533,17 @@ async function leave() {
         <Icon name="X" :size="16" />
       </button>
     </div>
+    <aside v-if="store.assistantOpen" class="agent-popover syncy-chat" @keydown.esc="store.assistantOpen=false" aria-label="Ask Syncy about task distribution">
+      <header class="analysis-pane-header">
+        <div class="analysis-chat-title">
+          <div class="analysis-mini-otter"><Otter :state="syncyLoading ? 'thinking' : store.mood" /></div>
+          <div>
+            <h2>Syncy AI</h2>
+            <span>Powered by Gemini · {{ store.contributionDoc.fileName || (store.contributionDoc.content.trim() ? 'Pasted brief' : 'No document yet') }}</span>
+          </div>
+        </div>
+        <button class="icon-button" aria-label="Close assistant" @click="store.assistantOpen=false"><Icon name="X"/></button>
+      </header>
 
     <aside v-if="store.assistantOpen" class="agent-popover" @keydown.esc="store.assistantOpen = false" aria-label="Syncy assistant">
       <div class="panel-heading">
@@ -541,8 +562,7 @@ async function leave() {
       <small>Based on {{ auth.isSignedIn ? 'shared project' : 'current workspace' }} activity</small>
       <RouterLink to="/assistant" class="button primary" @click="store.assistantOpen = false">Open project assistant</RouterLink>
     </aside>
-
-    <div v-if="route.path !== '/dashboard' && route.path !== '/assistant'" class="floating-agent">
+    <div class="floating-agent">
       <Otter
         :state="store.mood"
         :aria-expanded="store.assistantOpen"

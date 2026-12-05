@@ -4,8 +4,9 @@ export function installWorkspacePersistence(project, calendar, storage) {
   try {
     const saved = JSON.parse(storage.getItem(WORKSPACE_KEY) || 'null')
     if (saved?.version === 1 && Array.isArray(saved.project?.projects) && saved.project.projects.some(p => p.id === saved.project.selected) && ['tasks','expenses','members'].every(key => Array.isArray(saved.project[key])) && Array.isArray(saved.events)) {
+      // Merge deprecated 'focus' calendar into 'personal'.
+      calendar.events = saved.events.map((e) => (e.kind === 'focus' ? { ...e, kind: 'personal' } : e))
       project.$patch(saved.project)
-      calendar.events = saved.events
     }
   } catch { /* Invalid or unavailable storage starts a fresh onboarding workspace. */ }
   const save = () => {

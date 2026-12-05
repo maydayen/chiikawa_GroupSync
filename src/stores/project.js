@@ -178,14 +178,23 @@ export const useProjectStore = defineStore('project', {
 
     async loadProjectData(projectId) {
       const [membersRes, tasksRes, expensesRes, invitesRes] = await Promise.all([
-        supabase.from('project_members').select('user_id,role,profiles!inner(id,display_name,email,color)').eq('project_id', projectId),
+        supabase.from('project_members').select('user_id,role').eq('project_id', projectId),
         supabase.from('tasks').select('*').eq('project_id', projectId).order('created_at', { ascending: true }),
         supabase.from('expenses').select('*').eq('project_id', projectId).order('spent_on'),
         supabase.from('project_invites').select('id,email').eq('project_id', projectId)
       ])
       if (membersRes.error) { this.notify(dbError('load the team')); return }
+      const memberIds = membersRes.data.map((m) => m.user_id).filter(Boolean)
+      const profileById = {}
+      if (memberIds.length) {
+        const { data: profiles } = await supabase
+          .from('profiles')
+          .select('id,display_name,email,color')
+          .in('id', memberIds)
+        for (const p of profiles || []) profileById[p.id] = p
+      }
       this.members = membersRes.data.map((m, i) => {
-        const profile = m.profiles || {}
+        const profile = profileById[m.user_id] || {}
         const name = profile.display_name || profile.email || `Member ${i + 1}`
         return {
           id: m.user_id,

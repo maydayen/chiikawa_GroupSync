@@ -508,7 +508,7 @@ function exportReport(format){
     <div class="progress-meter" role="progressbar" :aria-valuenow="githubStore.completionPercent" aria-valuemin="0" aria-valuemax="100" aria-label="GitHub project completion percentage">
      <i :style="{width:githubStore.completionPercent+'%'}"></i>
     </div>
-    <button type="button" class="button secondary progress-detail-btn" @click="selectSection('github')">
+    <button v-if="githubStore.current.uploadedLinks.length || githubStore.current.repository" type="button" class="button secondary progress-detail-btn" @click="selectSection('github')">
      Open GitHub details
      <Icon name="ArrowRight" :size="15"/>
     </button>
@@ -528,7 +528,7 @@ function exportReport(format){
     <div class="progress-meter" role="progressbar" :aria-valuenow="gdocsStore.completionPercent" aria-valuemin="0" aria-valuemax="100" aria-label="Google Docs project completion percentage">
      <i :style="{width:gdocsStore.completionPercent+'%'}"></i>
     </div>
-   <button type="button" class="button secondary progress-detail-btn" @click="selectSection('docs')">
+   <button v-if="gdocsStore.current.uploadedLinks.length || gdocsStore.current.documents.length" type="button" class="button secondary progress-detail-btn" @click="selectSection('docs')">
     Open Google Docs details
     <Icon name="ArrowRight" :size="15"/>
    </button>
