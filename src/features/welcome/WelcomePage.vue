@@ -6,7 +6,7 @@ import './welcome-premium.css'
 const organized = ref(false), arranging = ref(false)
 const play = ref(null)
 const nodes = new Map()
-let animations = [], snapshots = [], disposed = false
+let animations = [], disposed = false
 const groups = [
  {id:'calendar',label:'Weekly calendar',items:[
   {id:'schedule',title:'Weekly Schedule',icon:'CalendarDays',tone:'blue',kind:'schedule'},
@@ -25,92 +25,54 @@ const groups = [
 ]
 function bind(id,node){ if(node) nodes.set(id,node); else nodes.delete(id) }
 const reduced = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches
-// Freeze only presentation properties for the short, local content handoff.
-// The moving wrapper never scales; both versions retain their natural metrics.
-const snapshotProperties = `display box-sizing width height padding margin border border-radius
- background color box-shadow font-size font-weight line-height letter-spacing text-align white-space
- flex-direction flex-wrap flex-grow flex-shrink flex-basis align-items justify-content gap opacity`.split(/\s+/)
+// Use unrotated CSS dimensions: bounding-box dimensions include the tilt.
+const shapeProperties = ['width','height','borderRadius','paddingTop','paddingRight','paddingBottom','paddingLeft','borderWidth','borderColor','backgroundColor']
 function captureCard(el) {
  const surface=el.querySelector('.gs-surface'), rect=surface.getBoundingClientRect()
- const transform=new DOMMatrixReadOnly(getComputedStyle(el).transform)
- const styles=[surface,...surface.querySelectorAll('*')].map(node=>{
-  // SVG paths inherit unchanged icon styling; only freeze the root SVG box.
-  if(node.namespaceURI==='http://www.w3.org/2000/svg' && node.localName!=='svg') return null
-  const style=getComputedStyle(node)
-  return snapshotProperties.map(p=>`${p}:${style.getPropertyValue(p)}`).join(';')
- })
- const surfaceStyle=getComputedStyle(surface)
- return {el,surface,styles,x:rect.left+rect.width/2,y:rect.top+rect.height/2,
-  width:rect.width,height:rect.height,
-  radius:surfaceStyle.borderRadius,padding:surfaceStyle.padding,
+ const style=getComputedStyle(surface), outer=getComputedStyle(el)
+ const transform=new DOMMatrixReadOnly(outer.transform)
+ return {el,surface,width:outer.width,height:outer.height,x:rect.left+rect.width/2,y:rect.top+rect.height/2,
+  shape:Object.fromEntries(shapeProperties.map(name=>[name,style[name]])),
   angle:Math.atan2(transform.b,transform.a)*180/Math.PI}
 }
-function createSnapshot({surface,styles}) {
- const clone=surface.cloneNode(true)
- ;[clone,...clone.querySelectorAll('*')].forEach((node,index)=>{
-  if(styles[index]) node.style.cssText=styles[index]
- })
- clone.setAttribute('aria-hidden','true')
- clone.inert=true
- clone.classList.add('gs-card-snapshot')
- clone.style.backdropFilter='none'
- return clone
-}
 function finishMotion() {
- // Completed movement has committed its final transform. Cancel the filled
- // effects before handing control back to the identical resting CSS.
  animations.forEach(animation=>animation.cancel())
- nodes.forEach(el=>el.style.removeProperty('transform'))
  animations=[]
- snapshots.forEach(node=>node.remove())
- snapshots=[]
+ nodes.forEach(el=>{
+  el.classList.remove('morphing')
+  el.style.removeProperty('width'); el.style.removeProperty('height'); el.style.removeProperty('--morph-height')
+ })
 }
 async function arrange(){
  if(arranging.value) return
+ const previous=organized.value, next=!previous, moving=!reduced()
  play.value?.blur()
- const moving=!reduced(), goingOrganized=!organized.value
- // All source reads precede the one layout change; all destination reads
- // precede animation writes. No layout measurement occurs during movement.
+ // Batch both endpoint measurements before writing animation styles. Reserve
+ // the destination box so resizing the real surface never moves its siblings.
  const cards=moving?[...nodes.values()].map(captureCard):[]
- arranging.value=true; organized.value=goingOrganized
+ arranging.value=true; organized.value=next
  await nextTick()
  if(disposed) return
  if(moving) {
-  const destinations=cards.map(({el,surface})=>{
-   const rect=surface.getBoundingClientRect()
-   const style=getComputedStyle(surface)
-   return {x:rect.left+rect.width/2,y:rect.top+rect.height/2,
-    width:rect.width,height:rect.height,
-    radius:style.borderRadius,padding:style.padding,
-    angle:parseFloat(getComputedStyle(el).getPropertyValue('--angle'))||0}
-  })
-  const duration=goingOrganized?820:580, stagger=goingOrganized?10:5
+  const destinations=cards.map(({el})=>captureCard(el))
+  const duration=next?820:580, stagger=next?10:5
   const started=document.timeline.currentTime
+  function animate(el,frames,timing) {
+   const animation=el.animate(frames,{...timing,fill:'both'})
+   animation.startTime=started
+   animations.push(animation)
+  }
   cards.forEach((card,index)=>{
-   const end=destinations[index], {el,surface}=card, clone=createSnapshot(card)
-   el.append(clone); snapshots.push(clone)
-   const target=`translate3d(0,0,0) rotate(${end.angle}deg)`
-   const timing={duration,delay:index*stagger,fill:'both',easing:'cubic-bezier(.3,.1,.2,1)'}
-   const movement=el.animate([
+   const end=destinations[index], {el,surface}=card
+   el.style.width=end.width; el.style.height=end.height
+   el.style.setProperty('--morph-height',end.shape.height)
+   el.classList.add('morphing')
+   const timing={duration,delay:index*stagger,easing:'cubic-bezier(.3,.1,.2,1)'}
+   animate(el,[
     {transform:`translate3d(${card.x-end.x}px,${card.y-end.y}px,0) rotate(${card.angle}deg)`},
-    {transform:target}
+    {transform:`translate3d(0,0,0) rotate(${end.angle}deg)`}
    ],timing)
-   // True shape morph on the travelling shell: width, height, border radius
-   // and padding interpolate continuously from the source pill geometry to
-   // the destination card geometry while the wrapper glides and rotates.
-   // The clone is absolutely positioned, so its resizing never triggers
-   // page-wide layout; its frozen inner content keeps natural proportions.
-   const morph=clone.animate([
-    {width:card.width+'px',height:card.height+'px',borderRadius:card.radius,padding:card.padding,offset:0,easing:'cubic-bezier(.3,.1,.2,1)'},
-    {width:end.width+'px',height:end.height+'px',borderRadius:end.radius,padding:end.padding,offset:1}
-   ],timing)
-   // Secondary inner blocks that only exist in one state crossfade briefly;
-   // the shell, title and identifying icon stay visible the whole way.
-   const extras=clone.querySelectorAll('.gs-mini-week,.gs-mini-checklist,.gs-people,.gs-card-title>span')
-   const extrasFade=extras.length?clone.animate(
-    [{opacity:1},{opacity:1,offset:.35},{opacity:.25,offset:.65},{opacity:1}],{...timing,easing:'linear'}):null
-   ;[movement,morph,extrasFade].forEach(animation=>{if(animation){animation.startTime=started;animations.push(animation)}})
-   movement.finished.then(()=>{if(!disposed)el.style.transform=target}).catch(()=>{})
+   animate(surface,[card.shape,end.shape],timing)
   })
   await Promise.allSettled(animations.map(animation=>animation.finished))
  }

@@ -208,17 +208,17 @@ application layouts remain unchanged. */
   backdrop-filter:blur(14px);
   transition:box-shadow .2s
 }
-/* The idle wrapper restarts at zero after landing. The snapshot is the
-   persistent shared element: WAAPI morphs its geometry (overriding the
-   frozen inline dimensions) while the wrapper glides; overflow:clip keeps
-   the frozen inner content contained inside the reshaping shell. */
-.gs-card-snapshot {
+/* Morph the actual surface inside a reserved endpoint box. Only its own
+   layout changes; text, icons and avatars retain their native proportions. */
+.gs-card.morphing .gs-idle {
+  height:var(--morph-height)
+}
+.gs-card.morphing .gs-surface {
   position:absolute;
-  overflow:clip;
   left:50%;
   top:50%;
-  transform:translate3d(-50%,-50%,0);
-  pointer-events:none
+  transform:translate(-50%,-50%);
+  contain:layout
 }
 .arranging .gs-card {
   will-change:transform
