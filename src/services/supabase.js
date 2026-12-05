@@ -12,7 +12,10 @@ function env(key) {
 }
 
 const url = env('VITE_SUPABASE_URL')
-const anonKey = env('VITE_SUPABASE_ANON_KEY')
+const anonKey =
+  env('VITE_SUPABASE_ANON_KEY') ||
+  env('VITE_SUPABASE_PUBLISHABLE_KEY') ||
+  env('VITE_SUPABASE_PUBLISHABLE_DEFAULT_KEY')
 
 // Without both values the app runs in demo mode: in-memory data, no sync.
 export const isDemoMode = !url || !anonKey

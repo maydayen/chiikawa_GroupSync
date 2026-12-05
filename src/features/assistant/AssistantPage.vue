@@ -394,22 +394,56 @@ function exportReport(format){
 <div v-else class="module-grid">
 <Panel><div class="assistant-intro"><Otter :state="preview || (signalsLoading?'thinking':s.mood)"/><h2>Hi, I’m Syncy.</h2><p>{{s.late.length?`I noticed ${s.late.length} overdue task. A quick check-in might help.`:'No overdue tasks right now. Keep building together.'}}</p><RouterLink to="/tasks" class="button secondary">Review project tasks</RouterLink><small class="assistant-disclosure">Live AI insight · Tap Syncy to replay a reaction</small></div>
 <section class="signals-block" aria-label="Project risk signals">
- <header class="section-header"><h2>Project signals</h2><button class="text-link" :disabled="signalsLoading" @click="loadSignals"><Icon name="RotateCcw" :size="13"/>{{signalsLoading?'Scanning…':'Scan workspace'}}</button></header>
- <p v-if="signalsReply&&!signalsLoading" class="signals-reply">{{signalsReply}}</p>
- <div v-if="alerts.length" class="signals-list">
-  <article v-for="alert in alerts" :key="alert.id" class="signal-card" :class="severityClass(alert)">
-   <div class="signal-top"><span class="badge" :class="alert.severity==='High'?'amber':alert.severity==='Low'?'neutral':'blue'">{{alert.severity}}</span><strong>{{alert.title}}</strong></div>
-   <p>{{alert.detail}}</p>
-   <button v-if="alert.stalled!==false&&(alert.teammate||alert.stalled)" class="button secondary signal-nudge-btn" :disabled="nudging===alert.id" @click="draftNudge(alert)"><Icon name="Send" :size="13"/>{{nudging===alert.id?'Drafting…':'Draft Nudge'}}</button>
-  </article>
+ <header class="signals-header">
+  <div class="signals-heading-group">
+   <span class="signals-icon-badge"><Icon name="Activity" :size="16"/></span>
+   <div>
+    <h2>Project signals</h2>
+    <small>Tasks, schedule &amp; budget check</small>
+   </div>
+  </div>
+  <button type="button" class="button secondary signal-scan-btn" :disabled="signalsLoading" @click="loadSignals">
+   <Icon name="RotateCcw" :size="13" :class="{'spin-icon':signalsLoading}"/>
+   {{signalsLoading?'Scanning…':'Scan workspace'}}
+  </button>
+ </header>
+
+ <div v-if="signalsLoading" class="signals-scanning-box" role="status">
+  <div class="signals-skeleton-line wide"></div>
+  <div class="signals-skeleton-line"></div>
+  <small>Scanning tasks, upcoming deadlines, schedule events, and budget…</small>
  </div>
+
+ <div v-else-if="alerts.length" class="signals-results">
+  <p v-if="signalsReply" class="signals-reply-box">{{signalsReply}}</p>
+  <div class="signals-list">
+   <article v-for="alert in alerts" :key="alert.id" class="signal-card" :class="severityClass(alert)">
+    <div class="signal-top"><span class="badge" :class="alert.severity==='High'?'amber':alert.severity==='Low'?'neutral':'blue'">{{alert.severity}}</span><strong>{{alert.title}}</strong></div>
+    <p>{{alert.detail}}</p>
+    <button v-if="alert.stalled!==false&&(alert.teammate||alert.stalled)" class="button secondary signal-nudge-btn" :disabled="nudging===alert.id" @click="draftNudge(alert)"><Icon name="Send" :size="13"/>{{nudging===alert.id?'Drafting…':'Draft Nudge'}}</button>
+   </article>
+  </div>
+ </div>
+
+ <div v-else-if="!signalsError" class="signals-empty-card">
+  <div class="signals-pillars">
+   <span class="signals-pillar-chip"><Icon name="ListTodo" :size="13"/>{{s.late.length}} overdue</span>
+   <span class="signals-pillar-chip"><Icon name="CalendarDays" :size="13"/>{{calendar.events.filter(e=>e.project===s.selected).length}} events</span>
+   <span class="signals-pillar-chip"><Icon name="Wallet" :size="13"/>RM {{s.project.budget-s.spent}} left</span>
+  </div>
+  <p class="signals-empty">Run a scan and Syncy will surface 2–4 concrete risks across tasks, schedule and budget.</p>
+  <button type="button" class="button primary signal-empty-cta" @click="loadSignals">
+   <Icon name="Sparkles" :size="14"/>
+   Scan workspace now
+  </button>
+ </div>
+
  <div v-if="nudgeFor&&nudgeText" class="nudge-box">
   <header class="section-header"><h2>Nudge for {{nudgeFor.teammate||'your teammate'}}</h2><button class="text-link" @click="copyNudge">{{nudgeCopied?'Copied!':'Copy'}}</button></header>
   <p class="nudge-message">{{nudgeText}}</p>
   <small>Ready to paste into WhatsApp or Telegram.</small>
  </div>
  <p v-if="signalsError" class="verify-error">{{signalsError}}</p>
- <p v-if="!alerts.length&&!signalsLoading&&!signalsError" class="signals-empty">Run a scan and Syncy will surface 2–4 concrete risks across tasks, schedule and budget.</p>
 </section>
 <details class="animation-preview"><summary>Preview Syncy’s expressions</summary><div class="tabs wrap"><button v-for="state in ['normal','thinking','success','warning','urgent','sleeping']" :class="{active:preview===state}" @click="preview=state">{{state}}</button><button @click="preview=''">Use project state</button></div></details>
 <section class="quick-prompts" aria-label="Ask Syncy quick actions">
