@@ -267,7 +267,7 @@ async function proposeFromSlot(slot) {
 <template>
   <div class="avail-panels" :class="'section-' + (section || 'all')">
     <!-- My availability -->
-"showSection('availability')" class="avail-panel">
+    <div v-show="showSection('availability')" class="avail-panel">
       <div class="calendar-filter-title">MY AVAILABILITY</div>
       <div class="avail-form">
         <input type="date" v-model="availDate" aria-label="Availability date">
@@ -379,4 +379,5 @@ async function proposeFromSlot(slot) {
         <p v-if="!projectMeetings.length" class="avail-empty">No meetings yet. Propose one or let AI suggest slots.</p>
       </div>
     </div>
+  </div>
 </template>

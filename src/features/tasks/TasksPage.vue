@@ -458,6 +458,7 @@ function resetForm() {
         </header>
 
         <div class="cu-cards">
+          <div v-if="dragOverCol === col.id && draggedTaskId !== null" class="cu-drop-slot" aria-hidden="true"></div>
           <article
             v-for="t in tasksByStatus(col.id)"
             :key="t.id"
@@ -696,9 +697,8 @@ function resetForm() {
   transition: background-color 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease;
 }
 .cu-column.is-drag-over {
-  background: #eef2ff;
-  border: 2px dashed #6366f1;
-  box-shadow: inset 0 0 0 2px rgba(99, 102, 241, 0.08);
+  background: rgba(226, 232, 240, 0.45);
+  border: 2px dashed rgba(148, 163, 184, 0.7);
 }
 
 .cu-col-header { display: flex; align-items: center; justify-content: space-between; padding-bottom: 8px; border-bottom: 3px solid #cbd5e1; margin-bottom: 4px; }
@@ -710,7 +710,8 @@ function resetForm() {
 .cu-card { background: #ffffff; border: 1px solid #e2e8f0; border-radius: 10px; padding: 12px; box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04); cursor: grab; transition: transform 0.12s ease, box-shadow 0.12s ease, opacity 0.12s ease; }
 .cu-card:hover { box-shadow: 0 4px 10px rgba(15, 23, 42, 0.08); transform: translateY(-1px); }
 .cu-card:active { cursor: grabbing; }
-.cu-card.is-dragging { opacity: 0.45; }
+.cu-card.is-dragging { opacity: 0.9; box-shadow: 0 6px 14px rgba(15, 23, 42, 0.14); transform: scale(1.01); }
+.cu-drop-slot { min-height: 76px; border-radius: 12px; background: rgba(241, 245, 249, 0.8); border: 1px dashed #cbd5e1; }
 .cu-card-top { display: flex; align-items: center; justify-content: space-between; margin-bottom: 3px; }
 .cu-priority { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 600; }
 .cu-card-menu { display: flex; gap: 6px; opacity: 0; transition: opacity 0.15s ease; }
