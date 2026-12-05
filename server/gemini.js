@@ -130,22 +130,6 @@ const TASK_DISTRIBUTION_FORMAT = {
         type: 'string',
         description: 'One-sentence summary of the overall task distribution.'
       },
-      newTasks: {
-        type: 'array',
-        description: 'Brand-new standalone tasks requested by the user (e.g. "add a task for X"). These are ADDED to the board as separate tasks, not part of the distribution batch.',
-        items: {
-          type: 'object',
-          properties: {
-            title: { type: 'string' },
-            description: { type: 'string' },
-            owner: { type: 'string' },
-            priority: { type: 'string', enum: ['High', 'Medium', 'Low'] },
-            due: { type: 'string', description: 'Due date in YYYY-MM-DD format' },
-            effort: { type: 'string', description: 'Short estimate such as 2h, 4h, or 1d' }
-          },
-          required: ['title', 'owner', 'priority']
-        }
-      },
       tasks: {
         type: 'array',
         description: 'List of distributed project tasks assigned across the team members.',
@@ -245,11 +229,7 @@ function buildSystemInstruction(members, projectName, today) {
     'Analyze the user document/requirements and create a balanced, actionable task distribution across ALL team members.',
     'Every task owner MUST be one of the exact team member names listed above.',
     'Provide realistic YYYY-MM-DD due dates starting from today or later, clear titles, concise descriptions, priorities (High, Medium, Low), and effort estimates.',
-    'When the user asks to edit, add, remove, split, or reassign tasks in follow-up messages, you MUST reflect exactly that change in the returned "tasks" array — the array IS the source of truth and is applied directly to the user\'s board. Never only describe a change in "reply" without embodying it in "tasks".',
-    'Apply user instructions literally: "add a X task" means the returned tasks must include task X; "assign Y to Z" means task Y\'s owner must be exactly Z; "remove X" means X must not appear in tasks; "split X" means X is replaced by its sub-tasks; "balance the workload" means effort points across owners are visibly evened out.',
-    'IMPORTANT — the returned "tasks" array must ALWAYS differ from "Current task distribution JSON" when the user requested a change. If your proposed output would be identical to the current list, rework it until the requested change is actually visible (different owners, due dates, effort, or task composition). An unchanged array means the instruction was NOT implemented.',
-    'If the user asks for a NEW standalone task to add to the board (not part of the rubric breakdown), put it in "newTasks" with the same fields — it will be added to their task board directly as well as to the distribution if one exists.',
-    'After applying a change, "reply" must begin with a short checklist of what was done, e.g. "✓ Added task X (owner Z). ✓ Effort points rebalanced." If part of the request cannot be done, state why in "reply" and leave tasks unchanged rather than pretending it succeeded.'
+    'When the user asks to edit, add, remove, split, or reassign tasks in follow-up messages, update the task list accordingly and explain what changed in "reply".'
   ].join('\n')
 }
 
@@ -325,8 +305,7 @@ export async function analyzeDocumentForTasks({
     interactionId: interaction.id || null,
     reply: String(parsed.reply || 'Here is the initial task distribution based on your document.').trim(),
     summary: String(parsed.summary || '').trim(),
-    tasks: normalizeTasks(parsed.tasks, safeMembers, today),
-    newTasks: normalizeNewTasks(parsed.newTasks, safeMembers, today)
+    tasks: normalizeTasks(parsed.tasks, safeMembers, today)
   }
 }
 
@@ -368,31 +347,8 @@ export async function refineTasksInConversation({
     interactionId: interaction.id || previousInteractionId || null,
     reply: String(parsed.reply || 'Updated the task distribution based on your feedback.').trim(),
     summary: String(parsed.summary || '').trim(),
-    tasks: normalizeTasks(parsed.tasks, safeMembers, today),
-    newTasks: normalizeNewTasks(parsed.newTasks, safeMembers, today)
+    tasks: normalizeTasks(parsed.tasks, safeMembers, today)
   }
-}
-
-function normalizeNewTasks(rawTasks, members, fallbackDue) {
-  const list = Array.isArray(rawTasks) ? rawTasks : []
-  return list.map((item, idx) => {
-    const rawOwner = String(item?.owner || '').trim()
-    const safeMembersNames = (Array.isArray(members) ? members : []).map(m => String(m?.name || '').trim()).filter(Boolean)
-    const matchedOwner = safeMembersNames.find(n => n.toLowerCase() === rawOwner.toLowerCase())
-      || safeMembersNames[0] || 'You'
-    const rawPriority = String(item?.priority || 'Medium').trim()
-    const priority = ['High', 'Medium', 'Low'].includes(rawPriority) ? rawPriority : 'Medium'
-    const due = /^\d{4}-\d{2}-\d{2}$/.test(String(item?.due || '')) ? item.due : fallbackDue
-    return {
-      id: `standalone-${Date.now()}-${idx}`,
-      title: String(item?.title || `Task ${idx + 1}`).trim(),
-      description: String(item?.description || '').trim(),
-      owner: matchedOwner,
-      priority,
-      due,
-      effort: String(item?.effort || '2h').trim()
-    }
-  })
 }
 
 export async function verifySubmission({

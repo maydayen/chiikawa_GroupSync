@@ -351,7 +351,7 @@ const statusClass = (t) =>
         <section class="overview-tasks" aria-label="Priority tasks">
           <header class="section-header">
             <h2>Keep things moving</h2>
-            <RouterLink to="/distribution" class="text-link">All tasks</RouterLink>
+            <RouterLink to="/tasks" class="text-link">All tasks</RouterLink>
           </header>
           <div class="task-preview-tabs">
             <button :class="{ active: taskFilter === 'upcoming' }" :aria-pressed="taskFilter === 'upcoming'" @click="taskFilter = 'upcoming'">
@@ -415,7 +415,7 @@ const statusClass = (t) =>
                 : 'No overdue tasks. Your team has room to focus on what comes next.'
             }}
           </p>
-          <RouterLink to="/distribution" class="syncy-action">{{ s.late.length ? 'Review the task' : 'Explore your tasks' }}</RouterLink>
+          <RouterLink to="/tasks" class="syncy-action">{{ s.late.length ? 'Review the task' : 'Explore your tasks' }}</RouterLink>
           <small>Based on demo project activity</small>
         </section>
 

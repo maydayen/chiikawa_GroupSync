@@ -198,7 +198,7 @@ async function continueToAnalysis() {
         return
       }
     }
-    router.push('/distribution')
+    router.push('/analysis')
   } finally {
     saving.value = false
   }

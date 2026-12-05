@@ -14,8 +14,8 @@ test('fresh workspace and stale demo flags cannot bypass onboarding',()=>{
  assert.equal(workspaceRedirect(route('/tasks'),p),null);assert.equal(workspaceRedirect(route('/'),p),null)
  assert.equal(p.saveContributionSetup({content:'   '}),false)
  assert.equal(p.saveContributionSetup({content:'Build a campus accessibility app',teamSize:3}),true)
- assert.equal(p.project.onboarded,false);assert.equal(workspaceRedirect(route('/dashboard'),p),'/distribution')
- assert.equal(workspaceRedirect(route('/distribution'),p),null)
+ assert.equal(p.project.onboarded,false);assert.equal(workspaceRedirect(route('/dashboard'),p),'/analysis')
+ assert.equal(workspaceRedirect(route('/analysis'),p),null)
 })
 test('AI results create tasks and schedule without importing samples, survive reload and project switching',async()=>{
  const memory=new Map();const storage={getItem:k=>memory.get(k),setItem:(k,v)=>memory.set(k,v)}
@@ -38,12 +38,11 @@ test('AI results create tasks and schedule without importing samples, survive re
  fresh.p.selected='campus';fresh.p.switchContext(null)
  assert.equal(fresh.p.project.demo,true)
  assert.equal(workspaceRedirect(route('/tasks'),fresh.p),null)
- assert.equal(workspaceRedirect(route('/distribution'),fresh.p),null)
+ assert.equal(workspaceRedirect(route('/analysis'),fresh.p),null)
 })
 test('uploaded requirements enter analysis and malformed saved JSON starts safely',()=>{
  const {p,c}=setup();installWorkspacePersistence(p,c,{getItem:()=>'{broken',setItem:()=>{}})
  assert.equal(p.saveContributionSetup({fileName:'brief.pdf',fileBase64:'cGRm',fileMimeType:'application/pdf'}),true)
- assert.equal(workspaceRedirect(route('/budget'),p),'/distribution')
+ assert.equal(workspaceRedirect(route('/budget'),p),'/analysis')
  p.applyDistributedTasksToProject();assert.equal(p.project.onboarded,false)
 })
-

@@ -4,72 +4,12 @@ import { useRoute, useRouter } from 'vue-router'
 import { PanelLeftClose, PanelLeftOpen } from 'lucide-vue-next'
 import { endDemoSession } from './stores/demoSession'
 import { useProjectStore } from './stores/project'
-import { useCalendarStore } from './stores/calendar'
 import { useAuthStore } from './stores/auth'
-import { refineTasksInConversation } from './services/gemini'
-import { buildWorkloadSnapshot } from './stores/fairness.js'
+import { isDemoMode } from './services/supabase'
 import Icon from './components/Icon.vue'
 import Otter from './components/Otter.vue'
 import SynkitaLogo from './components/SynkitaLogo.vue'
 import ProjectSwitcher from './components/ProjectSwitcher.vue'
-const store=useProjectStore(),auth=useAuthStore(),calendar=useCalendarStore(),route=useRoute(),router=useRouter(),menu=ref(false),notifications=ref(false),profile=ref(false),teamPanel=ref(false)
-
-/* ===== Ask Syncy chat popover: modify the task distribution ===== */
-const syncyChatInput=ref(''),syncyLoading=ref(false),syncyError=ref(''),lastSyncyText=ref('')
-const syncyChatScroll=ref(null)
-const quickSyncyPrompts=['Balance workload evenly across the team','Add a final review and QA task','Break down the largest task into smaller steps']
-async function scrollSyncyChat(){await nextTick();if(syncyChatScroll.value)syncyChatScroll.value.scrollTop=syncyChatScroll.value.scrollHeight}
-function openSyncyChat(){
- store.assistantOpen=!store.assistantOpen
- if(store.assistantOpen&&!store.analysisMessages.length)store.analysisMessages.push({id:'u-welcome-'+Date.now(),role:'user',text:'Help me distribute the project tasks across the team.'})
- if(store.assistantOpen)scrollSyncyChat()
-}
-function workloadSnapshot(){return buildWorkloadSnapshot({tasks:[...store.projectTasks,...store.distributedTasks],members:store.members,events:calendar.events.filter(e=>e.project===store.selected),today:store.today})}
-async function sendSyncyMessage(textOverride){
- const text=String(textOverride||syncyChatInput.value).trim()
- if(!text||syncyLoading.value)return
- if(typeof textOverride!=='string')syncyChatInput.value=''
- const noDistribution=!store.distributedTasks.length
- if(noDistribution&&!/add\b/i.test(text)){syncyError.value='Generate a task distribution first — open Task Distribution and analyze your document. Or ask me to add a task directly (e.g. "add a task for testing").';return}
- lastSyncyText.value=text
- const before=store.distributedTasks.map(t=>({title:(t.title||'').toLowerCase(),owner:t.owner}))
- store.analysisMessages.push({id:'u-'+Date.now(),role:'user',text})
- syncyLoading.value=true;syncyError.value=''
- await scrollSyncyChat()
- try{
-  const result=await refineTasksInConversation({message:text,currentTasks:store.distributedTasks,members:store.members,previousInteractionId:store.analysisInteractionId,projectName:store.project.name,today:store.today,workloadSnapshot:workloadSnapshot()})
-  let appliedNotes=[]
-  // Standalone new tasks → add directly to the project board (and distribution list if present)
-  const addedTitles=[]
-  if(Array.isArray(result?.newTasks)&&result.newTasks.length){
-   for(const nt of result.newTasks){
-    await store.addTask({title:nt.title,owner:nt.owner,due:nt.due||store.today,priority:nt.priority,description:nt.description||'',effort:nt.effort||'2h'})
-    if(!noDistribution)store.distributedTasks.push({...nt,id:`ai-add-${Date.now()}-${Math.random().toString(36).slice(2,7)}`})
-    addedTitles.push(`"${nt.title}"`)
-   }
-   appliedNotes.push(`✓ Added ${result.newTasks.length} task${result.newTasks.length>1?'s':''} to the board (${addedTitles.join(', ')}).`)
-  }
-  // The returned tasks array IS the source of truth — always apply it in full.
-  // (Effort/due/priority rebalances don't change title+owner, so a shallow
-  // comparison would wrongly skip valid updates.)
-  if(Array.isArray(result?.tasks)&&result.tasks.length){
-   store.distributedTasks=result.tasks.map(t=>({...t}))
-   store.analysisSummary=result.summary||store.analysisSummary
-   store.analysisInteractionId=result.interactionId||store.analysisInteractionId
-   appliedNotes.push('✓ Task distribution updated.')
-  }else if(!appliedNotes.length){
-   appliedNotes.push('⚠️ I understood the request but received no updated task list — please try rephrasing, or edit the tasks directly on the Task Distribution board.')
-  }
-  store.analysisInteractionId=result.interactionId||store.analysisInteractionId
-  store.analysisMessages.push({id:'a-'+Date.now(),role:'assistant',text:appliedNotes.join(' ')+'\n\n'+(result.reply||'')})
- }catch(err){syncyError.value=err?.message||'Failed to update tasks with Gemini AI.'}
- finally{syncyLoading.value=false;await scrollSyncyChat()}
-}
-const showNewProject=computed(()=>!route.meta.public)
-function switchProject(event){store.selectProject(event.target.value)}
-// Demo-seeded workspaces are part of the sample content; user-created
-// projects (demo mode) and any shared project can be deleted.
-const canDeleteProject=computed(()=>store.projects.length>1&&(!isDemoMode||!store.project?.demo))
 
 const SIDEBAR_DEFAULT = 240
 const SIDEBAR_MIN = 200
@@ -96,6 +36,15 @@ function loadSavedCollapsed() {
   }
 }
 
+const store = useProjectStore()
+const auth = useAuthStore()
+const route = useRoute()
+const router = useRouter()
+
+const menu = ref(false)
+const notifications = ref(false)
+const profile = ref(false)
+const teamPanel = ref(false)
 const inviteEmail = ref('')
 const inviting = ref(false)
 
@@ -107,9 +56,13 @@ const topActionsEl = ref(null)
 
 const tooltip = reactive({ visible: false, text: '', top: 0, left: 76 })
 
+const showNewProject = computed(() => !route.meta.public)
+const canDeleteProject = computed(() => store.projects.length > 1 && (!isDemoMode || !store.project?.demo))
+
 const nav = [
   ['/dashboard', 'LayoutDashboard', 'Overview'],
-  ['/distribution', 'ListTodo', 'Task Distribution'],
+  ['/analysis', 'MessageSquare', 'Task analysis'],
+  ['/tasks', 'ListTodo', 'Tasks'],
   ['/meetings', 'CalendarDays', 'Schedule'],
   ['/budget', 'Wallet', 'Budget'],
   ['/assistant', 'Sparkles', 'Syncy assistant']
@@ -569,52 +522,34 @@ async function leave() {
       <button type="button" class="icon-button" aria-label="Dismiss notification" @click="store.resetNotice()">
         <Icon name="X" :size="16" />
       </button>
-    <div v-if="store.notice" class="toast" role="status"><Icon name="CheckCircle2" :size="18"/><span>{{store.notice}}</span><button class="icon-button" aria-label="Dismiss notification" @click="store.resetNotice()"><Icon name="X" :size="16"/></button></div>
-    <aside v-if="store.assistantOpen" class="agent-popover syncy-chat" @keydown.esc="store.assistantOpen=false" aria-label="Ask Syncy about task distribution">
-      <header class="analysis-pane-header">
-        <div class="analysis-chat-title">
-          <div class="analysis-mini-otter"><Otter :state="syncyLoading ? 'thinking' : store.mood" /></div>
-          <div>
-            <h2>Syncy AI</h2>
-            <span>Powered by Gemini · {{ store.contributionDoc.fileName || (store.contributionDoc.content.trim() ? 'Pasted brief' : 'No document yet') }}</span>
-          </div>
-        </div>
-        <button class="icon-button" aria-label="Close assistant" @click="store.assistantOpen=false"><Icon name="X"/></button>
-      </header>
+    </div>
 
-      <div ref="syncyChatScroll" class="analysis-messages">
-        <div v-if="!store.analysisMessages.length && !syncyLoading" class="analysis-chat-empty">
-          <Icon name="MessageSquare" :size="20" />
-          <p>Chat to modify the task distribution — balance workloads, reassign, split, or add tasks.</p>
-        </div>
-        <div v-for="msg in store.analysisMessages" :key="msg.id" class="chat-bubble" :class="msg.role"><span class="chat-role">{{ msg.role === 'user' ? 'You' : 'Syncy AI' }}</span><p>{{ msg.text }}</p></div>
-        <div v-if="syncyLoading" class="chat-bubble assistant thinking"><span class="chat-role">Syncy AI</span><p>Analyzing your request and updating the task distribution…</p></div>
+    <aside v-if="store.assistantOpen" class="agent-popover" @keydown.esc="store.assistantOpen = false" aria-label="Syncy assistant">
+      <div class="panel-heading">
+        <h2>A little help from Syncy</h2>
+        <button type="button" class="icon-button" aria-label="Close assistant" @click="store.assistantOpen = false">
+          <Icon name="X" />
+        </button>
       </div>
-
-      <div v-if="syncyError" class="analysis-error" role="alert">
-        <span>{{ syncyError }}</span>
-        <button type="button" class="text-link" @click="sendSyncyMessage(store.lastSyncyText||'Balance workload evenly across the team')">Retry</button>
-      </div>
-
-      <div class="analysis-quick-prompts" aria-label="Quick edit suggestions">
-        <button v-for="q in quickSyncyPrompts" :key="q" type="button" :disabled="syncyLoading" @click="sendSyncyMessage(q)">{{ q }}</button>
-      </div>
-
-      <form class="analysis-chat-form" @submit.prevent="sendSyncyMessage()">
-        <input v-model="syncyChatInput" type="text" :disabled="syncyLoading" placeholder="Ask AI to edit, reassign, split, or add tasks…" aria-label="Message AI to edit task distribution" />
-        <button type="submit" class="syncy-send-btn" :disabled="syncyLoading || !syncyChatInput.trim()" aria-label="Send message"><Icon name="Send" :size="16" /></button>
-      </form>
-      <small>Changes apply to the task distribution on the Task Distribution tab.</small>
+      <p>
+        {{
+          store.late.length
+            ? 'A task is past its due date. Check in with its owner and agree on a new deadline.'
+            : 'Your project has no overdue tasks. What would you like to tackle next?'
+        }}
+      </p>
+      <small>Based on {{ auth.isSignedIn ? 'shared project' : 'current workspace' }} activity</small>
+      <RouterLink to="/assistant" class="button primary" @click="store.assistantOpen = false">Open project assistant</RouterLink>
     </aside>
+
     <div v-if="route.path !== '/dashboard' && route.path !== '/assistant'" class="floating-agent">
       <Otter
-        :state="syncyLoading ? 'thinking' : store.mood"
+        :state="store.mood"
         :aria-expanded="store.assistantOpen"
         aria-label="Talk to Syncy, your project companion"
-        @activate="openSyncyChat"
+        @activate="store.assistantOpen = !store.assistantOpen"
       />
       <span aria-hidden="true">Ask Syncy</span>
-    </div>
     </div>
   </div>
 </template>
