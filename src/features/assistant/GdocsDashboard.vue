@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { useGdocsStore } from '../../stores/gdocs'
 import { useProjectStore } from '../../stores/project'
@@ -101,17 +101,10 @@ async function submitAiQuestion(override) {
 onMounted(() => {
   d.checkAccountStatus()
   if (route.query.gdocs_error) d.accountError = String(route.query.gdocs_error)
+  if (d.current.uploadedLinks.length && !docUrlInput.value) {
+    docUrlInput.value = d.current.uploadedLinks[0]
+  }
 })
-
-watch(
-  () => [d.current.documents.length, d.current.revisions.length],
-  ([docCount]) => {
-    if (docCount > 0 && !d.current.tabSummary && !d.summaryLoading && !d.summaryError) {
-      d.summarizeDocsTab()
-    }
-  },
-  { immediate: true }
-)
 </script>
 
 <template>
@@ -239,46 +232,6 @@ watch(
     </section>
 
     <template v-else>
-      <!-- AI Analysis Summary of this Google Docs tab -->
-      <section class="panel gh-ai-summary-card" aria-label="AI analysis summary of Google Docs tab">
-        <header class="gh-ai-summary-header">
-          <div class="gh-ai-summary-title">
-            <span class="gh-ai-spark"><Icon name="Sparkles" :size="16" /></span>
-            <div>
-              <div class="gh-title-row">
-                <h2>AI Analysis Summary</h2>
-                <span class="badge blue">AI Suggestion</span>
-              </div>
-              <small class="muted">Summarises linked Google Docs, collaborator revisions, changed sections, and pending writing tasks.</small>
-            </div>
-          </div>
-          <div class="gh-table-tools">
-            <button type="button" class="button secondary gh-compact-btn" :disabled="d.summaryLoading" @click="d.summarizeDocsTab()">
-              <Icon name="RotateCcw" :size="13" />
-              {{ d.summaryLoading ? 'Analysing…' : 'Refresh summary' }}
-            </button>
-            <button type="button" class="button secondary gh-compact-btn" @click="subtab = 'insights'">
-              <Icon name="MessageSquare" :size="13" />
-              Ask follow-up
-            </button>
-          </div>
-        </header>
-
-        <p v-if="d.summaryLoading" class="gh-ai-loading">Syncy AI is analysing your linked Google Docs and section revisions…</p>
-        <div v-else-if="d.summaryError" class="gh-error-banner" role="alert">
-          <span>{{ d.summaryError }}</span>
-          <button type="button" class="text-link" style="margin-left: 10px;" @click="d.summarizeDocsTab()">Retry</button>
-        </div>
-        <div v-else-if="d.current.tabSummary" class="gh-ai-summary-body">
-          <p>{{ d.current.tabSummary.text }}</p>
-          <div v-if="d.current.tabSummary.observations?.length" class="gh-ai-obs-pills">
-            <span v-for="(obs, idx) in d.current.tabSummary.observations" :key="idx" class="gh-obs-chip" :class="obs.kind">
-              <strong>{{ obs.title }}</strong> — {{ obs.detail }}
-            </span>
-          </div>
-        </div>
-      </section>
-
       <nav class="gh-subtabs" aria-label="Documentation tracking sections">
         <button type="button" :class="{ active: subtab === 'overview' }" @click="subtab = 'overview'">
           <Icon name="BarChart3" :size="15" />
@@ -334,6 +287,14 @@ watch(
                     <div class="gh-member-cell">
                       <span class="avatar" :style="{ background: m.color }">{{ m.initials }}</span>
                       <strong>{{ m.memberName }}</strong>
+                      <button
+                        v-if="m.memberName === 'Unknown Editor'"
+                        type="button"
+                        class="button secondary gh-compact-btn"
+                        @click="subtab = 'revisions'; filterMember = 'Unknown Editor'"
+                      >
+                        Assign person
+                      </button>
                     </div>
                   </td>
                   <td><code>{{ m.googleAccount }}</code></td>
@@ -443,6 +404,7 @@ watch(
               <select v-model="filterMember" aria-label="Filter by member">
                 <option value="All">All editors</option>
                 <option v-for="m in s.members" :key="m.name" :value="m.name">{{ m.name }}</option>
+                <option value="Unknown Editor">Unknown Editor</option>
               </select>
               <select v-model="filterDocId" aria-label="Filter by document">
                 <option value="All">All documents</option>
@@ -469,6 +431,17 @@ watch(
                 <div>
                   <span class="gd-change-pill" :class="rev.changeType">{{ rev.changeType }}</span>
                   <strong>{{ rev.editorName || 'Unknown Editor' }}</strong>
+                  <span v-if="rev.editorAttributedManually" class="gd-assigned-pill">Assigned</span>
+                  <select
+                    v-if="!rev.editorName || rev.editorName === 'Unknown Editor' || rev.editorAttributedManually"
+                    class="gd-assign-select"
+                    :value="rev.editorName || 'Unknown Editor'"
+                    :aria-label="`Choose editor for revision ${rev.revisionId}`"
+                    @change="d.assignRevisionEditor(rev.documentId, rev.revisionId, $event.target.value)"
+                  >
+                    <option value="Unknown Editor">Assign person…</option>
+                    <option v-for="m in s.members" :key="m.name" :value="m.name">{{ m.name }}</option>
+                  </select>
                   <span class="muted">in {{ rev.documentTitle }} · {{ rev.sectionName }}</span>
                 </div>
                 <div class="gh-table-tools">

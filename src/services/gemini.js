@@ -78,3 +78,7 @@ export async function requestDocsInsights(params) {
 export async function requestWeeklyDocsReport(params) {
   return postAnalysis({ action: 'docs-report', ...params })
 }
+
+export async function requestOverallProjectReport(params) {
+  return postAnalysis({ action: 'overall-report', ...params })
+}

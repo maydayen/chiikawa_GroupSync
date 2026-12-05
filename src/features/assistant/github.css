@@ -217,6 +217,14 @@
   min-width: 220px;
 }
 
+.gh-uploaded-links-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+}
+
 .gh-repo-meta-bar {
   display: flex;
   align-items: center;

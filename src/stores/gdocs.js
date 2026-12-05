@@ -13,7 +13,8 @@ import {
   diffSnapshots,
   aggregateSectionContributions,
   buildDocsMemberStats,
-  linkDocsToTasks
+  linkDocsToTasks,
+  computeGdocsCompletionPercent
 } from './gdocsAnalytics.js'
 import { createDemoGdocsData } from './gdocsDemo.js'
 
@@ -21,10 +22,12 @@ function createProjectDocsState() {
   return {
     connectionStatus: 'Disconnected', // Connected | Synchronising | Synchronisation Failed | Disconnected
     isDemoData: false,
+    uploadedLinks: [],
     documents: [],
     revisions: [],
     customSections: [],
     memberAliases: {},
+    manualRevisionEditors: {}, // { [`${documentId}:${revisionId}`]: memberName }
     manualTaskLinks: {}, // { [taskId]: { documentId, sectionName, verified } }
     lastSyncedAt: '',
     syncError: '',
@@ -123,6 +126,14 @@ export const useGdocsStore = defineStore('gdocs', {
         byDay.get(day).revisions += 1
       }
       return [...byDay.values()].sort((a, b) => a.date.localeCompare(b.date))
+    },
+    completionPercent() {
+      return computeGdocsCompletionPercent({
+        documents: this.current.documents,
+        uploadedLinks: this.current.uploadedLinks,
+        sectionContributions: this.sectionContributions,
+        taskLinks: this.taskLinks
+      })
     }
   },
   actions: {
@@ -206,8 +217,11 @@ export const useGdocsStore = defineStore('gdocs', {
         for (const r of data.revisions || []) {
           const key = `${r.documentId}:${r.revisionId}`
           if (!existingRevIds.has(key)) {
+            const manualEditor = state.manualRevisionEditors?.[key]
             state.revisions.unshift({
               ...r,
+              editorName: manualEditor || r.editorName || 'Unknown Editor',
+              editorAttributedManually: Boolean(manualEditor && manualEditor !== 'Unknown Editor'),
               documentTitle: doc.title,
               sectionName: snapshotDiff.changes[0]?.sectionName || 'Section not identified',
               changeType: snapshotDiff.changes[0]?.type || 'modified',
@@ -223,6 +237,9 @@ export const useGdocsStore = defineStore('gdocs', {
         state.lastSyncedAt = data.syncedAt || new Date().toISOString()
         state.connectionStatus = 'Connected'
         state.tabSummary = null
+        if (doc.url && !state.uploadedLinks.includes(doc.url)) {
+          state.uploadedLinks.unshift(doc.url)
+        }
         projectStore.notify(`Linked and synchronised "${doc.title}".`)
         return true
       } catch (err) {
@@ -238,6 +255,32 @@ export const useGdocsStore = defineStore('gdocs', {
       state.revisions = state.revisions.filter(r => r.documentId !== documentId)
       if (!state.documents.length) state.connectionStatus = 'Disconnected'
       useProjectStore().notify('Document unlinked from this project.')
+    },
+
+    async addUploadedLink(url) {
+      const clean = String(url || '').trim()
+      if (!clean) return false
+      const state = this.ensureProjectState()
+      if (!state.uploadedLinks.includes(clean)) {
+        state.uploadedLinks.unshift(clean)
+      }
+      if (!this.accountConnected) {
+        await this.checkAccountStatus()
+      }
+      if (!this.accountConnected) {
+        useProjectStore().notify('Google Docs link saved. Connect your Google Account in Google Docs details to sync live revisions.')
+        return false
+      }
+      return this.linkAndSyncDocument(clean)
+    },
+
+    removeUploadedLink(url) {
+      const state = this.ensureProjectState()
+      state.uploadedLinks = state.uploadedLinks.filter(u => u !== url)
+      const matching = state.documents.find(d => d.url === url || d.documentId === url)
+      if (matching) {
+        this.unlinkDocument(matching.documentId)
+      }
     },
 
     loadDemoDocuments() {
@@ -301,6 +344,27 @@ export const useGdocsStore = defineStore('gdocs', {
       const state = this.ensureProjectState()
       state.manualTaskLinks[taskId] = { documentId, sectionName, verified }
       useProjectStore().notify('Updated task Google Docs link.')
+    },
+
+    assignRevisionEditor(documentId, revisionId, memberName) {
+      const state = this.ensureProjectState()
+      const projectStore = useProjectStore()
+      const clean = String(memberName || '').trim() || 'Unknown Editor'
+      const key = `${documentId}:${revisionId}`
+      if (clean === 'Unknown Editor') {
+        delete state.manualRevisionEditors[key]
+      } else {
+        state.manualRevisionEditors[key] = clean
+      }
+      const member = projectStore.members.find(m => m.name === clean)
+      const rev = state.revisions.find(r => r.documentId === documentId && r.revisionId === revisionId)
+      if (rev) {
+        rev.editorName = clean
+        rev.editorAttributedManually = clean !== 'Unknown Editor'
+        if (member?.email) rev.editorEmail = member.email
+      }
+      state.tabSummary = null
+      projectStore.notify(clean === 'Unknown Editor' ? 'Reset revision editor to Unknown Editor.' : `Assigned revision to ${clean}.`)
     },
 
     buildAiContextSnapshot() {
