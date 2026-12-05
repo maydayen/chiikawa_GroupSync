@@ -26,7 +26,7 @@ const days = computed(() => Array.from({ length: 7 }, (_, i) => shiftDay(weekSta
 const labels = [
   { id: 'all', name: 'All' },
   { id: 'team', name: 'Meetings' },
-  { id: 'focus', name: 'Focus' },
+  { id: 'personal', name: 'Personal' },
   { id: 'deadline', name: 'Milestones' }
 ]
 const hours = Array.from({ length: 10 }, (_, i) => i + 8)

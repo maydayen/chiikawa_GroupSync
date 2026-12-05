@@ -14,8 +14,8 @@ import MeetingProposalForm from './MeetingProposalForm.vue'
 const project=useProjectStore(),calendar=useCalendarStore(),availabilityStore=useAvailabilityStore(),meetings=useMeetingsStore(),auth=useAuthStore()
 const route=useRoute()
 const queryDate=typeof route.query.date==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(route.query.date)&&!Number.isNaN(parseDay(route.query.date).getTime())?route.query.date:project.today
-const selected=ref(queryDate),mode=ref('Week'),filters=ref(['team','focus','deadline']),dialog=ref(null),error=ref(''),drawer=ref(null),eventMode=ref('event'),scheduleView=ref('events')
-const draft=ref({}),categories=[{id:'team',label:'Team meetings'},{id:'personal',label:'Personal'},{id:'focus',label:'Focus time'},{id:'deadline',label:'Milestones'}]
+const selected=ref(queryDate),mode=ref('Week'),filters=ref(['team','personal','deadline']),dialog=ref(null),error=ref(''),drawer=ref(null),eventMode=ref('event'),scheduleView=ref('events')
+const draft=ref({}),categories=[{id:'team',label:'Team meetings'},{id:'personal',label:'Personal'},{id:'deadline',label:'Milestones'}]
 const hours=Array.from({length:15},(_,i)=>i+7),weekdays=['Mon','Tue','Wed','Thu','Fri','Sat','Sun']
 // Timeframe: 'day' (7AM–9PM) or 'full' (12AM–12AM); persisted in localStorage
 const TIMEFRAME_KEY='synkita-timeframe'
