@@ -8,6 +8,8 @@ import { useAuthStore } from './stores/auth'
 import { isDemoMode } from './services/supabase'
 import Icon from './components/Icon.vue'
 import Otter from './components/Otter.vue'
+import SynkitaLogo from './components/SynkitaLogo.vue'
+import ProjectSwitcher from './components/ProjectSwitcher.vue'
 
 const SIDEBAR_DEFAULT = 240
 const SIDEBAR_MIN = 200
@@ -174,8 +176,14 @@ function onDocumentPointerDown(event) {
   }
 }
 
-function switchProject(event) {
-  store.selectProject(event.target.value)
+function switchProjectById(id) {
+  store.selectProject(id)
+  menu.value = false
+}
+
+function goNewProject() {
+  menu.value = false
+  router.push('/setup?create=1')
 }
 
 async function confirmDelete() {
@@ -253,7 +261,7 @@ async function leave() {
           @focus="showTooltip($event, 'Synkita')"
           @blur="hideTooltip"
         >
-          <span class="brand-mark"><Icon name="RefreshCw" :size="16" /></span>
+          <SynkitaLogo :size="sidebarCollapsed ? 26 : 24" />
           <span class="sidebar-label brand-text">Synkita<span class="brand-dot">.</span></span>
         </RouterLink>
         <button
@@ -276,48 +284,19 @@ async function leave() {
       </div>
 
       <div class="sidebar-project-block">
-        <label
-          class="project-picker"
-          :title="sidebarCollapsed ? store.project.name : undefined"
-          @mouseenter="showTooltip($event, store.project.name)"
-          @mouseleave="hideTooltip"
-        >
-          <span class="project-tile"><Icon name="Sprout" :size="15" /></span>
-          <span class="sidebar-label project-picker-text">
-            <span class="sr-only">Switch project</span>
-            <select :value="store.selected" @change="switchProject" @click="menu = false">
-              <option v-for="p in store.projects" :key="p.id" :value="p.id">{{ p.name }}</option>
-            </select>
-            <small>{{ store.project.course.split(' · ')[0] }} · Team space</small>
-          </span>
-        </label>
-
-        <div class="sidebar-project-actions">
-          <RouterLink
-            v-if="showNewProject"
-            to="/setup?create=1"
-            class="sidebar-help project-new-btn"
-            :aria-label="sidebarCollapsed ? 'New project' : undefined"
-            :title="sidebarCollapsed ? 'New project' : undefined"
-            @click="menu = false"
-            @mouseenter="showTooltip($event, 'New project')"
-            @mouseleave="hideTooltip"
-            @focus="showTooltip($event, 'New project')"
-            @blur="hideTooltip"
-          >
-            <Icon name="Plus" :size="16" />
-            <span class="sidebar-label">New project</span>
-          </RouterLink>
-          <button
-            v-if="canDeleteProject && !sidebarCollapsed"
-            type="button"
-            class="sidebar-help project-delete-btn"
-            @click="confirmDelete"
-          >
-            <Icon name="Trash2" :size="15" />
-            <span class="sidebar-label">Delete project</span>
-          </button>
-        </div>
+        <ProjectSwitcher
+          :projects="store.projects"
+          :selected-id="store.selected"
+          :active-project="store.project"
+          :collapsed="sidebarCollapsed && !menu"
+          :can-delete="canDeleteProject"
+          :show-new-project="showNewProject"
+          @select="switchProjectById"
+          @new-project="goNewProject"
+          @delete-project="confirmDelete"
+          @tooltip-enter="showTooltip"
+          @tooltip-leave="hideTooltip"
+        />
       </div>
 
       <p class="workspace-label">Workspace</p>
@@ -557,13 +536,18 @@ async function leave() {
 </template>
 
 <style scoped>
-/* Seamless soft-blue workspace shell, resizable & collapsible sidebar, compact topbar */
+/* Seamless aurora-tinted workspace shell, resizable & collapsible sidebar, compact topbar */
 .workspace-shell {
   --page-gutter: clamp(18px, 2.2vw, 30px);
   font-family: 'Plus Jakarta Sans', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
   color: #172650;
   padding: 10px 10px 10px 0;
-  background: linear-gradient(165deg, #e7eefb 0%, #eef2fb 55%, #e9effa 100%);
+  background:
+    radial-gradient(ellipse 340px 46% at 10% 10%, rgba(98, 150, 255, 0.28), transparent 72%),
+    radial-gradient(ellipse 320px 48% at 92% 76%, rgba(149, 100, 246, 0.22), transparent 72%),
+    radial-gradient(ellipse 260px 32% at 14% 90%, rgba(142, 174, 252, 0.25), transparent 70%),
+    radial-gradient(ellipse 210px 26% at 72% 24%, rgba(255, 255, 255, 0.72), transparent 68%),
+    linear-gradient(178deg, #edf2ff 0%, #f1eeff 46%, #f4f2fd 74%, #eef3ff 100%);
   grid-template-columns: var(--workspace-nav-width, 240px) minmax(0, 1fr);
   transition: grid-template-columns 220ms cubic-bezier(0.22, 1, 0.36, 1);
 }
@@ -600,124 +584,57 @@ async function leave() {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 6px;
-  margin: 2px 2px 14px;
-  min-height: 34px;
+  gap: 8px;
+  margin: 2px 4px 16px;
+  min-height: 36px;
 }
 
 .workspace-shell .brand {
   display: inline-flex;
   align-items: center;
   gap: 9px;
-  padding: 0;
+  padding: 2px 0;
   min-width: 0;
-  font-size: 17px;
-  font-weight: 750;
+  font-size: 18px;
+  font-weight: 800;
   letter-spacing: -0.04em;
-  color: #172650;
-}
-
-.workspace-shell .brand-mark {
-  width: 30px;
-  height: 30px;
-  margin-right: 0;
-  border-radius: 9px;
-  background: linear-gradient(135deg, #1a2c5b, #3a52a8);
-  color: #ffffff;
-  box-shadow: 0 2px 6px rgba(26, 44, 91, 0.2);
-  flex-shrink: 0;
+  color: #223457;
 }
 
 .workspace-shell .brand-dot {
-  color: #5b68e0;
+  color: #6255dc;
 }
 
 .sidebar-collapse-btn {
   width: 28px;
   height: 28px;
   border-radius: 8px;
-  color: #556789;
+  color: #4d5f84;
   flex-shrink: 0;
   transition: background 150ms ease, color 150ms ease;
 }
 
 .sidebar-collapse-btn:hover {
-  background: rgba(255, 255, 255, 0.78);
-  color: #172650;
+  background: rgba(255, 255, 255, 0.72);
+  color: #223457;
 }
 
 .sidebar-project-block {
-  margin-bottom: 14px;
-}
-
-.workspace-shell .project-picker {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  padding: 8px 9px;
-  margin: 0 0 6px;
-  border-radius: 11px;
-  background: rgba(255, 255, 255, 0.72);
-  border: 1px solid rgba(206, 219, 241, 0.9);
-  box-shadow: 0 1px 2px rgba(23, 38, 80, 0.03);
-  cursor: pointer;
-}
-
-.workspace-shell .project-tile {
-  display: grid;
-  place-items: center;
-  width: 28px;
-  height: 28px;
-  border-radius: 8px;
-  background: #e5edff;
-  border: 1px solid #d1dffa;
-  color: #3558b8;
-  flex-shrink: 0;
-}
-
-.project-picker-text {
-  min-width: 0;
-  flex: 1;
-}
-
-.workspace-shell .project-picker select {
-  width: 100%;
-  appearance: none;
-  -webkit-appearance: none;
-  font-size: 13px;
-  font-weight: 600;
-  color: #172650;
-  padding: 0 18px 2px 0 !important;
-  background-position: right 0 center;
-}
-
-.workspace-shell .project-picker small {
-  display: block;
-  font-size: 11px;
-  color: #657696;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.sidebar-project-actions {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
+  margin-bottom: 18px;
 }
 
 .workspace-shell .workspace-label {
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.05em;
+  font-size: 10.5px;
+  font-weight: 650;
+  letter-spacing: 0.07em;
   text-transform: uppercase;
-  color: #7082a3;
-  margin: 4px 10px 8px;
+  color: #68789b;
+  margin: 2px 12px 8px;
 }
 
 .workspace-shell .sidebar nav {
   display: grid;
-  gap: 3px;
+  gap: 4px;
 }
 
 .workspace-shell .sidebar nav a {
@@ -725,45 +642,33 @@ async function leave() {
   display: flex;
   align-items: center;
   gap: 10px;
-  min-height: 36px;
-  padding: 7px 10px;
-  border-radius: 9px;
+  min-height: 38px;
+  padding: 8px 13px;
+  border-radius: 999px;
   border: 1px solid transparent;
   font-size: 13.5px;
   font-weight: 500;
-  color: #445779;
+  color: #3f4f74;
   white-space: nowrap;
   overflow: hidden;
   transition: background 150ms ease, color 150ms ease, border-color 150ms ease, box-shadow 150ms ease;
 }
 
 .workspace-shell .sidebar nav a:hover {
-  background: rgba(255, 255, 255, 0.65);
+  background: rgba(255, 255, 255, 0.56);
   color: #172650;
 }
 
 .workspace-shell .sidebar nav a.router-link-exact-active {
-  background: #ffffff;
-  border-color: #dce5f5;
+  background: rgba(255, 255, 255, 0.9);
+  border-color: rgba(255, 255, 255, 0.98);
   color: #172650;
   font-weight: 600;
-  box-shadow: 0 2px 8px rgba(23, 38, 80, 0.06);
-}
-
-.workspace-shell .sidebar nav a.router-link-exact-active::before {
-  content: '';
-  position: absolute;
-  left: 0;
-  top: 50%;
-  transform: translateY(-50%);
-  width: 3px;
-  height: 18px;
-  border-radius: 0 4px 4px 0;
-  background: #3b62d6;
+  box-shadow: 0 3px 12px rgba(34, 52, 87, 0.08), inset 0 1px 0 #ffffff;
 }
 
 .workspace-shell .sidebar nav a.router-link-exact-active svg {
-  color: #2f55c7;
+  color: #3858c8;
 }
 
 .workspace-shell .nav-count {
@@ -809,14 +714,14 @@ async function leave() {
 .workspace-shell .sidebar-help {
   display: flex;
   align-items: center;
-  gap: 9px;
+  gap: 10px;
   width: 100%;
-  min-height: 34px;
-  padding: 6px 10px;
+  min-height: 35px;
+  padding: 7px 12px;
   border: 0;
-  border-radius: 8px;
+  border-radius: 999px;
   background: transparent;
-  color: #4d6082;
+  color: #46577b;
   font-size: 12.5px;
   font-weight: 500;
   text-align: left;
@@ -826,28 +731,14 @@ async function leave() {
 }
 
 .workspace-shell .sidebar-help:hover {
-  background: rgba(255, 255, 255, 0.68);
+  background: rgba(255, 255, 255, 0.58);
   color: #172650;
-}
-
-.workspace-shell .project-new-btn {
-  margin-top: 0;
-}
-
-.workspace-shell .project-delete-btn {
-  margin-top: 0;
-  color: #9e535d;
-}
-
-.workspace-shell .project-delete-btn:hover {
-  background: #fdf2f2;
-  color: #991b1b;
 }
 
 .workspace-shell .sidebar-bottom {
   margin-top: auto;
   padding-top: 12px;
-  border-top: 1px solid rgba(196, 210, 234, 0.72);
+  border-top: 1px solid rgba(188, 200, 232, 0.58);
   display: grid;
   gap: 2px;
 }
@@ -892,23 +783,8 @@ async function leave() {
 .workspace-shell .sidebar.collapsed .sidebar-project-block {
   width: 100%;
   display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 6px;
-  margin-bottom: 12px;
-}
-
-.workspace-shell .sidebar.collapsed .project-picker {
-  width: 40px;
-  height: 40px;
-  padding: 0;
-  margin: 0;
   justify-content: center;
-  gap: 0;
-}
-
-.workspace-shell .sidebar.collapsed .sidebar-project-actions {
-  align-items: center;
+  margin-bottom: 14px;
 }
 
 .workspace-shell .sidebar.collapsed .workspace-label {
@@ -918,7 +794,7 @@ async function leave() {
 .workspace-shell .sidebar.collapsed nav {
   width: 100%;
   justify-items: center;
-  gap: 5px;
+  gap: 6px;
 }
 
 .workspace-shell .sidebar.collapsed nav a,
@@ -929,6 +805,7 @@ async function leave() {
   padding: 0;
   gap: 0;
   justify-content: center;
+  border-radius: 999px;
 }
 
 .workspace-shell .sidebar.collapsed .nav-count {
@@ -1216,7 +1093,10 @@ async function leave() {
     padding: 18px 14px;
     align-items: stretch;
     border-radius: 0 20px 20px 0;
-    background: #edf2fb;
+    background:
+      radial-gradient(ellipse 260px 44% at 12% 10%, rgba(98, 150, 255, 0.28), transparent 72%),
+      radial-gradient(ellipse 250px 46% at 90% 78%, rgba(149, 100, 246, 0.22), transparent 72%),
+      linear-gradient(178deg, #edf2ff 0%, #f1eeff 48%, #eef3ff 100%);
     box-shadow: 0 18px 50px rgba(23, 38, 80, 0.18);
   }
 
@@ -1234,12 +1114,8 @@ async function leave() {
     display: block;
   }
 
-  .workspace-shell .sidebar.collapsed .project-picker {
-    width: 100%;
-    height: auto;
-    padding: 8px 9px;
-    justify-content: flex-start;
-    gap: 9px;
+  .workspace-shell .sidebar.collapsed .sidebar-project-block {
+    justify-content: stretch;
   }
 
   .workspace-shell .sidebar.collapsed nav {
