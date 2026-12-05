@@ -58,3 +58,19 @@ export async function extractScheduleFromImage(params) {
 export async function suggestMeetingSlots(params) {
   return postAnalysis({ action: 'suggest-slots', ...params })
 }
+
+export async function requestGithubInsights(params) {
+  return postAnalysis({ action: 'github-insights', ...params })
+}
+
+export async function requestWeeklyGithubReport(params) {
+  return postAnalysis({ action: 'github-report', ...params })
+}
+
+export async function requestDocsInsights(params) {
+  return postAnalysis({ action: 'docs-insights', ...params })
+}
+
+export async function requestWeeklyDocsReport(params) {
+  return postAnalysis({ action: 'docs-report', ...params })
+}
