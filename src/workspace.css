@@ -452,13 +452,13 @@ body:has(.workspace-shell){background:#f4f5f7}
 .team-slot.few-free .team-slot-initials i{background:#f1f5f9;color:#64748b}
 
 /* Merged team availability blocks */
-.team-block{position:absolute;left:0;right:0;z-index:1;border:none;box-sizing:border-box;display:flex;flex-direction:column;align-items:flex-start;justify-content:flex-start;gap:2px;padding:10px;cursor:pointer;text-align:left;transition:all .15s ease;overflow:hidden}
+.team-block{position:absolute;left:6px;right:6px;z-index:1;border-radius:8px;box-sizing:border-box;display:flex;flex-direction:column;align-items:flex-start;justify-content:flex-start;gap:2px;padding:10px;cursor:pointer;text-align:left;transition:all .15s ease;overflow:hidden}
 .team-block:hover{filter:brightness(.98)}
-.team-block.all-free{background:#DCFCE7}
+.team-block.all-free{background:#DCFCE7;border:1px solid rgba(134,239,172,0.8)}
 .team-block.all-free .team-block-time,.team-block.all-free .team-block-count{color:#166534}
-.team-block.some-free{background:#FEF9C3}
+.team-block.some-free{background:#FEF9C3;border:1px solid rgba(253,230,138,0.8)}
 .team-block.some-free .team-block-time,.team-block.some-free .team-block-count{color:#854D0E}
-.team-block.none{background:#FEE2E2;box-shadow:inset 0 0 0 1px #FECACA}
+.team-block.none{background:#FEE2E2;border:1px solid rgba(254,202,202,0.8)}
 .team-block.none .team-block-time,.team-block.none .team-block-count{color:#991B1B}
 .team-block-time{font-size:10.5px;font-weight:600;line-height:1.3}
 .team-block-count{font-size:11px;font-weight:700;line-height:1.3}
@@ -491,3 +491,11 @@ body:has(.workspace-shell){background:#f4f5f7}
 .legend-chip.legend-all{background:#DCFCE7;border:1px solid #bbf7d0}
 .legend-chip.legend-partial{background:#FEF9C3;border:1px solid #fde68a}
 .legend-chip.legend-none{background:#FEE2E2;border:1px solid #fecaca}
+
+.team-block-title{font-size:11.5px;font-weight:700;line-height:1.35;color:inherit}
+.team-block.all-free .team-block-title{color:#166534}
+.team-block.some-free .team-block-title{color:#854D0E}
+.team-block.none .team-block-title{color:#991B1B}
+.team-block.compact-block{padding:4px 10px}
+.team-block.compact-block .team-block-title,.team-block.compact-block .team-block-time{font-size:10px;line-height:1.4}
+.team-block.compact-block .team-slot-initials{display:none}
