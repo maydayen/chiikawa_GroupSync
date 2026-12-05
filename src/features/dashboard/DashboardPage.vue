@@ -53,28 +53,15 @@ function barColor(pct) {
 }
 
 /* Budget-available mini donut: spent vs remaining, pastel palette like the Budget tab */
-const DONUT_COLORS = { spent: '#9FD682', remaining: '#DCE5F8' }
+const DONUT_COLORS = { spent: '#CBD5E1', remaining: '#34D399', over: '#FB7185' }
 const budgetDonut = computed(() => {
   const budget = Math.max(0, Number(s.project.budget) || 0)
-  const spent = Math.max(0, Math.min(s.spent, budget))
-  const remaining = Math.max(0, budget - spent)
-  const total = spent + remaining
-  const TAU = Math.PI * 2, SIZE = 92, CX = SIZE / 2, CY = SIZE / 2, R = 40, INNER = 27, GAP = 0.03
-  const arcs = []
-  let start = -Math.PI / 2
-  for (const part of [{ key: 'spent', value: spent }, { key: 'remaining', value: remaining }]) {
-    if (part.value <= 0 || total <= 0) { start += part.value > 0 ? (part.value / (total || 1)) * TAU : 0; continue }
-    const sweep = (part.value / total) * TAU
-    const a0 = start + GAP / 2, a1 = start + sweep - GAP / 2
-    start += sweep
-    const large = sweep - GAP > Math.PI ? 1 : 0
-    const x0 = CX + R * Math.cos(a0), y0 = CY + R * Math.sin(a0)
-    const x1 = CX + R * Math.cos(a1), y1 = CY + R * Math.sin(a1)
-    const xi0 = CX + INNER * Math.cos(a1), yi0 = CY + INNER * Math.sin(a1)
-    const xi1 = CX + INNER * Math.cos(a0), yi1 = CY + INNER * Math.sin(a0)
-    arcs.push({ key: part.key, color: DONUT_COLORS[part.key], d: `M ${x0} ${y0} A ${R} ${R} 0 ${large} 1 ${x1} ${y1} L ${xi0} ${yi0} A ${INNER} ${INNER} 0 ${large} 0 ${xi1} ${yi1} Z` })
-  }
-  return { arcs, remaining }
+  const spent = Math.max(0, Number(s.spent) || 0)
+  const remaining = budget - spent
+  const overBudget = remaining < 0
+  const usedPct = budget ? Math.min(100, Math.max(0, (spent / budget) * 100)) : 0
+  const ringColor = overBudget ? DONUT_COLORS.over : DONUT_COLORS.remaining
+  return { budget, spent, remaining, overBudget, usedPct, ringColor }
 })
 
 /* Rubric / requirements checking — pulls the pasted brief or uploaded doc name */
@@ -225,18 +212,17 @@ const statusClass = (t) =>
         <strong class="metric-date">{{ s.project.due.split(',')[0] }}</strong>
         <p>{{ s.late.length ? `${s.late.length} task needs attention` : 'Everything is on track' }}</p>
       </div>
-      <div class="metric-card metric-budget">
+      <div class="metric-card metric-budget" :class="{'metric-over': budgetDonut.overBudget}">
         <span>Budget available</span>
         <div class="budget-donut-row">
           <svg width="92" height="92" viewBox="0 0 92 92" role="img" aria-label="Budget usage donut" class="budget-donut">
-            <circle cx="46" cy="46" r="40" fill="none" stroke="#EEF1F8" stroke-width="13" v-if="!budgetDonut.arcs.length"/>
-            <path v-for="(arc, i) in budgetDonut.arcs" :key="i" :d="arc.d" :fill="arc.color"/>
-            <text x="46" y="50" text-anchor="middle" class="budget-donut-value">{{ budgetDonut.remaining >= 1000 ? Math.round(budgetDonut.remaining / 1000) + 'k' : budgetDonut.remaining }}</text>
+            <circle cx="46" cy="46" r="40" fill="none" stroke="#CBD5E1" stroke-width="13"/>
+            <circle cx="46" cy="46" r="40" fill="none" :stroke="budgetDonut.ringColor" stroke-width="13" stroke-linecap="butt" :stroke-dasharray="2 * Math.PI * 40" :stroke-dashoffset="2 * Math.PI * 40 * (1 - (budgetDonut.overBudget ? 0 : (100 - budgetDonut.usedPct) / 100))" transform="rotate(-90 46 46)"/>
+            <text x="46" y="50" text-anchor="middle" class="budget-donut-value">{{ budgetDonut.overBudget ? '0%' : Math.round(100 - budgetDonut.usedPct) + '%' }}</text>
           </svg>
           <div class="budget-donut-info">
-            <strong><small>RM </small>{{ s.project.budget - s.spent }}</strong>
-            <p>of RM {{ s.project.budget }} allocated</p>
-            <span class="budget-donut-legend"><i class="dot" style="background: #9FD682"></i>spent<i class="dot" style="background: #DCE5F8; margin-left: 6px;"></i>left</span>
+            <strong :class="budgetDonut.overBudget ? 'budget-over-text' : 'budget-ok-text'"><small>RM </small>{{ budgetDonut.overBudget ? '-' + Math.abs(budgetDonut.remaining) : budgetDonut.remaining }}</strong>
+            <p>of RM {{ budgetDonut.budget }} allocated</p>
           </div>
         </div>
       </div>

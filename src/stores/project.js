@@ -49,7 +49,7 @@ export const useProjectStore = defineStore('project', {
     distributedTasks: [],
     analysisSummary: '',
     analysisInteractionId: null,
-    members: buildMembers(4),
+    members: [],
     invites: [],
     contexts: {},
     projects: [
@@ -115,7 +115,7 @@ export const useProjectStore = defineStore('project', {
       if (previous) this.contexts[previous] = this.captureContext()
       const context = this.contexts[this.selected]
       if (context) Object.assign(this, context)
-      else Object.assign(this, { teamSize: this.project?.onboarded ? this.teamSize : 4, members: buildMembers(4), contributionDoc: { fileName: '', fileSize: 0, fileMimeType: '', fileBase64: '', content: '' }, analysisMessages: [], distributedTasks: [], analysisSummary: '', analysisInteractionId: null })
+      else Object.assign(this, { teamSize: 1, members: [], contributionDoc: { fileName: '', fileSize: 0, fileMimeType: '', fileBase64: '', content: '' }, analysisMessages: [], distributedTasks: [], analysisSummary: '', analysisInteractionId: null })
       this.overviewStage = this.overviewStages[this.selected] || (this.project?.onboarded ? 'dashboard' : 'setup')
     },
     setOverviewStage(stage) {
@@ -161,7 +161,7 @@ export const useProjectStore = defineStore('project', {
       const { data, error } = await supabase
         .from('projects')
         .select('id,name,course,due_date,budget,project_members(user_id)')
-      if (error) { this.notify(dbError('load projects')); return }
+      if (error) { this.notify(dbError('load projects', error)); return }
       this.projects = data.map((p) => ({
         id: p.id,
         name: p.name,
@@ -183,7 +183,7 @@ export const useProjectStore = defineStore('project', {
         supabase.from('expenses').select('*').eq('project_id', projectId).order('spent_on'),
         supabase.from('project_invites').select('id,email').eq('project_id', projectId)
       ])
-      if (membersRes.error) { this.notify(dbError('load the team')); return }
+      if (membersRes.error) { this.notify(dbError('load the team', membersRes.error)); return }
       this.members = membersRes.data.map((m, i) => {
         const profile = m.profiles || {}
         const name = profile.display_name || profile.email || `Member ${i + 1}`
@@ -306,11 +306,11 @@ export const useProjectStore = defineStore('project', {
         })
         .select('id')
         .single()
-      if (error) { this.notify(dbError('create the project')); return null }
+      if (error) { this.notify(dbError('create the project', error)); return null }
       const { error: memberError } = await supabase
         .from('project_members')
         .insert({ project_id: data.id, user_id: auth.user.id, role: 'owner' })
-      if (memberError) this.notify(dbError('add you to the new project'))
+      if (memberError) this.notify(dbError('add you to the new project', memberError))
       await this.loadProjects()
       await this.selectProject(data.id)
       this.overviewStages[data.id] = 'setup'
@@ -325,7 +325,7 @@ export const useProjectStore = defineStore('project', {
       this.project.budget = value
       if (!isDemoMode) {
         const { error } = await supabase.from('projects').update({ budget: value }).eq('id', this.selected)
-        if (error) { this.notify(dbError('save the budget')); return false }
+        if (error) { this.notify(dbError('save the budget', error)); return false }
       }
       this.notify(`Project budget set to RM ${value.toFixed(2)}.`)
       return true
@@ -336,7 +336,7 @@ export const useProjectStore = defineStore('project', {
       if (!target) return false
       if (!isDemoMode) {
         const { error } = await supabase.from('projects').delete().eq('id', id)
-        if (error) { this.notify(dbError('delete the project')); return false }
+        if (error) { this.notify(dbError('delete the project', error)); return false }
       }
       this.projects = this.projects.filter((p) => p.id !== id)
       this.tasks = this.tasks.filter((t) => t.project !== id)
