@@ -28,6 +28,7 @@ function createProjectDocsState() {
     manualTaskLinks: {}, // { [taskId]: { documentId, sectionName, verified } }
     lastSyncedAt: '',
     syncError: '',
+    tabSummary: null,
     aiMessages: [],
     aiObservations: [],
     weeklyReport: null
@@ -43,6 +44,8 @@ export const useGdocsStore = defineStore('gdocs', {
     loadingStatus: false,
     loadingFiles: false,
     accessibleFiles: [],
+    summaryLoading: false,
+    summaryError: '',
     aiLoading: false,
     aiError: '',
     reportLoading: false,
@@ -219,6 +222,7 @@ export const useGdocsStore = defineStore('gdocs', {
 
         state.lastSyncedAt = data.syncedAt || new Date().toISOString()
         state.connectionStatus = 'Connected'
+        state.tabSummary = null
         projectStore.notify(`Linked and synchronised "${doc.title}".`)
         return true
       } catch (err) {
@@ -251,6 +255,7 @@ export const useGdocsStore = defineStore('gdocs', {
         Marcus: 'marcus@student.utm.my',
         Sarah: 'sarah@student.utm.my'
       }
+      state.tabSummary = null
       state.aiMessages = []
       state.aiObservations = []
       state.weeklyReport = null
@@ -279,6 +284,7 @@ export const useGdocsStore = defineStore('gdocs', {
         changes: diff.changes
       })
       state.lastSyncedAt = doc.modifiedAt
+      state.tabSummary = null
       useProjectStore().notify('Simulated new Google Docs edit in Conclusion.')
     },
 
@@ -329,6 +335,39 @@ export const useGdocsStore = defineStore('gdocs', {
           revisionsCount: l.revisions.length,
           verified: l.verified
         }))
+      }
+    },
+
+    async summarizeDocsTab() {
+      const projectStore = useProjectStore()
+      const state = this.ensureProjectState()
+      if (!state.documents.length || this.summaryLoading) return
+
+      this.summaryLoading = true
+      this.summaryError = ''
+      try {
+        const res = await requestDocsInsights({
+          question: 'Provide a concise executive AI summary of everything shown in this Google Docs tab: linked documents, collaborator revision activity, sections with recorded changes vs sections without changes, and writing tasks needing attention.',
+          docsContext: this.buildAiContextSnapshot(),
+          tasks: projectStore.projectTasks,
+          members: projectStore.members,
+          projectName: projectStore.project?.name || 'Project',
+          today: projectStore.today,
+          isDemoData: state.isDemoData
+        })
+        state.tabSummary = {
+          text: res.reply,
+          observations: Array.isArray(res.observations) ? res.observations : [],
+          generatedAt: new Date().toISOString(),
+          isDemoData: state.isDemoData
+        }
+        if (res.observations?.length) {
+          state.aiObservations = res.observations
+        }
+      } catch (err) {
+        this.summaryError = err?.message || 'Could not generate AI summary for this Google Docs tab.'
+      } finally {
+        this.summaryLoading = false
       }
     },
 

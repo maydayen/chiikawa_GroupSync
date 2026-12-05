@@ -36,6 +36,7 @@ function createProjectGithubState() {
     syncError: '',
     rateLimit: null,
     webhookLogs: [],
+    tabSummary: null,
     aiMessages: [],
     aiObservations: [],
     weeklyReport: null
@@ -52,6 +53,8 @@ export const useGithubStore = defineStore('github', {
     loadingStatus: false,
     loadingRepos: false,
     accessibleRepos: [],
+    summaryLoading: false,
+    summaryError: '',
     aiLoading: false,
     aiError: '',
     reportLoading: false,
@@ -238,6 +241,7 @@ export const useGithubStore = defineStore('github', {
         state.lastSyncedAt = data.syncedAt || new Date().toISOString()
         state.rateLimit = data.rateLimit || null
         state.connectionStatus = 'Connected'
+        state.tabSummary = null
         state.aiMessages = []
         state.aiObservations = []
         state.weeklyReport = null
@@ -277,6 +281,7 @@ export const useGithubStore = defineStore('github', {
         Marcus: 'marcus-l',
         Sarah: 'sarah-k'
       }
+      state.tabSummary = null
       state.aiMessages = []
       state.aiObservations = []
       state.weeklyReport = null
@@ -348,6 +353,7 @@ export const useGithubStore = defineStore('github', {
       }
 
       state.lastSyncedAt = new Date().toISOString()
+      state.tabSummary = null
       state.webhookLogs.unshift({
         id: deliveryId || `wh-${Date.now()}`,
         eventType: normalized.eventType || 'push',
@@ -435,6 +441,39 @@ export const useGithubStore = defineStore('github', {
           prStatus: l.latestPrStatus,
           lastActivityAt: l.lastActivityAt
         }))
+      }
+    },
+
+    async summarizeGithubTab() {
+      const projectStore = useProjectStore()
+      const state = this.ensureProjectState()
+      if (!state.repository || this.summaryLoading) return
+
+      this.summaryLoading = true
+      this.summaryError = ''
+      try {
+        const res = await requestGithubInsights({
+          question: 'Provide a concise executive AI summary of everything shown in this GitHub tab: repository activity, top contributors and modules worked on, pull request and code review status, linked task progress, and any workload or attention suggestions.',
+          githubContext: this.buildAiContextSnapshot(),
+          tasks: projectStore.projectTasks,
+          members: projectStore.members,
+          projectName: projectStore.project?.name || 'Project',
+          today: projectStore.today,
+          isDemoData: state.isDemoData
+        })
+        state.tabSummary = {
+          text: res.reply,
+          observations: Array.isArray(res.observations) ? res.observations : [],
+          generatedAt: new Date().toISOString(),
+          isDemoData: state.isDemoData
+        }
+        if (res.observations?.length) {
+          state.aiObservations = res.observations
+        }
+      } catch (err) {
+        this.summaryError = err?.message || 'Could not generate AI summary for this GitHub tab.'
+      } finally {
+        this.summaryLoading = false
       }
     },
 

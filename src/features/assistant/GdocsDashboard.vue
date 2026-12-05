@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { useGdocsStore } from '../../stores/gdocs'
 import { useProjectStore } from '../../stores/project'
@@ -102,6 +102,16 @@ onMounted(() => {
   d.checkAccountStatus()
   if (route.query.gdocs_error) d.accountError = String(route.query.gdocs_error)
 })
+
+watch(
+  () => [d.current.documents.length, d.current.revisions.length],
+  ([docCount]) => {
+    if (docCount > 0 && !d.current.tabSummary && !d.summaryLoading && !d.summaryError) {
+      d.summarizeDocsTab()
+    }
+  },
+  { immediate: true }
+)
 </script>
 
 <template>
@@ -229,6 +239,46 @@ onMounted(() => {
     </section>
 
     <template v-else>
+      <!-- AI Analysis Summary of this Google Docs tab -->
+      <section class="panel gh-ai-summary-card" aria-label="AI analysis summary of Google Docs tab">
+        <header class="gh-ai-summary-header">
+          <div class="gh-ai-summary-title">
+            <span class="gh-ai-spark"><Icon name="Sparkles" :size="16" /></span>
+            <div>
+              <div class="gh-title-row">
+                <h2>AI Analysis Summary</h2>
+                <span class="badge blue">AI Suggestion</span>
+              </div>
+              <small class="muted">Summarises linked Google Docs, collaborator revisions, changed sections, and pending writing tasks.</small>
+            </div>
+          </div>
+          <div class="gh-table-tools">
+            <button type="button" class="button secondary gh-compact-btn" :disabled="d.summaryLoading" @click="d.summarizeDocsTab()">
+              <Icon name="RotateCcw" :size="13" />
+              {{ d.summaryLoading ? 'Analysing…' : 'Refresh summary' }}
+            </button>
+            <button type="button" class="button secondary gh-compact-btn" @click="subtab = 'insights'">
+              <Icon name="MessageSquare" :size="13" />
+              Ask follow-up
+            </button>
+          </div>
+        </header>
+
+        <p v-if="d.summaryLoading" class="gh-ai-loading">Syncy AI is analysing your linked Google Docs and section revisions…</p>
+        <div v-else-if="d.summaryError" class="gh-error-banner" role="alert">
+          <span>{{ d.summaryError }}</span>
+          <button type="button" class="text-link" style="margin-left: 10px;" @click="d.summarizeDocsTab()">Retry</button>
+        </div>
+        <div v-else-if="d.current.tabSummary" class="gh-ai-summary-body">
+          <p>{{ d.current.tabSummary.text }}</p>
+          <div v-if="d.current.tabSummary.observations?.length" class="gh-ai-obs-pills">
+            <span v-for="(obs, idx) in d.current.tabSummary.observations" :key="idx" class="gh-obs-chip" :class="obs.kind">
+              <strong>{{ obs.title }}</strong> — {{ obs.detail }}
+            </span>
+          </div>
+        </div>
+      </section>
+
       <nav class="gh-subtabs" aria-label="Documentation tracking sections">
         <button type="button" :class="{ active: subtab === 'overview' }" @click="subtab = 'overview'">
           <Icon name="BarChart3" :size="15" />
