@@ -1,7 +1,7 @@
 -- Seed "Sustainable Campus" and "Design Studio" (projects, tasks, schedule,
 -- availability, and budget expenses) into Supabase for hachiware@gmail.com.
--- Prerequisite: sign up / sign in once as hachiware@gmail.com in the app so
--- auth.users contains that account, then run this script in Supabase SQL Editor.
+-- Safe to re-run even if either project already exists: fills in any missing
+-- tasks, expenses, calendar events, and availability blocks.
 
 do $$
 declare
@@ -35,12 +35,13 @@ begin
     insert into public.projects (name, course, owner_id, due_date, budget, currency)
     values ('Sustainable Campus', 'ENV302 · Group assignment', v_uid, date '2026-12-08', 500.00, 'MYR')
     returning id into v_campus_id;
+  end if;
 
-    insert into public.project_members (project_id, user_id, role)
-    values (v_campus_id, v_uid, 'owner')
-    on conflict (project_id, user_id) do nothing;
+  insert into public.project_members (project_id, user_id, role)
+  values (v_campus_id, v_uid, 'owner')
+  on conflict (project_id, user_id) do nothing;
 
-    -- Tasks (Task Distribution)
+  if not exists (select 1 from public.tasks where project_id = v_campus_id) then
     insert into public.tasks (project_id, title, assignee_id, due_date, status, priority) values
       (v_campus_id, 'Complete student survey analysis', null, date '2026-11-30', 'in_progress', 'high'),
       (v_campus_id, 'Design the final presentation', v_uid, date '2026-12-03', 'in_progress', 'high'),
@@ -52,27 +53,28 @@ begin
       (v_campus_id, 'Outline the final report', null, date '2026-11-28', 'done', 'medium'),
       (v_campus_id, 'Compare case studies', v_uid, date '2026-11-28', 'done', 'medium'),
       (v_campus_id, 'Define project objectives', null, date '2026-11-28', 'done', 'medium');
+  end if;
 
-    -- Expenses (Budget)
+  if not exists (select 1 from public.expenses where project_id = v_campus_id) then
     insert into public.expenses (project_id, paid_by, description, amount, spent_on) values
       (v_campus_id, v_uid, 'Presentation materials', 48.00, date '2026-11-28'),
       (v_campus_id, v_uid, 'Survey printing', 32.00, date '2026-11-29'),
       (v_campus_id, v_uid, 'Prototype supplies', 105.00, date '2026-11-30');
+  end if;
 
-    -- Calendar Events (Schedule)
+  if not exists (select 1 from public.calendar_events where project_id = v_campus_id) then
     insert into public.calendar_events (project_id, title, date, start_time, end_time, kind, location, note, created_by) values
       (v_campus_id, 'Weekly team check-in', date '2026-12-01', '09:00', '10:00', 'team', 'Library · Room 2', 'Share progress and decide the next step.', v_uid),
       (v_campus_id, 'Research & writing', date '2026-12-01', '10:30', '12:00', 'focus', '', 'A quiet block to bring the report together.', v_uid),
       (v_campus_id, 'Design review', date '2026-12-03', '14:00', '15:00', 'team', 'Studio 4', 'Review the presentation with the team.', v_uid),
       (v_campus_id, 'First draft milestone', date '2026-12-04', '11:00', '11:30', 'deadline', '', 'Share a draft for team feedback.', v_uid);
-
-    -- Availability (Schedule availability for hachiware)
-    insert into public.availability (project_id, user_id, date, start_time, end_time, kind, note) values
-      (v_campus_id, v_uid, date '2026-12-01', '13:00', '15:00', 'busy', 'Class: Statistics'),
-      (v_campus_id, v_uid, date '2026-12-03', '09:00', '11:00', 'busy', 'Lecture'),
-      (v_campus_id, v_uid, date '2026-12-02', '14:00', '18:00', 'available', 'Free for group work')
-    on conflict (project_id, user_id, date, start_time) do nothing;
   end if;
+
+  insert into public.availability (project_id, user_id, date, start_time, end_time, kind, note) values
+    (v_campus_id, v_uid, date '2026-12-01', '13:00', '15:00', 'busy', 'Class: Statistics'),
+    (v_campus_id, v_uid, date '2026-12-03', '09:00', '11:00', 'busy', 'Lecture'),
+    (v_campus_id, v_uid, date '2026-12-02', '14:00', '18:00', 'available', 'Free for group work')
+  on conflict (project_id, user_id, date, start_time) do nothing;
 
   -- ===== 2. Design Studio =====
   select id into v_studio_id
@@ -84,9 +86,31 @@ begin
     insert into public.projects (name, course, owner_id, due_date, budget, currency)
     values ('Design Studio', 'DES201 · Team project', v_uid, date '2026-12-15', 200.00, 'MYR')
     returning id into v_studio_id;
+  end if;
 
-    insert into public.project_members (project_id, user_id, role)
-    values (v_studio_id, v_uid, 'owner')
-    on conflict (project_id, user_id) do nothing;
+  insert into public.project_members (project_id, user_id, role)
+  values (v_studio_id, v_uid, 'owner')
+  on conflict (project_id, user_id) do nothing;
+
+  if not exists (select 1 from public.tasks where project_id = v_studio_id) then
+    insert into public.tasks (project_id, title, assignee_id, due_date, status, priority) values
+      (v_studio_id, 'Create moodboard & visual style guide', v_uid, date '2026-12-03', 'done', 'high'),
+      (v_studio_id, 'Sketch user flow & low-fi wireframes', null, date '2026-12-06', 'done', 'high'),
+      (v_studio_id, 'Build interactive Figma prototype', v_uid, date '2026-12-10', 'in_progress', 'high'),
+      (v_studio_id, 'Conduct usability testing with 5 peers', null, date '2026-12-12', 'todo', 'medium'),
+      (v_studio_id, 'Refine accessibility & color contrast', null, date '2026-12-13', 'review', 'medium'),
+      (v_studio_id, 'Prepare final studio critique deck', v_uid, date '2026-12-15', 'todo', 'high');
+  end if;
+
+  if not exists (select 1 from public.expenses where project_id = v_studio_id) then
+    insert into public.expenses (project_id, paid_by, description, amount, spent_on) values
+      (v_studio_id, v_uid, 'Foam board & print proofs', 36.50, date '2026-12-02'),
+      (v_studio_id, v_uid, 'UI icon kit & stock assets', 45.00, date '2026-12-05');
+  end if;
+
+  if not exists (select 1 from public.calendar_events where project_id = v_studio_id) then
+    insert into public.calendar_events (project_id, title, date, start_time, end_time, kind, location, note, created_by) values
+      (v_studio_id, 'Design critique & wireframe check-in', date '2026-12-07', '10:00', '11:00', 'team', 'Design Lab 2', 'Walk through wireframes and align on component hierarchy.', v_uid),
+      (v_studio_id, 'Prototype user testing session', date '2026-12-11', '14:00', '15:30', 'focus', 'Studio 1', 'Run usability tests and capture feedback notes.', v_uid);
   end if;
 end $$;

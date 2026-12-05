@@ -1,5 +1,5 @@
 <script setup>
-import { computed, nextTick, onMounted, ref } from 'vue'
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { useProjectStore } from '../../stores/project'
 import { useCalendarStore } from '../../stores/calendar'
@@ -129,9 +129,31 @@ function saveToProject() {
   window.scrollTo({ top: 0 })
 }
 
+function hydrateDistributedFromProject() {
+  if (s.distributedTasks.length || !s.projectTasks.length || loading.value) return
+  s.distributedTasks = s.projectTasks.map((t) => ({
+    id: t.id,
+    title: t.title,
+    description: t.description || '',
+    owner: t.owner || 'You',
+    due: t.due || s.today,
+    priority: t.priority || 'Medium',
+    effort: t.effort || '2h'
+  }))
+}
+
+watch(
+  () => [s.selected, s.projectTasks.length],
+  () => {
+    if (!hasDocument.value) hydrateDistributedFromProject()
+  }
+)
+
 onMounted(() => {
   if (stage.value === 'analysis' && !s.distributedTasks.length && hasDocument.value) {
     runInitialAnalysis()
+  } else if (!hasDocument.value) {
+    hydrateDistributedFromProject()
   }
 })
 
