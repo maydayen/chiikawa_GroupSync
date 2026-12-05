@@ -20,72 +20,54 @@ const features = [
     featured: true,
     tone: 'blue',
     icon: 'ShieldCheck',
-    problem: 'Are we following the rubric?',
-    problemMeta: 'Uncertain rubric requirements',
-    solution: 'AI Feasibility Check',
-    headline: 'Know before you submit.',
-    shortTag: 'Rubric & draft gap check',
-    summary: 'Compare your draft against the assignment brief and rubric to spot missing sections, risks, and Syncy’s next-step improvements.'
+    problem: 'Missing requirements?',
+    label: 'AI Feasibility',
+    headline: 'Know before you submit.'
   },
   {
     id: 'contribution',
     featured: true,
     tone: 'purple',
     icon: 'Users',
-    problem: "Who's actually contributing?",
-    problemMeta: 'Unclear individual effort',
-    solution: 'Contribution Report',
-    headline: 'Every contribution counts.',
-    shortTag: 'Tasks, GitHub & Docs log',
-    summary: 'See completed tasks, workload distribution, and linked GitHub or Google Docs activity in one shareable team summary.'
+    problem: 'Unequal contributions?',
+    label: 'Contribution Report',
+    headline: 'Every contribution counts.'
   },
   {
     id: 'scheduling',
     featured: false,
     tone: 'mint',
     icon: 'CalendarDays',
-    problem: 'When is everyone free?',
-    problemMeta: 'Conflicting availability',
-    solution: 'Smart Scheduling',
-    headline: 'Find time without the back-and-forth.',
-    shortTag: 'Shared availability & OCR',
-    summary: 'Import timetables, view merged team availability blocks, and propose meeting times when everyone is actually free.'
+    problem: 'Schedule conflicts?',
+    label: 'Scheduling',
+    headline: 'Find time together.'
   },
   {
     id: 'budget',
     featured: false,
     tone: 'amber',
     icon: 'Wallet',
-    problem: 'Who paid for the materials?',
-    problemMeta: 'Unclear shared expenses',
-    solution: 'Budget & Resources',
-    headline: 'Every ringgit, shared transparently.',
-    shortTag: 'Category & member ledger',
-    summary: 'Track shared project budgets, category totals, per-person spending, and expense receipts in one clear ledger.'
+    problem: 'Shared expenses?',
+    label: 'Budget',
+    headline: 'Keep expenses fair.'
   },
   {
     id: 'assistant',
     featured: false,
     tone: 'purple',
     icon: 'Sparkles',
-    problem: 'What should we do next?',
-    problemMeta: 'Uncertain next steps',
-    solution: 'Syncy Assistant',
-    headline: 'Clear next steps, never guesswork.',
-    shortTag: 'Signals & polite nudges',
-    summary: 'Scan workspace risks, break down assignment briefs into tasks, and draft polite check-in nudges when work stalls.'
+    problem: "What's next?",
+    label: 'Syncy',
+    headline: 'A little help along the way.'
   },
   {
     id: 'tasks',
     featured: false,
     tone: 'rose',
     icon: 'Clock3',
-    problem: 'Deadline is approaching!',
-    problemMeta: 'Approaching milestones',
-    solution: 'Task & Milestone Tracking',
-    headline: 'Keep deadlines visible for everyone.',
-    shortTag: 'Board, list & due alerts',
-    summary: 'Organise deliverables across board, list, and calendar views with owners, priorities, and linked progress evidence.'
+    problem: 'Upcoming deadlines',
+    label: 'Tasks',
+    headline: 'Turn plans into progress.'
   }
 ]
 
@@ -151,8 +133,6 @@ async function arrange(targetFeatureId) {
   const moving = !reduced()
   copies.get(previous)?.querySelector('button')?.blur()
 
-  // Batch endpoint measurements before writing animation styles so resizing
-  // a card surface never shifts its siblings.
   const cards = moving ? [...nodes.values()].map(captureCard) : []
   arranging.value = true
   organized.value = next
@@ -161,8 +141,8 @@ async function arrange(targetFeatureId) {
 
   if (moving) {
     const destinations = cards.map(({ el }) => captureCard(el))
-    const duration = next ? 760 : 540
-    const stagger = next ? 16 : 8
+    const duration = next ? 720 : 520
+    const stagger = next ? 14 : 8
     const started = document.timeline.currentTime
 
     function animate(el, frames, timing) {
@@ -190,7 +170,7 @@ async function arrange(targetFeatureId) {
       animate(surface, [card.shape, end.shape], timing)
     })
 
-    const textTiming = { duration: 380, easing: 'linear' }
+    const textTiming = { duration: 360, easing: 'linear' }
     animate(copies.get(previous), [{ opacity: 1 }, { opacity: 0, offset: 0.5 }, { opacity: 0 }], textTiming)
     animate(copies.get(next), [{ opacity: 0 }, { opacity: 0, offset: 0.5 }, { opacity: 1 }], textTiming)
     await Promise.allSettled(animations.map((animation) => animation.finished))
@@ -234,7 +214,7 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="welcome-page welcome-premium">
-    <section class="gs-stage" :class="{ organized, arranging }" aria-label="Interactive Synkita product showcase">
+    <section class="gs-stage" :class="{ organized, arranging }" aria-label="Synkita product preview">
       <nav class="gs-nav" aria-label="Welcome navigation">
         <RouterLink to="/" class="gs-wordmark">
           <SynkitaLogo :size="24" />
@@ -257,17 +237,14 @@ onBeforeUnmount(() => {
         :aria-hidden="organized !== mode"
         :inert="arranging || organized !== mode"
       >
-        <span class="gs-eyebrow">
-          <span></span>
-          {{ mode ? 'Built for real group assignments.' : 'A little less chaos. A lot more together.' }}
-        </span>
+        <span class="gs-eyebrow"><span></span>A little less chaos. A lot more together.</span>
         <h1 v-if="!mode">Less chaos.<br /><span>More together.</span></h1>
-        <h1 v-else>Beyond getting <span>organised.</span></h1>
+        <h1 v-else>Everything <span>in sync.</span></h1>
         <p>
           {{
             mode
-              ? 'Fairer teamwork. Clearer requirements. Better progress.'
-              : "See how Synkita turns group assignment confusion into rubric clarity, transparent contributions, and calm progress."
+              ? 'One workspace. Better teamwork.'
+              : 'Fairer teamwork. Clearer requirements. Less stress.'
           }}
         </p>
         <div class="gs-actions">
@@ -285,19 +262,10 @@ onBeforeUnmount(() => {
         </div>
       </div>
 
-      <div class="gs-workspace-frame" :class="{ visible: organized }" aria-hidden="true">
-        <div>
-          <span class="gs-mini-brand">
-            <SynkitaLogo :size="17" />
-            Synkita.
-          </span>
-          <span>INTERACTIVE PRODUCT SHOWCASE</span>
-          <span class="gs-frame-state">Click any capability to explore</span>
-        </div>
-      </div>
+      <div class="gs-workspace-frame" :class="{ visible: organized }" aria-hidden="true"></div>
 
       <div id="gs-workspace" class="gs-deck" :aria-busy="arranging">
-        <div class="gs-feature-rail" :role="organized ? 'tablist' : undefined" aria-label="Synkita capabilities">
+        <div class="gs-feature-strip" :role="organized ? 'tablist' : undefined" aria-label="Synkita features">
           <article
             v-for="item in features"
             :key="item.id"
@@ -318,14 +286,8 @@ onBeforeUnmount(() => {
                 :aria-selected="organized ? activeFeature === item.id : undefined"
                 @click="onCardClick(item.id)"
               >
-                <div class="gs-card-title">
-                  <span class="gs-card-icon"><Icon :name="item.icon" :size="16" /></span>
-                  <div class="gs-card-text">
-                    <strong>{{ organized ? item.solution : item.problem }}</strong>
-                    <span>{{ organized ? item.shortTag : item.problemMeta }}</span>
-                  </div>
-                  <span v-if="organized && item.featured" class="gs-core-tag">Core</span>
-                </div>
+                <span class="gs-card-icon"><Icon :name="item.icon" :size="15" /></span>
+                <strong>{{ organized ? item.label : item.problem }}</strong>
               </button>
             </div>
           </article>
@@ -338,18 +300,18 @@ onBeforeUnmount(() => {
 
       <div class="gs-syncy">
         <Otter :state="arranging ? 'thinking' : organized ? 'success' : 'normal'" />
-        <span>{{ organized ? 'Explore each capability.' : 'A little help from Syncy.' }}</span>
+        <span>A little help from Syncy.</span>
       </div>
 
       <p class="sr-only" role="status">
         {{
           arranging
             ? organized
-              ? 'Transforming group assignment problems into Synkita solutions.'
-              : 'Returning to the opening problem view.'
+              ? 'Transforming challenges into Synkita features.'
+              : 'Returning to opening view.'
             : organized
-              ? 'Interactive product showcase open. Select any capability card to explore AI Feasibility Check, Contribution Report, Smart Scheduling, Budget and Resources, Syncy Assistant, and Task Tracking.'
-              : 'Six common group assignment challenges ready to transform.'
+              ? 'Product showcase open. Choose a feature tab to preview.'
+              : 'Six group project challenges ready to explore.'
         }}
       </p>
     </section>
