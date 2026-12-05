@@ -1,6 +1,100 @@
 <template>
   <button type="button" class="otter-button" :aria-label="`Syncy: ${status}. Activate to replay reaction`" @click="react">
-  <svg class="sync-otter" :class="[`mood-${status}`, { moving: animated }]" :style="{ '--pebble': palette[status] || palette.normal }" viewBox="-12 -20 304 350" aria-hidden="true">
+  <svg
+    v-if="variant === 'habitat'"
+    class="sync-otter habitat-syncy"
+    :class="[
+      `mood-${status}`,
+      `pose-${pose}`,
+      {
+        moving: animated,
+        'is-waving': waving,
+        'is-focused-email': focusedField === 'email',
+        'is-focused-password': focusedField === 'password',
+        'is-password-visible': focusedField === 'password' && passwordVisible,
+        'has-error': hasError,
+        'has-notice': hasNotice
+      }
+    ]"
+    viewBox="-12 -20 304 350"
+    aria-hidden="true"
+  >
+    <g :key="revision" class="habitat-idle">
+      <g class="tail" stroke="#19274E" stroke-width="5" stroke-linejoin="round">
+        <path d="M172 276 Q226 270 238 232 Q246 212 258 225 Q274 248 252 280 Q228 304 176 297Z" fill="#46588F"/>
+        <path d="M212 274 Q238 262 253 236 Q257 252 248 268 Q232 283 208 286Z" fill="#273867" stroke="none"/>
+      </g>
+      <g class="greeting-paw">
+        <path d="M195 202 Q226 196 248 175 Q262 162 272 172 Q280 184 260 202 Q236 220 198 218Z" fill="#46588F" stroke="#19274E" stroke-width="5.5" stroke-linejoin="round"/>
+        <ellipse cx="255" cy="180" rx="5.5" ry="4.5" transform="rotate(-28 255 180)" fill="#6C81BD" opacity="0.72"/>
+        <path d="M258 170 L254 174 M264 176 L259 179" stroke="#19274E" stroke-width="2.6" stroke-linecap="round"/>
+      </g>
+      <path d="M91 164 Q66 196 66 250 Q66 300 140 300 Q214 300 214 250 Q214 196 189 164Z" fill="#35477F" stroke="#19274E" stroke-width="6"/>
+      <path d="M176 176 Q198 202 200 245 Q194 210 174 184Z" fill="#475B96" opacity="0.55"/>
+      <ellipse cx="140" cy="242" rx="51" ry="47" fill="#F8F3EA"/>
+      <g class="hind-paws" fill="#46588F" stroke="#19274E" stroke-width="5">
+        <ellipse cx="95" cy="294" rx="22" ry="12" transform="rotate(-7 95 294)"/>
+        <ellipse cx="185" cy="294" rx="22" ry="12" transform="rotate(7 185 294)"/>
+        <path d="M85 295 L89 289 M95 296 L97 289 M195 295 L191 289 M185 296 L183 289" fill="none" stroke-width="3" stroke-linecap="round"/>
+      </g>
+      <g class="planner" transform="translate(88, 200) rotate(-7 28 32)">
+        <rect x="4" y="5" width="56" height="68" rx="8" fill="#19274E" opacity="0.14"/>
+        <rect x="5" y="4" width="56" height="66" rx="7" fill="#FFFDF8" stroke="#19274E" stroke-width="3.5"/>
+        <path d="M56 12 V62 M11 66 H53" stroke="#D5DFEE" stroke-width="1.8" stroke-linecap="round"/>
+        <rect x="0" y="0" width="54" height="64" rx="7" fill="#274986" stroke="#19274E" stroke-width="4"/>
+        <rect x="0" y="0" width="10" height="64" rx="5" fill="#1E386A" stroke="#19274E" stroke-width="4"/>
+        <rect x="43" y="1" width="4" height="62" rx="1.5" fill="#E3C387"/>
+        <path d="M18 20 H36 M18 29 H31" stroke="#DCE8FC" stroke-width="2.6" stroke-linecap="round" opacity="0.88"/>
+        <circle cx="21" cy="43" r="3.5" fill="#77B3FA"/>
+        <path d="M28 43 H37" stroke="#A6C4F0" stroke-width="2.2" stroke-linecap="round" opacity="0.8"/>
+        <path d="M29 64 V75 L33.5 71.5 L38 75 V64Z" fill="#E39A6D" stroke="#19274E" stroke-width="2.2" stroke-linejoin="round"/>
+      </g>
+      <g class="paw left-paw">
+        <ellipse cx="83" cy="238" rx="25" ry="15" transform="rotate(-24 83 238)" fill="#46588F" stroke="#19274E" stroke-width="5.5"/>
+        <path d="M92 232 L100 230" stroke="#19274E" stroke-width="3.5" stroke-linecap="round"/>
+      </g>
+      <g class="head">
+        <path d="M51 65 Q37 54 24 65 Q8 82 31 99 Q20 125 28 150 Q40 185 140 185 Q240 185 252 150 Q260 125 249 99 Q272 82 256 65 Q243 54 229 65 Q198 17 140 17 Q82 17 51 65Z" fill="#33457F" stroke="#19274E" stroke-width="6" stroke-linejoin="round"/>
+        <path d="M141 20 Q199 22 229 68 Q244 61 253 68 Q266 81 245 94Z" fill="#5367A1"/>
+        <path d="M29 123 Q53 114 80 128 Q104 140 121 123 Q140 103 159 123 Q176 140 200 128 Q227 114 251 123 Q257 156 229 170 Q200 184 140 182 Q80 184 51 170 Q23 156 29 123Z" fill="#F8F3EA"/>
+        <ellipse cx="64" cy="148" rx="10" ry="5.5" fill="#E48F96" opacity="0.24"/>
+        <ellipse cx="216" cy="148" rx="10" ry="5.5" fill="#E48F96" opacity="0.24"/>
+        <g class="brows" stroke="#F8F3EA" stroke-width="7" stroke-linecap="round">
+          <path v-if="status === 'thinking'" d="M85 75 L98 79 M182 77 H195"/>
+          <path v-else-if="hasError" d="M84 82 Q91 77 98 79 M182 79 Q189 77 196 82"/>
+          <path v-else-if="pose === 'signup' || hasNotice" d="M85 77 Q91.5 73 98 77 M182 77 Q188.5 73 195 77"/>
+          <path v-else d="M85 79 H98 M182 79 H195"/>
+        </g>
+        <g class="eyes" fill="#F8F3EA">
+          <ellipse cx="92" cy="105" rx="7" ry="11"/>
+          <ellipse cx="188" cy="105" rx="7" ry="11"/>
+        </g>
+        <g class="glasses" fill="none">
+          <circle cx="92" cy="105" r="20" fill="#FFFFFF" fill-opacity="0.13" stroke="#E5C78E" stroke-width="3.2"/>
+          <circle cx="188" cy="105" r="20" fill="#FFFFFF" fill-opacity="0.13" stroke="#E5C78E" stroke-width="3.2"/>
+          <path d="M112 103 Q140 96 168 103" stroke="#E5C78E" stroke-width="3" stroke-linecap="round"/>
+          <path d="M72 102 L42 95 M208 102 L238 95" stroke="#E5C78E" stroke-width="2.6" stroke-linecap="round"/>
+          <path class="lens-glint" d="M79 97 L87 89 M175 97 L183 89" stroke="#FFFFFF" stroke-opacity="0.45" stroke-width="2.2" stroke-linecap="round"/>
+        </g>
+        <path d="M126 132 Q140 126 154 132 Q158 137 146 147 Q140 152 134 147 Q122 137 126 132Z" fill="#19274E"/>
+        <g fill="none" stroke="#19274E" stroke-width="4.8" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M48 145 L66 140 M54 157 L70 149 M232 145 L214 140 M226 157 L210 149"/>
+          <template v-if="status === 'thinking'">
+            <path d="M128 160 Q140 164 152 158"/>
+          </template>
+          <template v-else-if="pose === 'signup' || hasNotice">
+            <path d="M116 153 Q140 182 164 153 Q140 162 116 153Z" fill="#19274E" stroke-width="3.5"/>
+            <path d="M128 164 Q140 159 152 164 Q146 171 140 171 Q134 171 128 164Z" fill="#DC7A82" stroke="none"/>
+          </template>
+          <template v-else>
+            <path d="M140 148 V157" stroke-width="4.2"/>
+            <path d="M113 153 Q140 175 167 153"/>
+          </template>
+        </g>
+      </g>
+    </g>
+  </svg>
+  <svg v-else class="sync-otter" :class="[`mood-${status}`, { moving: animated }]" :style="{ '--pebble': palette[status] || palette.normal }" viewBox="-12 -20 304 350" aria-hidden="true">
     <g :key="revision" class="floating">
       <g class="tail" stroke="#19274E" stroke-width="5" stroke-linejoin="round">
         <path d="M170 271 Q224 263 231 221 Q238 199 251 213 Q272 238 252 273 Q229 302 175 293Z" fill="#46588F"/>
@@ -51,16 +145,52 @@
   </button>
 </template>
 <script setup>
-import { ref, watch } from 'vue'
+import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 const props = defineProps({
   status: { type: String, default: 'normal' },
   animated: { type: Boolean, default: true },
-  notificationKey: { type: [String, Number], default: 0 }
+  notificationKey: { type: [String, Number], default: 0 },
+  variant: { type: String, default: 'default' },
+  pose: { type: String, default: 'signin' },
+  focusedField: { type: String, default: '' },
+  passwordVisible: { type: Boolean, default: false },
+  hasError: { type: Boolean, default: false },
+  hasNotice: { type: Boolean, default: false }
 })
 const emit = defineEmits(['activate'])
 const revision = ref(0)
-watch(() => [props.status, props.notificationKey], () => revision.value++)
-function react() { revision.value++; emit('activate', props.status) }
+const waving = ref(false)
+let waveTimer
+
+function triggerWave() {
+  if (!props.animated || props.variant !== 'habitat') return
+  waving.value = false
+  clearTimeout(waveTimer)
+  requestAnimationFrame(() => {
+    waving.value = true
+    waveTimer = setTimeout(() => { waving.value = false }, 1850)
+  })
+}
+
+onMounted(() => {
+  if (props.variant === 'habitat') triggerWave()
+})
+
+onBeforeUnmount(() => clearTimeout(waveTimer))
+
+watch(() => [props.status, props.notificationKey], () => {
+  if (props.variant !== 'habitat') revision.value++
+})
+
+watch(() => props.pose, (next, prev) => {
+  if (props.variant === 'habitat' && next !== prev) triggerWave()
+})
+
+function react() {
+  if (props.variant === 'habitat') triggerWave()
+  else revision.value++
+  emit('activate', props.status)
+}
 const palette = { normal: '#477CF5', thinking: '#9254F4', success: '#16B86A', warning: '#FFB000', urgent: '#F32342', resting: '#96A1B5' }
 </script>
 <style scoped>
@@ -85,6 +215,35 @@ const palette = { normal: '#477CF5', thinking: '#9254F4', success: '#16B86A', wa
 .moving.mood-resting .floating { animation: breathe 4s ease-in-out infinite; }
 .moving.mood-success .left-paw { transform-origin: right bottom; animation: wave .65s ease-in-out 3; }
 .moving.mood-urgent .steam { transform-box: fill-box; transform-origin: center; animation: emphasize .55s ease-in-out 4; }
+
+/* Habitat assistant variant: grounded posture, natural blinking, calm breathing, opening wave, and form reactions */
+.habitat-syncy { max-width: none; }
+.habitat-syncy .habitat-idle { transform-box: fill-box; transform-origin: center bottom; }
+.habitat-syncy .head,
+.habitat-syncy .brows,
+.habitat-syncy .eyes,
+.habitat-syncy .greeting-paw,
+.habitat-syncy .planner { transition: transform .36s cubic-bezier(.22, 1, .36, 1); }
+.habitat-syncy .greeting-paw { transform-box: view-box; transform-origin: 196px 206px; }
+.habitat-syncy .brows { transform-box: fill-box; transform-origin: center; }
+.habitat-syncy .planner { transform-box: fill-box; transform-origin: center; }
+.habitat-syncy.moving .habitat-idle { animation: habitat-breathe 4.8s ease-in-out infinite; }
+.habitat-syncy.moving .tail { animation: habitat-tail 5.6s ease-in-out infinite; }
+.habitat-syncy.moving .eyes { animation: habitat-blink 5.4s ease-in-out infinite; }
+.habitat-syncy.moving.is-waving .greeting-paw { animation: habitat-wave 1.8s cubic-bezier(.25, .8, .25, 1) 1; }
+.habitat-syncy.pose-signup .greeting-paw { transform: rotate(-7deg); }
+.habitat-syncy.pose-signup .head { transform: rotate(1.5deg); }
+.habitat-syncy.is-focused-email .head { transform: rotate(3.5deg) translateY(-1px); }
+.habitat-syncy.is-focused-email .brows { transform: translateY(-2px); }
+.habitat-syncy.is-focused-email .greeting-paw { transform: rotate(-4deg); }
+.habitat-syncy.is-focused-password .head { transform: rotate(-2.5deg); }
+.habitat-syncy.is-focused-password:not(.is-password-visible) .eyes { transform: translateY(-2.5px) scaleY(.88); }
+.habitat-syncy.is-focused-password.is-password-visible .brows { transform: translateY(-2.5px); }
+.habitat-syncy.mood-thinking .head { transform: rotate(-4deg); }
+.habitat-syncy.has-error .head { transform: rotate(-2deg) translateY(1px); }
+.habitat-syncy.has-notice .head { transform: rotate(2deg) translateY(-1px); }
+.habitat-syncy.has-notice .greeting-paw { transform: rotate(-8deg); }
+
 @keyframes wave { 0%,100% { transform: rotate(0); } 50% { transform: rotate(45deg) translateY(-13px); } }
 @keyframes float { 0%,100% { transform: translateY(0); } 50% { transform: translateY(-7px); } }
 @keyframes wag { 0%,100% { transform: rotate(-3deg); } 50% { transform: rotate(7deg); } }
@@ -97,5 +256,9 @@ const palette = { normal: '#477CF5', thinking: '#9254F4', success: '#16B86A', wa
 @keyframes alarm { 0%,100% { transform: translateX(0); } 25% { transform: translate(-8px,-9px) rotate(-3deg); } 75% { transform: translate(8px,-2px) rotate(3deg); } }
 @keyframes emphasize { 0%,100% { transform: scale(1); } 50% { transform: scale(1.1); } }
 @keyframes breathe { 0%,100% { transform: scale(1); } 50% { transform: scale(1.015,.99); } }
-@media (prefers-reduced-motion: reduce) { .sync-otter * { animation: none !important; } }
+@keyframes habitat-breathe { 0%,100% { transform: scaleY(1) translateY(0); } 50% { transform: scaleY(1.012) translateY(-1.5px); } }
+@keyframes habitat-tail { 0%,100% { transform: rotate(-1.5deg); } 50% { transform: rotate(2.5deg); } }
+@keyframes habitat-blink { 0%,46%,50%,100% { transform: scaleY(1); } 48% { transform: scaleY(.08); } }
+@keyframes habitat-wave { 0% { transform: rotate(0); } 22% { transform: rotate(-14deg); } 42% { transform: rotate(4deg); } 64% { transform: rotate(-12deg); } 84% { transform: rotate(2deg); } 100% { transform: rotate(0); } }
+@media (prefers-reduced-motion: reduce) { .sync-otter * { animation: none !important; transition: none !important; } }
 </style>

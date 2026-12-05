@@ -1,6 +1,6 @@
 // Login-only adapter over the application's existing Supabase client.
 export async function submitLogin(client, mode, { email, password, redirectTo }) {
-  if (!client) throw new Error('Account sign-in is not configured in this preview. You can still explore the demo.')
+  if (!client) throw new Error('Account sign-in is not configured yet. Please connect authentication to continue.')
   let result
   if (mode === 'reset') {
     result = await client.auth.resetPasswordForEmail(email.trim(), { redirectTo: `${redirectTo}?mode=recovery` })
