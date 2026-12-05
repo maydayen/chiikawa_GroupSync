@@ -42,7 +42,7 @@ test('meetings propose seeds pending responses and confirm/reject updates them',
   assert.ok(responses.every((r) => r.response === 'pending'))
 
   await meetings.respond(meeting.id, 'confirmed')
-  const mine = meetings.responses.find((r) => r.meetingId === meeting.id && r.userId === 'me')
+  const mine = meetings.responses.find((r) => r.meetingId === meeting.id && r.userId === 'You')
   assert.ok(mine, 'a response row exists for the acting user')
   assert.equal(mine.response, 'confirmed')
 

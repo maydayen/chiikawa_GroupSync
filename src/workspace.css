@@ -469,3 +469,13 @@ body:has(.workspace-shell){background:#f4f5f7}
 .team-block.some-free .team-slot-initials i{background:#fef9c2;color:#854d0e}
 
 .team-block.none{cursor:not-allowed;opacity:.85}
+
+/* Pending meeting proposals on the calendar */
+.calendar-event.pending{border:1.5px dashed #a78bfa;background:#f5f0fe;opacity:.85}
+.calendar-event.pending strong{color:#6d5b9b}
+.pending-badge{font-size:.55rem;font-style:normal;color:#8470aa;background:#ece5fa;border-radius:4px;padding:2px 6px;display:inline-block;width:fit-content}
+.agenda-item .pending-badge{margin-top:5px}
+.reschedule-row{display:grid;grid-template-columns:1fr 1fr auto;gap:6px;align-items:end}
+.reschedule-row input{font-size:11px;padding:6px 8px;border:1px solid #dbe4ef;border-radius:7px;background:#fff;width:100%}
+.meeting-btn.suggest{color:#5b4a8a;border-color:#d6d0ea}
+.meeting-btn.suggest:hover{background:#f5f2fc}
