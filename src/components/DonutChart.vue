@@ -1,16 +1,20 @@
 <script setup>
-import {computed} from 'vue'
+import {computed, ref} from 'vue'
 const props=defineProps({
  title:{type:String,default:'Team Budget by Category'},
  // items: [{label, value}] — value in RM
  items:{type:Array,default:()=>[]},
- // total budget shown in the donut hole; optional
  centerLabel:{type:String,default:'Total spent'},
- centerValue:{type:String,default:''}
+ centerValue:{type:String,default:''},
+ // currently selected category (highlighted), or ''
+ activeCategory:{type:String,default:''},
+ total:{type:Number,default:0}
 })
+const emit=defineEmits(['select'])
 const PALETTE=['#9FD682','#7DA6F0','#FF93A5','#FFE169','#C5B4E3','#63CCC9']
 const TAU=Math.PI*2,SIZE=220,CX=SIZE/2,CY=SIZE/2,R=88,INNER=56
 const GAP_ANGLE=0.028 // radians of white gap between slices
+const hover=ref('')
 
 const slices=computed(()=>{
  const items=props.items.filter(i=>Number(i.value)>0)
@@ -37,7 +41,9 @@ const slices=computed(()=>{
   }
  })
 })
+const overallTotal=computed(()=>props.total||props.items.reduce((t,i)=>t+i.value,0))
 function money(v){return 'RM '+Number(v).toFixed(2)}
+function pick(label){emit('select',label)}
 </script>
 <template>
  <div class="donut-widget">
@@ -51,19 +57,26 @@ function money(v){return 'RM '+Number(v).toFixed(2)}
       <text :x="CX" :y="CY" text-anchor="middle" class="donut-center-label">No data yet</text>
      </g>
      <g v-else>
-      <path v-for="(s,i) in slices" :key="i" :d="s.path" :fill="s.color"/>
+      <path v-for="(s,i) in slices" :key="i" :d="s.path" :fill="s.color" class="donut-slice"
+        :class="{active:activeCategory===s.label, dim:hover&&hover!==s.label}"
+        @click="pick(s.label)" @mouseenter="hover=s.label" @mouseleave="hover=''">
+       <title>{{s.label}} · {{money(s.value)}} ({{s.percent}}%) — click to filter</title>
+      </path>
       <g v-for="(s,i) in slices" :key="'l'+i">
-       <text v-if="s.showLabel" :x="s.labelX" :y="s.labelY+4" text-anchor="middle" class="donut-slice-label">{{s.percent}}%</text>
+       <text v-if="s.showLabel" :x="s.labelX" :y="s.labelY+4" text-anchor="middle" class="donut-slice-label" style="pointer-events:none">{{s.percent}}%</text>
       </g>
       <text :x="CX" :y="CY-4" text-anchor="middle" class="donut-center-label">{{centerLabel}}</text>
-      <text :x="CX" :y="CY+14" text-anchor="middle" class="donut-center-value">{{centerValue||money(items.reduce((t,i)=>t+i.value,0))}}</text>
+      <text :x="CX" :y="CY+14" text-anchor="middle" class="donut-center-value">{{centerValue||money(overallTotal)}}</text>
      </g>
     </svg>
    </div>
    <ul class="donut-legend">
-    <li v-for="(s,i) in slices" :key="i">
+    <li v-for="(s,i) in slices" :key="i" class="donut-legend-row"
+      :class="{active:activeCategory===s.label, dim:hover&&hover!==s.label}"
+      @click="pick(s.label)" @mouseenter="hover=s.label" @mouseleave="hover=''">
      <span class="donut-dot" :style="{background:s.color}"></span>
      <span class="donut-name">{{s.label}}</span>
+     <span class="donut-pct">{{s.percent}}%</span>
      <strong class="donut-value">{{money(s.value)}}</strong>
     </li>
     <li v-if="!slices.length" class="donut-empty">No expenses recorded yet.</li>
