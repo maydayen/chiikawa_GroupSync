@@ -1,9 +1,14 @@
 <script setup>
 import { ref, computed } from 'vue'
 import { useProjectStore } from '../../stores/project'
+import { useGithubStore } from '../../stores/github'
+import { useGdocsStore } from '../../stores/gdocs'
+import { taskCodeFor } from '../../stores/githubAnalytics'
 import Icon from '../../components/Icon.vue'
 
 const s = useProjectStore()
+const g = useGithubStore()
+const gd = useGdocsStore()
 
 const viewMode = ref('board')
 const showForm = ref(false)
@@ -31,6 +36,38 @@ const due = ref('2026-12-04')
 const priority = ref('Medium')
 const statusInput = ref('To do')
 const tagInput = ref('')
+const linkCommitSha = ref('')
+const linkPrNumber = ref('')
+const linkBranch = ref('')
+
+const editingEvidence = computed(() =>
+  editingId.value !== null ? g.taskEvidenceById[editingId.value] || null : null
+)
+
+function taskEvidence(task) {
+  return g.taskEvidenceById[task.id] || null
+}
+
+function docsEvidence(task) {
+  return gd.taskEvidenceById[task.id] || null
+}
+
+function getTaskCode(task) {
+  return g.taskEvidenceById[task.id]?.taskCode || taskCodeFor(task)
+}
+
+function attachManualGithubLink() {
+  if (editingId.value === null) return
+  if (!linkCommitSha.value && !linkPrNumber.value && !linkBranch.value.trim()) return
+  g.linkTaskManually(editingId.value, {
+    commitSha: linkCommitSha.value,
+    prNumber: linkPrNumber.value,
+    branch: linkBranch.value.trim()
+  })
+  linkCommitSha.value = ''
+  linkPrNumber.value = ''
+  linkBranch.value = ''
+}
 
 const priorityRank = { High: 1, Medium: 2, Low: 3 }
 
@@ -244,6 +281,9 @@ function removeTask(task) {
 function resetForm() {
   title.value = ''
   editingId.value = null
+  linkCommitSha.value = ''
+  linkPrNumber.value = ''
+  linkBranch.value = ''
   showForm.value = false
 }
 </script>
@@ -353,6 +393,43 @@ function resetForm() {
         Tags (comma-separated, optional)
         <input v-model="tagInput" placeholder="e.g. Design, Research, Report" />
       </label>
+      <div v-if="editingId !== null" class="span-all cu-github-edit-box">
+        <div class="cu-github-edit-head">
+          <strong><Icon name="GitBranch" :size="14" /> GitHub Evidence ({{ getTaskCode({ id: editingId }) }})</strong>
+          <RouterLink to="/assistant?tab=github" class="text-link">Open GitHub tracker</RouterLink>
+        </div>
+        <div v-if="editingEvidence?.hasEvidence" class="cu-github-evidence-detail">
+          <div v-if="editingEvidence.branches.length"><strong>Branch:</strong> <code>{{ editingEvidence.branches.join(', ') }}</code></div>
+          <div v-if="editingEvidence.commits.length">
+            <strong>Commits:</strong> {{ editingEvidence.commits.map(c => c.message.split('\n')[0]).join(' · ') }}
+          </div>
+          <div v-if="editingEvidence.pullRequests.length">
+            <strong>Pull Requests:</strong>
+            <span v-for="pr in editingEvidence.pullRequests" :key="pr.number" class="cu-gh-badge">
+              PR #{{ pr.number }} ({{ pr.status }})
+            </span>
+          </div>
+          <div v-if="editingEvidence.filesModified.length">
+            <strong>Files modified:</strong> <code>{{ editingEvidence.filesModified.join(', ') }}</code>
+          </div>
+        </div>
+        <p v-else class="muted" style="margin: 6px 0;">
+          No automatic GitHub match yet. Include <code>{{ getTaskCode({ id: editingId }) }}</code> in a commit or branch name, or link manually below:
+        </p>
+        <div v-if="g.current.repository" class="cu-github-manual-row">
+          <select v-model="linkCommitSha" aria-label="Link commit">
+            <option value="">Select commit…</option>
+            <option v-for="c in g.current.commits" :key="c.sha" :value="c.sha">{{ c.sha.slice(0, 7) }} · {{ c.message.slice(0, 42) }}</option>
+          </select>
+          <select v-model="linkPrNumber" aria-label="Link pull request">
+            <option value="">Select PR…</option>
+            <option v-for="pr in g.current.pullRequests" :key="pr.number" :value="pr.number">#{{ pr.number }} · {{ pr.title.slice(0, 42) }}</option>
+          </select>
+          <input v-model="linkBranch" type="text" placeholder="Branch name…" />
+          <button type="button" class="button secondary" @click="attachManualGithubLink">Link</button>
+        </div>
+        <small class="muted">GitHub activity records evidence only — tasks are only marked Complete when confirmed by a team member.</small>
+      </div>
       <div class="form-actions">
         <button type="button" class="button secondary" @click="resetForm">Cancel</button>
         <button class="button primary">{{ editingId !== null ? 'Save changes' : 'Add task' }}</button>
@@ -402,8 +479,33 @@ function resetForm() {
             </div>
 
             <h3 class="cu-card-title" :class="{ done: t.status === 'Done' }">
+              <span class="cu-task-code">{{ getTaskCode(t) }}</span>
               {{ t.title }}
             </h3>
+
+            <div v-if="taskEvidence(t)?.hasEvidence" class="cu-gh-evidence-strip">
+              <span v-if="taskEvidence(t).branches[0]" class="cu-gh-badge">
+                <Icon name="GitBranch" :size="11" /> {{ taskEvidence(t).branches[0] }}
+              </span>
+              <span v-for="pr in taskEvidence(t).pullRequests" :key="pr.number" class="cu-gh-badge pr">
+                PR #{{ pr.number }} · {{ pr.status }}
+              </span>
+              <span v-if="taskEvidence(t).commits.length" class="cu-gh-badge">
+                {{ taskEvidence(t).commits.length }} commit(s)
+              </span>
+            </div>
+
+            <div v-if="docsEvidence(t)?.hasEvidence" class="cu-gh-evidence-strip">
+              <span class="cu-gh-badge">
+                <Icon name="FileText" :size="11" /> {{ docsEvidence(t).documentTitle || 'Google Doc' }}
+              </span>
+              <span v-if="docsEvidence(t).sectionName" class="cu-gh-badge pr">
+                {{ docsEvidence(t).sectionName }}
+              </span>
+              <span v-if="docsEvidence(t).revisions.length" class="cu-gh-badge">
+                {{ docsEvidence(t).revisions.length }} rev(s)
+              </span>
+            </div>
 
             <div class="cu-tags">
               <span
@@ -509,8 +611,17 @@ function resetForm() {
           <tr v-for="t in filteredTasks" :key="t.id">
             <td>
               <strong :style="t.status === 'Done' ? 'text-decoration: line-through; opacity: 0.65;' : ''">
+                <span class="cu-task-code">{{ getTaskCode(t) }}</span>
                 {{ t.title }}
               </strong>
+              <div v-if="taskEvidence(t)?.hasEvidence" class="cu-gh-evidence-strip" style="margin-top: 5px; margin-bottom: 0;">
+                <span v-for="pr in taskEvidence(t).pullRequests" :key="pr.number" class="cu-gh-badge pr">
+                  PR #{{ pr.number }} · {{ pr.status }}
+                </span>
+                <span v-if="taskEvidence(t).commits.length" class="cu-gh-badge">
+                  {{ taskEvidence(t).commits.length }} commit(s)
+                </span>
+              </div>
             </td>
             <td>{{ t.owner }}</td>
             <td>
@@ -634,4 +745,13 @@ function resetForm() {
 .group-switcher-pill { appearance: none; border: 1px solid #d5dcdf; background: #ffffff; color: #2b3438; border-radius: 6px; padding: 6px 12px; font-size: 12px; font-weight: 500; line-height: 1.2; cursor: pointer; transition: all 0.15s ease; }
 .group-switcher-pill:hover { background: #f3f6f7; border-color: #b8c2c7; }
 .group-switcher-pill.active { background: #2b3438; color: #ffffff; border-color: #2b3438; font-weight: 600; }
+.cu-task-code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; font-weight: 600; color: #475569; background: #f1f5f9; padding: 1px 5px; border-radius: 4px; margin-right: 5px; }
+.cu-gh-evidence-strip { display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 10px; }
+.cu-gh-badge { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; font-weight: 600; padding: 2px 7px; border-radius: 5px; background: #eef3f8; color: #334e6f; }
+.cu-gh-badge.pr { background: #e8f1ff; color: #2259a2; }
+.cu-github-edit-box { border: 1px solid #dce5ee; border-radius: 9px; padding: 14px; background: #f8fafd; display: grid; gap: 8px; font-size: 12px; }
+.cu-github-edit-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.cu-github-evidence-detail { display: grid; gap: 5px; }
+.cu-github-manual-row { display: grid; grid-template-columns: 1fr 1fr 1fr auto; gap: 8px; }
+@media (max-width: 760px) { .cu-github-manual-row { grid-template-columns: 1fr; } }
 </style>

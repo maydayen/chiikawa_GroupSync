@@ -1,15 +1,22 @@
 <script setup>
-import {computed, ref} from 'vue'
-import {useRouter} from 'vue-router'
+import {computed, ref, watch} from 'vue'
+import {useRoute, useRouter} from 'vue-router'
 import Otter from '../../components/Otter.vue'
 import Panel from '../../components/Panel.vue'
 import Icon from '../../components/Icon.vue'
+import GithubDashboard from './GithubDashboard.vue'
+import GdocsDashboard from './GdocsDashboard.vue'
 import {useProjectStore} from '../../stores/project'
 import {useCalendarStore} from '../../stores/calendar'
+import {useGithubStore} from '../../stores/github'
+import {useGdocsStore} from '../../stores/gdocs'
 import {verifySubmission, fetchProjectSignals, requestNudgeDraft, requestProgressSummary, refineTasksInConversation} from '../../services/gemini'
 import {shiftDay} from '../meetings/calendar'
 import './assistant.css'
-const s=useProjectStore(),calendar=useCalendarStore(),router=useRouter()
+const s=useProjectStore(),calendar=useCalendarStore(),githubStore=useGithubStore(),gdocsStore=useGdocsStore(),route=useRoute(),router=useRouter()
+const activeSection=ref(route.query.tab==='github'?'github':route.query.tab==='docs'?'docs':'assistant')
+watch(()=>route.query.tab,tab=>{if(tab==='github')activeSection.value='github';else if(tab==='docs')activeSection.value='docs';else if(tab==='assistant')activeSection.value='assistant'})
+function selectSection(section){activeSection.value=section;router.replace({path:'/assistant',query:section==='assistant'?{}:{tab:section}})}
 const preview=ref('')
 
 /* Right panel: rubric verifier */
@@ -125,7 +132,10 @@ function addProposedSlot(slot){
  s.notify(`Added team sync on ${slot.date} at ${slot.start}.`)
 }
 </script>
-<template><div class="page-heading"><div><p class="eyebrow">A LITTLE SUPPORT, ALL THE WAY THROUGH</p><h1>Meet your project companion<span class="accent">.</span></h1><p>Syncy helps you see the next step, while your team stays in control.</p></div></div><div class="module-grid">
+<template><div class="page-heading"><div><p class="eyebrow">A LITTLE SUPPORT, ALL THE WAY THROUGH</p><h1>Meet your project companion<span class="accent">.</span></h1><p>Syncy helps you see the next step, while your team stays in control.</p></div><div class="assistant-section-tabs" role="tablist" aria-label="Syncy Assistant sections"><button type="button" role="tab" :aria-selected="activeSection==='assistant'" :class="{active:activeSection==='assistant'}" @click="selectSection('assistant')"><Icon name="Sparkles" :size="15"/>Assistant &amp; Verifier</button><button type="button" role="tab" :aria-selected="activeSection==='github'" :class="{active:activeSection==='github'}" @click="selectSection('github')"><Icon name="GitBranch" :size="15"/>GitHub<span v-if="githubStore.current.repository" class="gh-tab-dot" title="Repository linked"></span></button><button type="button" role="tab" :aria-selected="activeSection==='docs'" :class="{active:activeSection==='docs'}" @click="selectSection('docs')"><Icon name="FileText" :size="15"/>Google Docs<span v-if="gdocsStore.current.documents.length" class="gh-tab-dot" title="Documents linked"></span></button></div></div>
+<GithubDashboard v-if="activeSection==='github'"/>
+<GdocsDashboard v-else-if="activeSection==='docs'"/>
+<div v-else class="module-grid">
 <Panel><div class="assistant-intro"><Otter :state="preview || (signalsLoading?'thinking':s.mood)"/><h2>Hi, I’m Syncy.</h2><p>{{s.late.length?`I noticed ${s.late.length} overdue task. A quick check-in might help.`:'No overdue tasks right now. Keep building together.'}}</p><RouterLink to="/tasks" class="button secondary">Review project tasks</RouterLink><small class="assistant-disclosure">Live AI insight · Tap Syncy to replay a reaction</small></div>
 <section class="signals-block" aria-label="Project risk signals">
  <header class="section-header"><h2>Project signals</h2><button class="text-link" :disabled="signalsLoading" @click="loadSignals"><Icon name="RotateCcw" :size="13"/>{{signalsLoading?'Scanning…':'Scan workspace'}}</button></header>

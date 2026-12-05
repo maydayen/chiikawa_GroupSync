@@ -1,19 +1,36 @@
 import { defineConfig, loadEnv } from 'vite'
 import vue from '@vitejs/plugin-vue'
 import { handleNodeAnalysisRequest } from './server/gemini.js'
+import { handleNodeGithubRequest } from './server/github.js'
+import { handleNodeGdocsRequest } from './server/gdocs.js'
 
-function attachAnalysisEndpoint(middlewares, resolveApiKey) {
+function attachApiEndpoints(middlewares, resolveEnv) {
   middlewares.use('/api/analysis', (req, res) => {
-    handleNodeAnalysisRequest(req, res, { apiKey: resolveApiKey() })
+    const env = resolveEnv()
+    handleNodeAnalysisRequest(req, res, { apiKey: env.GEMINI_API_KEY || env.VITE_GEMINI_API_KEY || process.env.GEMINI_API_KEY })
+  })
+  middlewares.use('/api/github', (req, res) => {
+    const env = resolveEnv()
+    handleNodeGithubRequest(req, res, {
+      clientId: env.GITHUB_CLIENT_ID || process.env.GITHUB_CLIENT_ID,
+      clientSecret: env.GITHUB_CLIENT_SECRET || process.env.GITHUB_CLIENT_SECRET,
+      webhookSecret: env.GITHUB_WEBHOOK_SECRET || process.env.GITHUB_WEBHOOK_SECRET,
+      sessionSecret: env.GITHUB_SESSION_SECRET || process.env.GITHUB_SESSION_SECRET
+    })
+  })
+  middlewares.use('/api/gdocs', (req, res) => {
+    const env = resolveEnv()
+    handleNodeGdocsRequest(req, res, {
+      clientId: env.GOOGLE_CLIENT_ID || process.env.GOOGLE_CLIENT_ID,
+      clientSecret: env.GOOGLE_CLIENT_SECRET || process.env.GOOGLE_CLIENT_SECRET,
+      sessionSecret: env.GOOGLE_SESSION_SECRET || process.env.GOOGLE_SESSION_SECRET
+    })
   })
 }
 
 function localAnalysisApiPlugin() {
   let modeName = 'development'
-  const resolveApiKey = () => {
-    const env = loadEnv(modeName, process.cwd(), '')
-    return env.GEMINI_API_KEY || env.VITE_GEMINI_API_KEY || process.env.GEMINI_API_KEY
-  }
+  const resolveEnv = () => loadEnv(modeName, process.cwd(), '')
 
   return {
     name: 'groupsync-local-analysis-api',
@@ -21,10 +38,10 @@ function localAnalysisApiPlugin() {
       modeName = config.mode
     },
     configureServer(server) {
-      attachAnalysisEndpoint(server.middlewares, resolveApiKey)
+      attachApiEndpoints(server.middlewares, resolveEnv)
     },
     configurePreviewServer(server) {
-      attachAnalysisEndpoint(server.middlewares, resolveApiKey)
+      attachApiEndpoints(server.middlewares, resolveEnv)
     }
   }
 }

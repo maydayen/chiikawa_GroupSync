@@ -123,6 +123,12 @@ export class HttpError extends Error {
   }
 }
 
+function cleanBase64(raw) {
+  const str = String(raw || '').trim()
+  if (!str) return ''
+  return str.replace(/^data:[^;]+;base64,/i, '').replace(/\s+/g, '')
+}
+
 function getServerApiKey(overrideKey) {
   const key = String(overrideKey || process.env.GEMINI_API_KEY || '').trim()
   if (!key) {
@@ -228,7 +234,8 @@ export async function analyzeDocumentForTasks({
 }) {
   const ai = new GoogleGenAI({ apiKey: getServerApiKey(apiKey), apiVersion: 'v1beta' })
   const safeMembers = Array.isArray(members) ? members : []
-  const hasBinaryDoc = Boolean(fileBase64 && fileMimeType)
+  const cleanedBase64 = cleanBase64(fileBase64)
+  const hasBinaryDoc = Boolean(cleanedBase64 && fileMimeType)
   const docSection = String(documentText || '').trim()
     ? `Document content:\n"""\n${String(documentText).trim().slice(0, 18000)}\n"""`
     : hasBinaryDoc
@@ -247,7 +254,7 @@ export async function analyzeDocumentForTasks({
   const input = hasBinaryDoc
     ? [
         { type: 'text', text: prompt },
-        { type: 'document', data: fileBase64, mime_type: fileMimeType }
+        { type: 'document', data: cleanedBase64, mime_type: fileMimeType }
       ]
     : prompt
 
@@ -324,7 +331,8 @@ export async function verifySubmission({
   }
 
   const ai = new GoogleGenAI({ apiKey: getServerApiKey(apiKey), apiVersion: 'v1beta' })
-  const hasBinaryDoc = Boolean(fileBase64 && fileMimeType)
+  const cleanedBase64 = cleanBase64(fileBase64)
+  const hasBinaryDoc = Boolean(cleanedBase64 && fileMimeType)
   const draftSection = String(draftText || '').trim()
     ? `Draft content:\n"""\n${String(draftText).trim().slice(0, 18000)}\n"""`
     : hasBinaryDoc
@@ -345,7 +353,7 @@ export async function verifySubmission({
   const input = hasBinaryDoc
     ? [
         { type: 'text', text: prompt },
-        { type: 'document', data: fileBase64, mime_type: fileMimeType }
+        { type: 'document', data: cleanedBase64, mime_type: fileMimeType }
       ]
     : prompt
 
@@ -479,12 +487,13 @@ const SLOT_SUGGESTION_FORMAT = {
 
 export async function extractScheduleFromImage({ fileBase64 = '', fileMimeType = 'image/png', referenceDate = '2026-12-01', apiKey }) {
   const ai = new GoogleGenAI({ apiKey: getServerApiKey(apiKey), apiVersion: 'v1beta' })
-  if (!fileBase64) throw new HttpError(400, 'A timetable image is required.')
+  const cleanedBase64 = cleanBase64(fileBase64)
+  if (!cleanedBase64) throw new HttpError(400, 'A timetable image is required.')
   const interaction = await createWithFallback(ai, {
     system_instruction: 'You read timetable screenshots for student teams and extract the class/activity schedule as structured events. Times are 24h HH:MM. If the image is a weekly timetable without dates, map rows to the week starting on the given reference date (Monday). Use kind busy for classes and lectures.',
     input: [
       { type: 'text', text: 'Reference date (the coming Monday): ' + referenceDate + '. Extract every class/activity shown in this timetable screenshot as events.' },
-      { type: 'document', data: fileBase64, mime_type: fileMimeType }
+      { type: 'document', data: cleanedBase64, mime_type: fileMimeType }
     ],
     response_format: SCHEDULE_EXTRACTION_FORMAT
   })
@@ -502,6 +511,212 @@ export async function suggestMeetingSlots({ availability = [], busyEvents = [], 
   })
   const parsed = parseJsonResponse(interaction.output_text)
   return { reply: String(parsed.reply || '').trim(), slots: Array.isArray(parsed.slots) ? parsed.slots : [] }
+}
+
+const GITHUB_INSIGHTS_FORMAT = {
+  type: 'text',
+  mime_type: 'application/json',
+  schema: {
+    type: 'object',
+    properties: {
+      reply: {
+        type: 'string',
+        description: 'Direct, evidence-based answer citing exact commits, files, pull requests, reviews, and tasks from the provided context.'
+      },
+      observations: {
+        type: 'array',
+        description: '2-4 concise contribution or workload suggestions grounded strictly in the provided data.',
+        items: {
+          type: 'object',
+          properties: {
+            kind: { type: 'string', enum: ['contribution', 'imbalance', 'attention'] },
+            title: { type: 'string' },
+            detail: { type: 'string' }
+          },
+          required: ['kind', 'title', 'detail']
+        }
+      }
+    },
+    required: ['reply', 'observations']
+  }
+}
+
+const GITHUB_REPORT_FORMAT = {
+  type: 'text',
+  mime_type: 'application/json',
+  schema: {
+    type: 'object',
+    properties: {
+      overallProgress: { type: 'string' },
+      workloadDistribution: { type: 'string' },
+      potentialDelays: { type: 'string' },
+      areasRequiringAttention: { type: 'array', items: { type: 'string' } },
+      suggestedNextActions: { type: 'array', items: { type: 'string' } }
+    },
+    required: ['overallProgress', 'workloadDistribution', 'potentialDelays', 'areasRequiringAttention', 'suggestedNextActions']
+  }
+}
+
+export async function analyzeGithubContributions({
+  question = '',
+  githubContext = {},
+  tasks = [],
+  members = [],
+  projectName = 'Project',
+  today = '2026-12-01',
+  isDemoData = false,
+  apiKey
+}) {
+  const ai = new GoogleGenAI({ apiKey: getServerApiKey(apiKey), apiVersion: 'v1beta' })
+  const snapshot = JSON.stringify({
+    projectName,
+    today,
+    dataSource: isDemoData ? 'demo_sample_repository' : 'live_github_repository',
+    members: (Array.isArray(members) ? members : []).map(m => m?.name).filter(Boolean),
+    tasks: (Array.isArray(tasks) ? tasks : []).slice(0, 40),
+    github: githubContext
+  }, null, 1)
+
+  const userQuestion = String(question || '').trim() || 'Summarise this week’s GitHub contributions, module coverage, pending pull requests, and potential workload imbalances.'
+
+  const interaction = await createWithFallback(ai, {
+    system_instruction: [
+      `You are Syncy, the AI contribution advisor for "${projectName}".`,
+      'Ground every claim strictly in the provided GitHub repository context and SyncKita task records. Never invent commits, PRs, files, or numbers.',
+      'Important fairness rules:',
+      '- Never equate commit count with actual effort or engineering quality.',
+      '- Never assume a member with fewer commits is inactive; explicitly check non-coding tasks (documentation, research, testing, design, meeting coordination) and code reviews.',
+      '- Frame all workload and progress observations as helpful suggestions for the team to review, not absolute facts.'
+    ].join('\n'),
+    input: `Workspace & GitHub data:\n${snapshot.slice(0, 24000)}\n\nQuestion: ${userQuestion}`,
+    response_format: GITHUB_INSIGHTS_FORMAT
+  })
+
+  const parsed = parseJsonResponse(interaction.output_text)
+  return {
+    reply: String(parsed.reply || '').trim(),
+    observations: Array.isArray(parsed.observations) ? parsed.observations : []
+  }
+}
+
+export async function generateWeeklyGithubReport({
+  githubContext = {},
+  tasks = [],
+  members = [],
+  projectName = 'Project',
+  today = '2026-12-01',
+  isDemoData = false,
+  apiKey
+}) {
+  const ai = new GoogleGenAI({ apiKey: getServerApiKey(apiKey), apiVersion: 'v1beta' })
+  const snapshot = JSON.stringify({
+    projectName,
+    today,
+    dataSource: isDemoData ? 'demo_sample_repository' : 'live_github_repository',
+    members,
+    tasks: (Array.isArray(tasks) ? tasks : []).slice(0, 40),
+    github: githubContext
+  }, null, 1)
+
+  const interaction = await createWithFallback(ai, {
+    system_instruction: [
+      `You are Syncy generating a weekly team contribution analysis for "${projectName}".`,
+      'Cite only real numbers, files, PRs, reviews, and tasks present in the context.',
+      'Recognize non-coding contributions (documentation, research, testing, design, reviews) alongside commits. Present insights as constructive suggestions.'
+    ].join('\n'),
+    input: `Generate the AI analysis section for the weekly contribution report using:\n${snapshot.slice(0, 24000)}`,
+    response_format: GITHUB_REPORT_FORMAT
+  })
+
+  const parsed = parseJsonResponse(interaction.output_text)
+  return {
+    overallProgress: String(parsed.overallProgress || '').trim(),
+    workloadDistribution: String(parsed.workloadDistribution || '').trim(),
+    potentialDelays: String(parsed.potentialDelays || '').trim(),
+    areasRequiringAttention: Array.isArray(parsed.areasRequiringAttention) ? parsed.areasRequiringAttention : [],
+    suggestedNextActions: Array.isArray(parsed.suggestedNextActions) ? parsed.suggestedNextActions : []
+  }
+}
+
+export async function analyzeDocsContributions({
+  question = '',
+  docsContext = {},
+  tasks = [],
+  members = [],
+  projectName = 'Project',
+  today = '2026-12-01',
+  isDemoData = false,
+  apiKey
+}) {
+  const ai = new GoogleGenAI({ apiKey: getServerApiKey(apiKey), apiVersion: 'v1beta' })
+  const snapshot = JSON.stringify({
+    projectName,
+    today,
+    dataSource: isDemoData ? 'demo_sample_documents' : 'live_google_docs',
+    members: (Array.isArray(members) ? members : []).map(m => m?.name).filter(Boolean),
+    tasks: (Array.isArray(tasks) ? tasks : []).slice(0, 40),
+    docs: docsContext
+  }, null, 1)
+
+  const userQuestion = String(question || '').trim() || 'Summarise recent Google Docs editing activity, section coverage, and writing tasks needing attention.'
+
+  const interaction = await createWithFallback(ai, {
+    system_instruction: [
+      `You are Syncy, the AI documentation coordinator for "${projectName}".`,
+      'Ground every claim strictly in the provided Google Docs metadata, revision/activity records, section contributions, and SyncKita task records.',
+      'Important rules:',
+      '- Google Docs revisions may merge multiple edits; never claim keystroke-level precision.',
+      '- Never equate a lack of recorded revision activity with a lack of actual work (members may be researching, drafting offline, or coordinating).',
+      '- Clearly distinguish verified Google activity from estimated section attribution, and frame observations as helpful suggestions.'
+    ].join('\n'),
+    input: `Workspace & Google Docs data:\n${snapshot.slice(0, 24000)}\n\nQuestion: ${userQuestion}`,
+    response_format: GITHUB_INSIGHTS_FORMAT
+  })
+
+  const parsed = parseJsonResponse(interaction.output_text)
+  return {
+    reply: String(parsed.reply || '').trim(),
+    observations: Array.isArray(parsed.observations) ? parsed.observations : []
+  }
+}
+
+export async function generateWeeklyDocsReport({
+  docsContext = {},
+  tasks = [],
+  members = [],
+  projectName = 'Project',
+  today = '2026-12-01',
+  isDemoData = false,
+  apiKey
+}) {
+  const ai = new GoogleGenAI({ apiKey: getServerApiKey(apiKey), apiVersion: 'v1beta' })
+  const snapshot = JSON.stringify({
+    projectName,
+    today,
+    dataSource: isDemoData ? 'demo_sample_documents' : 'live_google_docs',
+    members,
+    tasks: (Array.isArray(tasks) ? tasks : []).slice(0, 40),
+    docs: docsContext
+  }, null, 1)
+
+  const interaction = await createWithFallback(ai, {
+    system_instruction: [
+      `You are Syncy generating a documentation contribution report for "${projectName}".`,
+      'Cite only real document titles, sections, revision records, and tasks present in the context.',
+      'Distinguish verified Google activity from estimated section attribution, and never equate fewer revisions with lack of effort.'
+    ].join('\n'),
+    input: `Generate the AI analysis section for the documentation contribution report using:\n${snapshot.slice(0, 24000)}`,
+    response_format: GITHUB_REPORT_FORMAT
+  })
+
+  const parsed = parseJsonResponse(interaction.output_text)
+  return {
+    overallProgress: String(parsed.overallProgress || '').trim(),
+    workloadDistribution: String(parsed.workloadDistribution || '').trim(),
+    potentialDelays: String(parsed.potentialDelays || '').trim(),
+    areasRequiringAttention: Array.isArray(parsed.areasRequiringAttention) ? parsed.areasRequiringAttention : [],
+    suggestedNextActions: Array.isArray(parsed.suggestedNextActions) ? parsed.suggestedNextActions : []
+  }
 }
 
 export async function handleAnalysisPayload(payload, { apiKey } = {}) {
@@ -541,7 +756,23 @@ export async function handleAnalysisPayload(payload, { apiKey } = {}) {
     return suggestMeetingSlots({ ...payload, apiKey })
   }
 
-  throw new HttpError(400, 'Unsupported analysis action. Expected "analyze", "refine", "verify", "signals", "nudge", or "summarize".')
+  if (payload.action === 'github-insights') {
+    return analyzeGithubContributions({ ...payload, apiKey })
+  }
+
+  if (payload.action === 'github-report') {
+    return generateWeeklyGithubReport({ ...payload, apiKey })
+  }
+
+  if (payload.action === 'docs-insights') {
+    return analyzeDocsContributions({ ...payload, apiKey })
+  }
+
+  if (payload.action === 'docs-report') {
+    return generateWeeklyDocsReport({ ...payload, apiKey })
+  }
+
+  throw new HttpError(400, 'Unsupported analysis action. Expected "analyze", "refine", "verify", "signals", "nudge", "summarize", "github-insights", or "github-report".')
 }
 
 async function readJsonBody(req) {

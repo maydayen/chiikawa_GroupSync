@@ -36,4 +36,8 @@
 .verify-reply{font-size:.85rem;color:#4c5c73;background:#f4f8fc;border-radius:9px;padding:12px;line-height:1.6;margin:12px 0}
 .verify-hint{font-size:.8rem;color:#8793a5;line-height:1.6;margin:14px 0 0}
 .badge.amber{color:#8a5f1c;background:#f7ecd4}
+.assistant-section-tabs{display:inline-flex;gap:4px;padding:4px;background:#eef2f7;border:1px solid #dde5f0;border-radius:10px;align-self:flex-start}
+.assistant-section-tabs button{display:inline-flex;align-items:center;gap:7px;border:0;background:transparent;color:#4c5c73;font-size:13px;font-weight:500;padding:8px 14px;border-radius:7px}
+.assistant-section-tabs button.active{background:#fff;color:#172d50;font-weight:600;box-shadow:0 2px 6px #172d5012}
+.gh-tab-dot{width:7px;height:7px;border-radius:50%;background:#237345;display:inline-block}
 @media(prefers-reduced-motion:reduce){.signal-card,.quick-chip,.nudge-box{transition:none}}
