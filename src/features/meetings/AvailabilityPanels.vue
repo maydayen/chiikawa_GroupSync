@@ -19,6 +19,7 @@ const props = defineProps({
   selected: { type: String, required: true },
   section: { type: String, default: 'all' }
 })
+const emit = defineEmits(['availability-changed'])
 function showSection(name) {
   return !props.section || props.section === 'all' || props.section === name
 }
@@ -51,6 +52,7 @@ async function saveAvailability() {
   })
   availNote.value = ''
   project.notify(availKind.value === 'busy' ? 'Busy time saved.' : 'Available time saved.')
+  emit('availability-changed')
 }
 
 async function removeAvailability(id) {
@@ -143,6 +145,7 @@ async function importExtracted() {
     await calendar.save({ id: null, project: project.selected, location: '', note: 'Imported from timetable', ...event })
   }
   project.notify(`Added ${chosen.length} events to the calendar.`)
+  emit('availability-changed')
   extractedEvents.value = []
   checkedEvents.value = []
   uploadBase64.value = ''

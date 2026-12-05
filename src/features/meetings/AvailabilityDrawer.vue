@@ -49,7 +49,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
             <button v-for="tab in tabs" :key="tab.id" type="button" role="tab" :aria-selected="props.open===tab.id" :class="{active:props.open===tab.id}" @click="emit('open',tab.id)"><Icon :name="tab.icon" :size="14"/>{{ tab.label }}</button>
           </div>
           <div class="drawer-body">
-            <AvailabilityPanels :selected="selected" :section="section" />
+            <AvailabilityPanels :selected="selected" :section="section" @availability-changed="emit('availability-changed')" />
           </div>
         </aside>
       </div>
