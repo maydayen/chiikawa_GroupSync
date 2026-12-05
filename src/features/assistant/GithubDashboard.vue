@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { useGithubStore } from '../../stores/github'
 import { useProjectStore } from '../../stores/project'
@@ -197,17 +197,10 @@ onMounted(() => {
   if (route.query.github_error) {
     g.accountError = String(route.query.github_error)
   }
+  if (g.current.uploadedLinks.length && !repoInput.value) {
+    repoInput.value = g.current.uploadedLinks[0]
+  }
 })
-
-watch(
-  () => [g.current.repository?.fullName, g.current.commits.length],
-  ([repoName]) => {
-    if (repoName && !g.current.tabSummary && !g.summaryLoading && !g.summaryError) {
-      g.summarizeGithubTab()
-    }
-  },
-  { immediate: true }
-)
 </script>
 
 <template>
@@ -375,46 +368,6 @@ watch(
 
     <!-- Main Dashboard when repository is linked -->
     <template v-else>
-      <!-- AI Analysis Summary of this GitHub tab -->
-      <section class="panel gh-ai-summary-card" aria-label="AI analysis summary of GitHub tab">
-        <header class="gh-ai-summary-header">
-          <div class="gh-ai-summary-title">
-            <span class="gh-ai-spark"><Icon name="Sparkles" :size="16" /></span>
-            <div>
-              <div class="gh-title-row">
-                <h2>AI Analysis Summary</h2>
-                <span class="badge blue">AI Suggestion</span>
-              </div>
-              <small class="muted">Summarises commits, contributors, modules, pull requests, and task links shown in this tab.</small>
-            </div>
-          </div>
-          <div class="gh-table-tools">
-            <button type="button" class="button secondary gh-compact-btn" :disabled="g.summaryLoading" @click="g.summarizeGithubTab()">
-              <Icon name="RotateCcw" :size="13" />
-              {{ g.summaryLoading ? 'Analysing…' : 'Refresh summary' }}
-            </button>
-            <button type="button" class="button secondary gh-compact-btn" @click="subtab = 'insights'">
-              <Icon name="MessageSquare" :size="13" />
-              Ask follow-up
-            </button>
-          </div>
-        </header>
-
-        <p v-if="g.summaryLoading" class="gh-ai-loading">Syncy AI is analysing your GitHub repository activity and task links…</p>
-        <div v-else-if="g.summaryError" class="gh-error-banner" role="alert">
-          <span>{{ g.summaryError }}</span>
-          <button type="button" class="text-link" style="margin-left: 10px;" @click="g.summarizeGithubTab()">Retry</button>
-        </div>
-        <div v-else-if="g.current.tabSummary" class="gh-ai-summary-body">
-          <p>{{ g.current.tabSummary.text }}</p>
-          <div v-if="g.current.tabSummary.observations?.length" class="gh-ai-obs-pills">
-            <span v-for="(obs, idx) in g.current.tabSummary.observations" :key="idx" class="gh-obs-chip" :class="obs.kind">
-              <strong>{{ obs.title }}</strong> — {{ obs.detail }}
-            </span>
-          </div>
-        </div>
-      </section>
-
       <!-- Internal Subtabs (keeps everything inside Syncy Assistant > GitHub) -->
       <nav class="gh-subtabs" aria-label="GitHub contribution sections">
         <button type="button" :class="{ active: subtab === 'overview' }" @click="subtab = 'overview'">

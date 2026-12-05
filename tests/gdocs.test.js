@@ -14,7 +14,8 @@ import {
   diffSnapshots,
   matchGoogleEditorToMember,
   aggregateSectionContributions,
-  linkDocsToTasks
+  linkDocsToTasks,
+  computeGdocsCompletionPercent
 } from '../src/stores/gdocsAnalytics.js'
 import { createDemoGdocsData } from '../src/stores/gdocsDemo.js'
 
@@ -108,6 +109,15 @@ test('section detection, snapshot diffing, multi-contributor preservation, and n
   assert.equal(linked[0].sectionName, 'Literature Review')
   // Editing activity must NEVER auto-complete a SyncKita task
   assert.equal(tasks[0].status, 'In progress')
+
+  assert.equal(computeGdocsCompletionPercent({ documents: [] }), 0)
+  assert.ok(computeGdocsCompletionPercent({ documents: [], uploadedLinks: ['https://docs.google.com/document/d/abc/edit'] }) > 0)
+  const docPct = computeGdocsCompletionPercent({
+    documents: demo.documents,
+    sectionContributions: secContribs,
+    taskLinks: linked
+  })
+  assert.ok(docPct > 0 && docPct <= 100)
 })
 
 test('AI docs insights and report require server GEMINI_API_KEY', async () => {
