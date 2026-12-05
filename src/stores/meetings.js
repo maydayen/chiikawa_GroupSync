@@ -6,6 +6,7 @@ export const useMeetingsStore = defineStore('meetings', {
   state: () => ({
     meetings: [],
     responses: [],
+    pendingMarkers: [],
     loading: false
   }),
   getters: {
@@ -56,8 +57,8 @@ export const useMeetingsStore = defineStore('meetings', {
         // Seed pending responses for every demo member.
         const { useProjectStore } = await import('./project.js')
         const roster = useProjectStore()
-        const actingUserId = auth.user?.id || 'me'
-        const ids = new Set([actingUserId])
+        // In demo the acting user is the 'You' member; responses are keyed by name.
+        const ids = new Set(auth.user?.id ? [auth.user.id] : [])
         for (const member of roster.members) ids.add(member.id || member.name)
         for (const id of ids) {
           this.responses.push({ id: crypto.randomUUID(), meetingId: meeting.id, userId: id, response: 'pending', attended: false, respondedAt: null })
@@ -80,13 +81,23 @@ export const useMeetingsStore = defineStore('meetings', {
       const auth = useAuthStore()
       const userId = auth.user?.id || 'me'
       if (isDemoMode) {
-        const row = this.responses.find((r) => r.meetingId === meetingId && r.userId === userId)
+        // In demo the acting user is the 'You' member (responses are keyed by name).
+        const demoUserId = this.responses.some((r) => r.meetingId === meetingId && r.userId === 'You') ? 'You' : userId
+        const row = this.responses.find((r) => r.meetingId === meetingId && r.userId === demoUserId)
         if (row) {
           row.response = response
           row.respondedAt = new Date().toISOString()
         }
-        // Demo: majority confirm flips status.
+        // Demo: teammates auto-confirm shortly after you respond, then status flips.
         this.demoStatusUpdate(meetingId)
+        if (response === 'confirmed') {
+          setTimeout(() => {
+            for (const r of this.responses.filter((x) => x.meetingId === meetingId && x.userId !== demoUserId)) {
+              if (r.response === 'pending') { r.response = 'confirmed'; r.respondedAt = new Date().toISOString() }
+            }
+            this.demoStatusUpdate(meetingId)
+          }, 1500)
+        }
         return
       }
       const payload = { meeting_id: meetingId, user_id: userId, response, responded_at: new Date().toISOString() }
@@ -126,6 +137,35 @@ export const useMeetingsStore = defineStore('meetings', {
       if (!error) {
         const row = this.responses.find((r) => r.meetingId === meetingId && r.userId === userId)
         if (row) row.attended = attended
+      }
+    },
+    async reschedule(meetingId, date, start) {
+      if (isDemoMode) {
+        const meeting = this.meetings.find((m) => m.id === meetingId)
+        if (meeting) {
+          meeting.date = date
+          meeting.start = start
+          meeting.status = 'proposed'
+        }
+        for (const r of this.responses.filter((x) => x.meetingId === meetingId)) {
+          r.response = 'pending'
+          r.respondedAt = new Date().toISOString()
+        }
+        return
+      }
+      const { error } = await supabase.from('meetings').update({ date, start_time: start, status: 'proposed' }).eq('id', meetingId)
+      if (!error) {
+        const meeting = this.meetings.find((m) => m.id === meetingId)
+        if (meeting) {
+          meeting.date = date
+          meeting.start = start
+          meeting.status = 'proposed'
+        }
+        await supabase.from('meeting_responses').update({ response: 'pending', responded_at: new Date().toISOString() }).eq('meeting_id', meetingId)
+        for (const r of this.responses.filter((x) => x.meetingId === meetingId)) {
+          r.response = 'pending'
+          r.respondedAt = new Date().toISOString()
+        }
       }
     },
     async cancel(meetingId) {
