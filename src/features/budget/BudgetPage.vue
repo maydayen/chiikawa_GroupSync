@@ -43,17 +43,12 @@ const allCategoryItems=computed(()=>{
 
 /* ===== Per-person spending ===== */
 const memberItems=computed(()=>{
- const buckets=new Map()
- for(const e of filteredExpenses.value){buckets.set(e.owner,(buckets.get(e.owner)||0)+e.amount)}
- const fallback=['#7DA6F0','#9FD682','#FF93A5','#C5B4E3','#63CCC9','#FFE169']
- return [...buckets.entries()].map(([label,value],i)=>{
-  const member=s.members.find(m=>m.name===label)
-  return {label,value,color:member?.color||fallback[i%fallback.length]}
- }).sort((a,b)=>b.value-a.value)
+ const spent=new Map()
+ for(const e of filteredExpenses.value){spent.set(e.owner,(spent.get(e.owner)||0)+e.amount)}
+ return s.members.map((m,i)=>({label:m.name,value:spent.get(m.name)||0,color:m.color||['#F59E0B','#25316D','#10B981','#6366F1'][i%4]})).sort((a,b)=>b.value-a.value)
 })
 
-/* ===== Equal split settlement ===== */
-const equalShare=computed(()=>s.members.length?s.spent/s.members.length:0)
+/* ===== Equal split settlement ===== */const equalShare=computed(()=>s.members.length?s.spent/s.members.length:0)
 const showSettlement=ref(false)
 const settlement=computed(()=>{
  const paid=new Map()
@@ -123,14 +118,14 @@ function openReceipt(expense){if(expense.receiptData)window.open(expense.receipt
 </form>
 
 <!-- ===== KPI strip ===== -->
-<div class="budget-card budget-kpi-strip">
- <div class="kpi-slot">
+<div class="budget-kpi-strip">
+ <div class="kpi-slot kpi-budget">
   <span class="kpi-label">Project budget</span>
   <strong v-if="!budgetEdit" class="kpi-value">RM {{s.project.budget.toFixed(2)}}<button class="budget-icon-btn" aria-label="Edit project budget" @click="openBudgetEdit"><Icon name="Pencil" :size="14"/></button></strong>
   <div v-else class="kpi-edit"><input v-model="budgetValue" type="number" min="0" step="0.01" class="kpi-edit-input" aria-label="New budget amount" @keyup.enter="saveBudget"><button class="budget-btn budget-btn-primary kpi-save" @click="saveBudget">Save</button><button class="budget-icon-btn" aria-label="Cancel budget edit" @click="budgetEdit=false"><Icon name="X" :size="14"/></button></div>
  </div>
- <div class="kpi-slot"><span class="kpi-label">Spent so far</span><strong class="kpi-value">RM {{s.spent.toFixed(2)}}</strong></div>
- <div class="kpi-slot">
+ <div class="kpi-slot kpi-spent"><span class="kpi-label">Spent so far</span><strong class="kpi-value">RM {{s.spent.toFixed(2)}}</strong></div>
+ <div class="kpi-slot kpi-remaining">
   <span class="kpi-label">Remaining</span>
   <strong class="kpi-value" :class="overBudget?'kpi-over':'kpi-ok'">{{overBudget?'-':'+'}}RM {{Math.abs(remaining).toFixed(2)}}</strong>
   <span v-if="overBudget" class="kpi-over-badge">Over budget</span>
@@ -148,7 +143,8 @@ function openReceipt(expense){if(expense.receiptData)window.open(expense.receipt
   <p class="chart-hint">Click a slice or legend row to filter the expense log.</p>
  </div>
  <div class="budget-card chart-card">
-  <BarChart title="Spending by Person" :items="memberItems" :active-label="activeOwner" @select="toggleOwner"/>
+  <BarChart title="Spending by Person" :items="memberItems" :active-label="activeOwner" :equal-share="equalShare" @select="toggleOwner"/>
+
   <div class="settlement-bar">
    <span class="equal-share">Equal share: <strong>RM {{equalShare.toFixed(2)}}</strong> / person</span>
    <button class="budget-btn budget-btn-soft" @click="showSettlement=!showSettlement">{{showSettlement?'Hide settlement balance':'Show settlement balance'}}</button>
@@ -160,7 +156,6 @@ function openReceipt(expense){if(expense.receiptData)window.open(expense.receipt
     </div>
    </div>
   </div>
-  <p class="chart-hint">Click a bar or legend row to filter by payer.</p>
  </div>
 </div>
 

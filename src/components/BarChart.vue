@@ -16,7 +16,7 @@ const chartW=WIDTH-PAD.left-PAD.right
 const chartH=HEIGHT-PAD.top-PAD.bottom
 const hover=ref('')
 
-const data=computed(()=>props.items.filter(i=>Number(i.value)>0))
+const data=computed(()=>props.items)
 const maxValue=computed(()=>{
  const values=data.value.map(i=>i.value)
  const hint=props.maxHint>0?props.maxHint:0
@@ -47,8 +47,11 @@ function pick(label){emit('select',label)}
   <div v-if="!barGeometry.length" class="bar-empty">No expenses recorded yet.</div>
   <div v-else class="bar-body">
    <svg :width="WIDTH" :height="HEIGHT" :viewBox="`0 0 ${WIDTH} ${HEIGHT}`" role="img" aria-label="Bar chart of expenses per person" class="bar-svg">
+    <g v-if="equalShare>0 && equalShare<=maxValue" class="equal-share-mark">
+     <line :x1="PAD.left" :x2="WIDTH-PAD.right" :y1="PAD.top+chartH-(equalShare/maxValue)*chartH" :y2="PAD.top+chartH-(equalShare/maxValue)*chartH" class="equal-share-line"/>
+     <text :x="WIDTH-PAD.right" :y="PAD.top+chartH-(equalShare/maxValue)*chartH-4" text-anchor="end" class="equal-share-label">Equal share · {{money(equalShare)}}</text>
+    </g>
     <line v-for="(g,i) in gridlines" :key="'g'+i" :x1="PAD.left" :y1="g.y" :x2="WIDTH-PAD.right" :y2="g.y" stroke="#EEF1F5" stroke-width="1"/>
-    <text v-for="(g,i) in gridlines" :key="'gt'+i" :x="WIDTH-PAD.right" :y="g.y-3" text-anchor="end" class="bar-gridline-label">{{g.label}}</text>
     <g v-for="(b,i) in barGeometry" :key="i" class="bar-group"
       :class="{active:activeLabel===b.label, dim:hover&&hover!==b.label}"
       @click="pick(b.label)" @mouseenter="hover=b.label" @mouseleave="hover=''">
@@ -68,6 +71,7 @@ function pick(label){emit('select',label)}
      <strong class="donut-value">{{money(b.value)}}</strong>
     </li>
    </ul>
+
   </div>
  </div>
 </template>

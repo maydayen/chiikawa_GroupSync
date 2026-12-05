@@ -78,6 +78,7 @@ section.week-preview .section-header{background:linear-gradient(180deg,rgba(238,
 .preview-day-open{position:absolute;inset:0}
 .preview-day-open:hover{background:#b9ccdc0c}
 .preview-event{position:absolute;display:flex;flex-direction:column;justify-content:center;gap:2px;padding:6px 9px;border-radius:10px;border:1px solid #ffffffaa;overflow:hidden;z-index:2;transition:box-shadow .15s ease,transform .15s ease}
+.preview-event.personal{background:rgba(224,242,254,0.8);border-color:#bae6fd;color:#0c4a6e}
 .preview-agenda-strip .preview-event{position:static;display:flex;flex-direction:column;justify-content:flex-start;gap:1px;padding:5px 8px;border-radius:8px}
 .preview-event:hover{box-shadow:0 4px 14px #283e5420;transform:translateY(-1px)}
 .preview-event strong{font-size:12px;line-height:1.35;font-weight:500;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}

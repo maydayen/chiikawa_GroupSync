@@ -11,7 +11,7 @@ const props=defineProps({
  total:{type:Number,default:0}
 })
 const emit=defineEmits(['select'])
-const PALETTE=['#9FD682','#7DA6F0','#FF93A5','#FFE169','#C5B4E3','#63CCC9']
+const PALETTE=['#34D399','#6366F1','#FBBF24','#FB7185','#A5B4FC','#5EEAD4']
 const TAU=Math.PI*2,SIZE=220,CX=SIZE/2,CY=SIZE/2,R=88,INNER=56
 const GAP_ANGLE=0.028 // radians of white gap between slices
 const hover=ref('')
