@@ -32,11 +32,6 @@
       <path d="M91 164 Q66 196 66 250 Q66 300 140 300 Q214 300 214 250 Q214 196 189 164Z" fill="#35477F" stroke="#19274E" stroke-width="6"/>
       <path d="M176 176 Q198 202 200 245 Q194 210 174 184Z" fill="#475B96" opacity="0.55"/>
       <ellipse cx="140" cy="242" rx="51" ry="47" fill="#F8F3EA"/>
-      <g class="hind-paws" fill="#46588F" stroke="#19274E" stroke-width="5">
-        <ellipse cx="95" cy="294" rx="22" ry="12" transform="rotate(-7 95 294)"/>
-        <ellipse cx="185" cy="294" rx="22" ry="12" transform="rotate(7 185 294)"/>
-        <path d="M85 295 L89 289 M95 296 L97 289 M195 295 L191 289 M185 296 L183 289" fill="none" stroke-width="3" stroke-linecap="round"/>
-      </g>
       <g class="planner" transform="translate(88, 200) rotate(-7 28 32)">
         <rect x="4" y="5" width="56" height="68" rx="8" fill="#19274E" opacity="0.14"/>
         <rect x="5" y="4" width="56" height="66" rx="7" fill="#FFFDF8" stroke="#19274E" stroke-width="3.5"/>
@@ -68,13 +63,6 @@
         <g class="eyes" fill="#F8F3EA">
           <ellipse cx="92" cy="105" rx="7" ry="11"/>
           <ellipse cx="188" cy="105" rx="7" ry="11"/>
-        </g>
-        <g class="glasses" fill="none">
-          <circle cx="92" cy="105" r="20" fill="#FFFFFF" fill-opacity="0.13" stroke="#E5C78E" stroke-width="3.2"/>
-          <circle cx="188" cy="105" r="20" fill="#FFFFFF" fill-opacity="0.13" stroke="#E5C78E" stroke-width="3.2"/>
-          <path d="M112 103 Q140 96 168 103" stroke="#E5C78E" stroke-width="3" stroke-linecap="round"/>
-          <path d="M72 102 L42 95 M208 102 L238 95" stroke="#E5C78E" stroke-width="2.6" stroke-linecap="round"/>
-          <path class="lens-glint" d="M79 97 L87 89 M175 97 L183 89" stroke="#FFFFFF" stroke-opacity="0.45" stroke-width="2.2" stroke-linecap="round"/>
         </g>
         <path d="M126 132 Q140 126 154 132 Q158 137 146 147 Q140 152 134 147 Q122 137 126 132Z" fill="#19274E"/>
         <g fill="none" stroke="#19274E" stroke-width="4.8" stroke-linecap="round" stroke-linejoin="round">
