@@ -1,4 +1,4 @@
-/* Welcome-only minimalist interactive product showcase;
+/* Welcome-only single-view interactive workspace preview;
 application layouts remain unchanged. */
 .welcome-premium {
   position: relative;
@@ -18,7 +18,7 @@ application layouts remain unchanged. */
   position: relative;
   isolation: isolate;
   height: 100svh;
-  min-height: 690px;
+  min-height: 700px;
   max-height: 900px;
   overflow: visible;
   overflow-anchor: none;
@@ -30,7 +30,9 @@ application layouts remain unchanged. */
   position: absolute;
   inset: 0;
   z-index: -1;
-  background-image: linear-gradient(#596ac910 1px, transparent 1px), linear-gradient(90deg, #596ac910 1px, transparent 1px);
+  background-image:
+    linear-gradient(#596ac910 1px, transparent 1px),
+    linear-gradient(90deg, #596ac910 1px, transparent 1px);
   background-size: 52px 52px;
   mask-image: linear-gradient(#0008 62%, #0005 82%, transparent 100%);
 }
@@ -57,7 +59,7 @@ application layouts remain unchanged. */
 .gs-wordmark {
   display: inline-flex;
   align-items: center;
-  gap: 9px;
+  gap: 8px;
   font-size: 22px;
   letter-spacing: -0.04em;
   font-weight: 800;
@@ -196,25 +198,12 @@ application layouts remain unchanged. */
   cursor: default;
 }
 
-/* Deck & interactive scattered-to-strip FLIP cards */
+/* Deck & scattered-to-workspace FLIP cards */
 .gs-deck {
   position: absolute;
   inset: 0;
   pointer-events: none;
   z-index: 4;
-}
-
-.gs-feature-strip {
-  display: contents;
-}
-
-.gs-preview-pane {
-  display: none;
-  opacity: 0;
-  pointer-events: none;
-  min-width: 0;
-  min-height: 0;
-  transition: opacity 220ms ease;
 }
 
 .gs-card {
@@ -233,24 +222,26 @@ application layouts remain unchanged. */
   transform: translate3d(0, 0, 0);
 }
 
-.gs-card-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 9px;
-  cursor: pointer;
-  white-space: nowrap;
-}
-
 .gs-surface {
+  display: flex;
+  flex-direction: column;
   padding: 11px 16px 11px 12px;
-  border: 1px solid rgba(255, 255, 255, 0.88);
+  border: 1px solid rgba(255, 255, 255, 0.9);
   border-radius: 999px;
-  background: linear-gradient(135deg, #fffffff0, var(--wash));
+  background: linear-gradient(135deg, #fffffff2, var(--wash));
   color: #172650;
   box-shadow: 0 12px 30px #303f7916, inset 0 1px #ffffff;
   backdrop-filter: blur(14px);
   -webkit-backdrop-filter: blur(14px);
-  transition: box-shadow 0.2s, border-color 0.2s, background 0.2s, color 0.2s;
+  cursor: pointer;
+  transition: box-shadow 0.2s, border-color 0.2s, background 0.2s;
+}
+
+.gs-card-head {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  white-space: nowrap;
 }
 
 .gs-card.morphing .gs-idle {
@@ -263,6 +254,7 @@ application layouts remain unchanged. */
   top: 50%;
   transform: translate(-50%, -50%);
   contain: layout;
+  overflow: hidden;
 }
 
 .arranging .gs-card {
@@ -273,6 +265,10 @@ application layouts remain unchanged. */
 .arranging .gs-surface {
   backdrop-filter: none;
   transition: none;
+}
+
+.arranging .gs-mod-body {
+  opacity: 0;
 }
 
 .arranging .gs-copy {
@@ -293,27 +289,27 @@ application layouts remain unchanged. */
   width: 28px;
   height: 28px;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.82);
+  background: rgba(255, 255, 255, 0.85);
   color: var(--accent);
   display: grid;
   place-items: center;
   flex-shrink: 0;
 }
 
-.gs-card-btn strong {
+.gs-card-head strong {
   font-size: 13.5px;
   font-weight: 650;
   letter-spacing: -0.015em;
   color: #172650;
 }
 
-/* 6 balanced floating pills around the headline */
-.item-feasibility { left: 6%; top: 22%; --angle: -6deg; }
-.item-scheduling { left: 5%; top: 47%; --angle: 4deg; }
-.item-assistant { left: 10%; top: 71%; --angle: -5deg; }
-.item-contribution { right: 6%; top: 21%; --angle: 6deg; }
-.item-budget { right: 6%; top: 46%; --angle: -4deg; }
-.item-tasks { right: 8%; top: 71%; --angle: 5deg; }
+/* 6 balanced floating problem pills around the headline */
+.item-rubric { left: 6%; top: 22%; --angle: -6deg; }
+.item-schedule { left: 5%; top: 47%; --angle: 4deg; }
+.item-checklist { left: 9%; top: 71%; --angle: -5deg; }
+.item-contributions { right: 6%; top: 21%; --angle: 6deg; }
+.item-deadlines { right: 6%; top: 47%; --angle: -4deg; }
+.item-syncy { right: 10%; top: 71%; --angle: 5deg; }
 
 .gs-syncy {
   position: absolute;
@@ -341,22 +337,27 @@ application layouts remain unchanged. */
   color: #4d5c88;
 }
 
-/* Organised single-surface showcase */
+/* =========================================================
+   ORGANISED STATE: ONE-VIEW POLISHED WORKSPACE PREVIEW
+   ========================================================= */
 .gs-workspace-frame {
   position: absolute;
   left: 50%;
   transform: translateX(-50%);
-  width: min(880px, 90%);
-  top: 238px;
-  bottom: 28px;
+  width: min(940px, 90%);
+  top: 234px;
+  bottom: 24px;
   opacity: 0;
   pointer-events: none;
   border-radius: 24px;
-  background: rgba(255, 255, 255, 0.84);
+  background: rgba(255, 255, 255, 0.8);
   border: 1px solid rgba(255, 255, 255, 0.96);
-  box-shadow: 0 24px 72px rgba(42, 54, 118, 0.12), inset 0 1px 0 #ffffff;
+  box-shadow: 0 24px 68px rgba(42, 54, 118, 0.11), inset 0 1px 0 #ffffff;
   backdrop-filter: blur(22px);
   -webkit-backdrop-filter: blur(22px);
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
   transition: opacity 0.36s ease;
 }
 
@@ -364,8 +365,69 @@ application layouts remain unchanged. */
   opacity: 1;
 }
 
+.gs-frame-bar {
+  height: 44px;
+  padding: 0 18px;
+  border-bottom: 1px solid rgba(218, 227, 245, 0.72);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.gs-frame-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12.5px;
+  color: #223457;
+}
+
+.gs-frame-brand strong {
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+.gs-frame-sep {
+  color: #b4c0dc;
+}
+
+.gs-frame-brand em {
+  font-style: normal;
+  color: #6b789a;
+  font-weight: 500;
+}
+
+.gs-frame-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(232, 249, 242, 0.9);
+  border: 1px solid rgba(173, 232, 207, 0.8);
+  font-size: 11px;
+  font-weight: 600;
+  color: #1f7f60;
+}
+
+.gs-frame-status i {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: #22a076;
+}
+
+.gs-frame-note {
+  display: block;
+  text-align: center;
+  font-size: 10.5px;
+  font-weight: 500;
+  color: #8f9bb8;
+  padding-bottom: 9px;
+}
+
 .gs-copy.copy-organized {
-  top: 90px;
+  top: 88px;
   left: 16%;
   width: 68%;
 }
@@ -377,7 +439,7 @@ application layouts remain unchanged. */
 .gs-copy.copy-organized h1 {
   font-size: clamp(32px, 3vw, 40px);
   line-height: 1.12;
-  margin: 0 0 6px;
+  margin: 0 0 5px;
   letter-spacing: -0.045em;
 }
 
@@ -387,55 +449,47 @@ application layouts remain unchanged. */
 }
 
 .copy-organized .gs-actions {
-  margin-top: 14px;
+  margin-top: 13px;
 }
 
 .copy-organized .gs-actions > a,
 .copy-organized .gs-actions > button {
   min-height: 38px;
-  min-width: 144px;
+  min-width: 142px;
   padding: 8px 15px;
   font-size: 12.5px;
 }
 
-/* Horizontal feature navigation strip + clean visual preview below */
+/* 3x2 Single-View Bento Workspace Grid */
 .organized .gs-deck {
   left: 50%;
   right: auto;
   transform: translateX(-50%);
-  width: min(880px, 90%);
-  top: 238px;
-  bottom: 28px;
-  display: flex;
-  flex-direction: column;
+  width: min(908px, calc(90% - 32px));
+  top: 292px;
+  bottom: 52px;
+  display: grid;
+  grid-template-columns: 1.04fr 1.16fr 1fr;
+  grid-template-rows: 1.12fr 0.88fr;
+  grid-template-areas:
+    "schedule contributions rubric"
+    "checklist deadlines syncy";
+  gap: 12px;
   pointer-events: auto;
 }
 
-.organized .gs-feature-strip {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-wrap: wrap;
-  gap: 8px;
-  padding: 16px 20px 14px;
-  border-bottom: 1px solid rgba(220, 228, 246, 0.72);
-}
-
-.organized .gs-preview-pane {
-  display: flex;
-  flex: 1;
-  min-height: 0;
-  pointer-events: auto;
-}
-
-.organized .gs-preview-pane.visible {
-  opacity: 1;
-}
+.organized .item-schedule { grid-area: schedule; }
+.organized .item-contributions { grid-area: contributions; }
+.organized .item-rubric { grid-area: rubric; }
+.organized .item-checklist { grid-area: checklist; }
+.organized .item-deadlines { grid-area: deadlines; }
+.organized .item-syncy { grid-area: syncy; }
 
 .organized .gs-card {
   position: relative;
   inset: auto;
-  width: auto;
+  width: 100%;
+  height: 100%;
   --angle: 0deg;
   --float: 0px;
 }
@@ -444,53 +498,454 @@ application layouts remain unchanged. */
 .arranging .gs-idle {
   animation: none;
   transform: translate3d(0, 0, 0);
+  height: 100%;
 }
 
 .organized .gs-surface {
-  padding: 7px 13px 7px 9px;
-  border-radius: 999px;
-  background: rgba(242, 245, 253, 0.82);
-  border: 1px solid transparent;
-  box-shadow: none;
+  width: 100%;
+  height: 100%;
+  padding: 13px 15px;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.94);
+  border: 1px solid rgba(224, 232, 248, 0.95);
+  box-shadow: 0 4px 16px rgba(34, 52, 87, 0.04);
+  cursor: default;
+  justify-content: space-between;
+  gap: 10px;
 }
 
-/* Subtle visual prominence for the two main differentiators */
+/* Subtle emphasis on Team contributions & Rubric check (Synkita USPs) */
 .organized .gs-card.is-featured .gs-surface {
-  background: linear-gradient(125deg, rgba(235, 241, 255, 0.95), rgba(241, 234, 255, 0.95));
-  border-color: rgba(196, 206, 246, 0.85);
+  background: linear-gradient(155deg, rgba(255, 255, 255, 0.98) 38%, rgba(238, 242, 255, 0.92));
+  border-color: rgba(196, 208, 248, 0.95);
+  box-shadow: 0 8px 24px rgba(59, 82, 168, 0.07);
 }
 
 .organized .gs-card:hover .gs-surface {
-  background: #ffffff;
-  border-color: #d0dcf6;
-  box-shadow: 0 4px 12px rgba(34, 52, 87, 0.08);
+  border-color: rgba(186, 200, 244, 0.98);
+  box-shadow: 0 8px 22px rgba(34, 52, 87, 0.07);
 }
 
-.organized .gs-card.is-selected .gs-surface {
-  background: #1d2e5f;
-  border-color: #1d2e5f;
-  color: #ffffff;
-  box-shadow: 0 6px 16px rgba(29, 46, 95, 0.24);
-}
-
-.organized .gs-card.is-selected .gs-card-btn strong {
-  color: #ffffff;
-}
-
-.organized .gs-card.is-selected .gs-card-icon {
-  background: rgba(255, 255, 255, 0.16);
-  color: #ffffff;
+.organized .gs-card-head {
+  gap: 7px;
 }
 
 .organized .gs-card-icon {
   width: 24px;
   height: 24px;
-  background: #ffffff;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--wash) 52%, #ffffff);
 }
 
-.organized .gs-card-btn strong {
+.organized .gs-card-head strong {
   font-size: 12.5px;
+  font-weight: 700;
+  color: #172650;
+  letter-spacing: -0.015em;
+}
+
+/* Compact status chips */
+.gs-chip {
+  margin-left: auto;
+  padding: 3px 8px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.chip-mint {
+  background: #e6f7f0;
+  color: #1e7f5f;
+}
+
+.chip-navy {
+  background: #1d2e5f;
+  color: #ffffff;
+}
+
+.chip-rose {
+  background: #fdebf0;
+  color: #b43e63;
+}
+
+.chip-amber {
+  background: #fef4e0;
+  color: #a66c14;
+}
+
+.chip-muted {
+  background: #eef2fb;
+  color: #556389;
+}
+
+.gs-mod-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 9px;
+  opacity: 1;
+  transition: opacity 220ms ease;
+}
+
+/* 1. Weekly schedule */
+.gs-week-strip {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 5px;
+}
+
+.gs-week-strip span {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 6px 2px;
+  border-radius: 9px;
+  background: #f5f7fd;
+  color: #516086;
+}
+
+.gs-week-strip small {
+  font-size: 9.5px;
   font-weight: 600;
+  opacity: 0.72;
+}
+
+.gs-week-strip b {
+  font-size: 12px;
+  font-weight: 700;
+  margin-top: 1px;
+}
+
+.gs-week-strip span.is-best {
+  background: linear-gradient(135deg, #2b5be2, #634ce0);
+  color: #ffffff;
+  box-shadow: 0 4px 10px rgba(59, 89, 224, 0.25);
+}
+
+.gs-sched-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.gs-sched-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 9px;
+  border-radius: 9px;
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.gs-sched-row em {
+  font-style: normal;
+  font-size: 10.5px;
+  opacity: 0.8;
+}
+
+.gs-sched-row.row-blue {
+  background: #edf3ff;
+  color: #2748a8;
+}
+
+.gs-sched-row.row-mint {
+  background: #e9f8f2;
+  color: #1c775a;
+}
+
+/* 2. Team contributions */
+.gs-contrib-bars {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.gs-contrib-row {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr) 22px;
+  align-items: center;
+  gap: 8px;
+}
+
+.gs-mini-av {
+  width: 20px;
+  height: 20px;
+  border-radius: 999px;
+  color: #ffffff;
+  font-size: 8.5px;
+  font-weight: 700;
+  display: grid;
+  place-items: center;
+}
+
+.gs-bar-track {
+  height: 7px;
+  border-radius: 999px;
+  background: #eaf0fc;
+  overflow: hidden;
+  display: block;
+}
+
+.gs-bar-track i {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+}
+
+.gs-contrib-row small {
+  font-size: 10.5px;
+  font-weight: 650;
+  color: #667598;
+  text-align: right;
+}
+
+.gs-evidence-strip {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding-top: 2px;
+}
+
+.gs-evidence-strip span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: #ffffff;
+  border: 1px solid #e1e8f8;
+  font-size: 10px;
+  font-weight: 600;
+  color: #46557d;
+}
+
+/* 3. Rubric check */
+.gs-rubric-wrap {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.gs-ring-sm {
+  position: relative;
+  width: 68px;
+  height: 68px;
+  flex-shrink: 0;
+}
+
+.gs-ring-sm svg {
+  width: 100%;
+  height: 100%;
+  transform: rotate(-90deg);
+}
+
+.gs-ring-sm circle {
+  fill: none;
+  stroke-width: 5.5;
+}
+
+.gs-ring-sm .ring-bg {
+  stroke: #e6ecfb;
+}
+
+.gs-ring-sm .ring-val {
+  stroke: #3f62e0;
+  stroke-linecap: round;
+  transition: stroke-dashoffset 0.35s ease, stroke 0.25s ease;
+}
+
+.gs-ring-sm .ring-val.is-done {
+  stroke: #249b74;
+}
+
+.gs-ring-sm span {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  font-size: 14px;
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  color: #172650;
+}
+
+.gs-rubric-list {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.gs-rubric-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 8px;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  background: #f5f7fd;
+  font-size: 11px;
+  font-weight: 600;
+  color: #273761;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.gs-rubric-item.done {
+  color: #2c436e;
+}
+
+.gs-rubric-item.done svg {
+  color: #229c75;
+}
+
+.gs-rubric-item.missing {
+  background: #fef0f4;
+  border-color: #f6ceda;
+  color: #a63459;
+  cursor: pointer;
+}
+
+button.gs-rubric-item {
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+button.gs-rubric-item:hover {
+  border-color: #cbd7f5;
+}
+
+/* 4. Project checklist */
+.gs-prog-track {
+  height: 6px;
+  border-radius: 999px;
+  background: #ebeef9;
+  overflow: hidden;
+}
+
+.gs-prog-track i {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #3563e6, #794be0);
+}
+
+.gs-check-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.gs-check-rows span {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #263660;
+}
+
+.gs-check-rows .is-done {
+  color: #6c7a9b;
+}
+
+.gs-check-rows .is-done svg {
+  color: #239b74;
+}
+
+.gs-check-rows .is-active i {
+  width: 9px;
+  height: 9px;
+  margin-left: 1.5px;
+  border-radius: 999px;
+  border: 2px solid #4a63df;
+}
+
+/* 5. Upcoming deadlines */
+.gs-due-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.gs-due-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 11px;
+  background: #f6f8fe;
+}
+
+.gs-due-av {
+  width: 22px;
+  height: 22px;
+  border-radius: 999px;
+  color: #ffffff;
+  font-size: 9px;
+  font-weight: 700;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+
+.gs-due-row strong {
+  font-size: 12px;
+  font-weight: 650;
+  color: #192853;
+}
+
+.gs-due-row em {
+  margin-left: auto;
+  font-style: normal;
+  padding: 3px 8px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+/* 6. Syncy suggestion */
+.gs-syncy-mini {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.gs-syncy-mini .otter {
+  width: 48px;
+  height: 52px;
+  flex-shrink: 0;
+}
+
+.gs-syncy-bubble {
+  flex: 1;
+  min-width: 0;
+  padding: 9px 11px;
+  border-radius: 12px;
+  background: linear-gradient(135deg, #f3f6ff, #f6f1ff);
+  border: 1px solid #e2e8fa;
+}
+
+.gs-syncy-bubble p {
+  margin: 0;
+  font-size: 11.5px;
+  line-height: 1.38;
+  font-weight: 650;
+  color: #1c2c58;
+}
+
+.gs-syncy-bubble small {
+  display: inline-block;
+  margin-top: 4px;
+  font-size: 9.5px;
+  font-weight: 600;
+  color: #7c89a9;
 }
 
 .organized .gs-syncy {
@@ -646,13 +1101,14 @@ application layouts remain unchanged. */
 }
 
 .welcome-premium button:focus-visible,
-.welcome-premium a:focus-visible {
+.welcome-premium a:focus-visible,
+.welcome-premium [tabindex="0"]:focus-visible {
   outline: 3px solid #5b61d7;
   outline-offset: 3px;
 }
 
 /* Tablet & Mobile */
-@media (max-width: 900px) {
+@media (max-width: 960px) {
   .gs-stage {
     height: auto;
     min-height: 0;
@@ -698,44 +1154,44 @@ application layouts remain unchanged. */
     display: none;
   }
 
-  .gs-deck,
+  .gs-deck {
+    position: relative;
+    inset: auto;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 10px;
+    pointer-events: auto;
+  }
+
   .organized .gs-deck {
     position: relative;
     inset: auto;
     left: auto;
     transform: none;
     width: 100%;
-    display: flex;
-    flex-direction: column;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-rows: auto;
+    grid-template-areas:
+      "schedule contributions"
+      "rubric checklist"
+      "deadlines syncy";
     gap: 12px;
-    pointer-events: auto;
-  }
-
-  .organized .gs-deck {
+    padding: 14px;
     border-radius: 20px;
-    background: rgba(255, 255, 255, 0.86);
+    background: rgba(255, 255, 255, 0.84);
     border: 1px solid #ffffff;
     box-shadow: 0 18px 48px rgba(42, 54, 118, 0.1);
   }
 
-  .gs-feature-strip {
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: center;
-    gap: 8px;
-  }
-
-  .organized .gs-feature-strip {
-    padding: 14px 12px 12px;
-  }
-
   .gs-card,
-  .item-feasibility,
-  .item-contribution,
-  .item-scheduling,
-  .item-budget,
-  .item-assistant,
-  .item-tasks {
+  .item-rubric,
+  .item-schedule,
+  .item-checklist,
+  .item-contributions,
+  .item-deadlines,
+  .item-syncy {
     position: relative;
     inset: auto;
     transform: none;
@@ -792,6 +1248,17 @@ application layouts remain unchanged. */
     font-size: 13px;
   }
 
+  .organized .gs-deck {
+    grid-template-columns: 1fr;
+    grid-template-areas:
+      "contributions"
+      "rubric"
+      "schedule"
+      "checklist"
+      "deadlines"
+      "syncy";
+  }
+
   .feature-grid {
     grid-template-columns: 1fr;
   }
@@ -799,16 +1266,22 @@ application layouts remain unchanged. */
   .welcome-final-cta {
     padding: 60px 20px 70px;
   }
+
+  .welcome-premium .welcome-footer {
+    flex-direction: column;
+    gap: 12px;
+    text-align: center;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .welcome-premium *,
-  .welcome-premium *::before {
-    animation: none !important;
-    transition: none !important;
+  .gs-idle {
+    animation: none;
   }
 
-  .gs-idle {
-    transform: none !important;
+  .gs-workspace-frame,
+  .gs-syncy,
+  .gs-mod-body {
+    transition: none;
   }
 }
