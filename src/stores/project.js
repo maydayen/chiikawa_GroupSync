@@ -80,11 +80,12 @@ export const useProjectStore = defineStore('project', {
     loadingShared: false,
     realtimeChannel: null,
     notice: '',
+    notifications: [],
     assistantOpen: false
   }),
   getters: {
     isShared: () => !isDemoMode,
-    project: (s) => s.projects.find((p) => p.id === s.selected),
+    project: (s) => s.projects.find((p) => p.id === s.selected) || s.projects[0] || { id: '', name: 'No project yet', course: 'Custom project', due: 'TBD', budget: 0, onboarded: false },
     projectTasks: (s) => s.tasks.filter((t) => t.project === s.selected),
     projectExpenses: (s) => s.expenses.filter((e) => e.project === s.selected),
     memberByName: (s) => Object.fromEntries(s.members.map((m) => [m.name, m.id])),
@@ -123,6 +124,16 @@ export const useProjectStore = defineStore('project', {
     },
     notify(message) {
       this.notice = message
+    },
+    pushNotification(message) {
+      this.notifications.unshift({ id: (crypto.randomUUID ? crypto.randomUUID() : String(Date.now() + Math.random())), message, at: new Date().toISOString(), read: false })
+      if (this.notifications.length > 30) this.notifications.length = 30
+    },
+    markNotificationsRead() {
+      this.notifications = this.notifications.map((n) => ({ ...n, read: true }))
+    },
+    unreadNotifications() {
+      return this.notifications.filter((n) => !n.read).length
     },
 
     // ===== Shared-workspace loading =====

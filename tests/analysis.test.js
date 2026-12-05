@@ -26,6 +26,10 @@ test('handleAnalysisPayload requires a non-empty message for refine and a server
       () => handleAnalysisPayload({ action: 'analyze', documentText: 'Build app' }),
       err => err.status === 500 && /GEMINI_API_KEY/.test(err.message)
     )
+    await assert.rejects(
+      () => handleAnalysisPayload({ action: 'overall-report', projectName: 'Test' }),
+      err => err.status === 500 && /GEMINI_API_KEY/.test(err.message)
+    )
   } finally {
     if (prevKey !== undefined) {
       process.env.GEMINI_API_KEY = prevKey

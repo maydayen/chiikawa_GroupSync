@@ -171,8 +171,8 @@ onBeforeUnmount(() => {
       aria-haspopup="menu"
       :aria-expanded="open"
       aria-controls="synkita-project-menu"
-      :aria-label="collapsed ? `Switch project: ${activeProject.name}` : `Active project ${activeProject.name}. Open project switcher`"
-      :title="collapsed && !open ? activeProject.name : undefined"
+      :aria-label="collapsed ? `Switch project: ${activeProject?.name || 'No project yet'}` : `Active project ${activeProject?.name || 'No project yet'}. Open project switcher`"
+      :title="collapsed && !open ? activeProject?.name || 'No project yet' : undefined"
       @click="toggleMenu"
       @keydown="onTriggerKeydown"
       @mouseenter="onTriggerHover"
@@ -184,8 +184,8 @@ onBeforeUnmount(() => {
         <Sprout :size="15" :stroke-width="1.9" />
       </span>
       <span v-if="!collapsed" class="ps-copy">
-        <strong class="ps-name">{{ activeProject.name }}</strong>
-        <small class="ps-meta">{{ (activeProject.course || '').split(' · ')[0] || 'Workspace' }} · Team space</small>
+        <strong class="ps-name">{{ activeProject?.name || 'No project yet' }}</strong>
+        <small class="ps-meta">{{ (activeProject?.course || 'Workspace').split(' · ')[0] || 'Workspace' }} · Team space</small>
       </span>
       <ChevronDown v-if="!collapsed" class="ps-chevron" :class="{ rotated: open }" :size="15" :stroke-width="2" aria-hidden="true" />
     </button>
@@ -205,6 +205,7 @@ onBeforeUnmount(() => {
           <div class="ps-menu-heading">Switch project</div>
 
           <div class="ps-list">
+            <div v-if="!projects.length" class="ps-empty">No project yet</div>
             <button
               v-for="project in projects"
               :key="project.id"

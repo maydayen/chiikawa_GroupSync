@@ -3,6 +3,7 @@
 -- Add audited project-membership policies before exposing CRUD endpoints.
 create table public.projects (
  id uuid primary key default gen_random_uuid(), name text not null,
+ course text not null default 'Custom project',
  owner_id uuid not null references auth.users(id), due_date date,
  budget numeric(12,2) not null default 0 check (budget >= 0),
  currency char(3) not null default 'MYR', created_at timestamptz not null default now()
@@ -17,17 +18,21 @@ create table public.tasks (
  title text not null, assignee_id uuid references auth.users(id), due_date date,
  status text not null default 'todo' check(status in ('todo','in_progress','review','done')),
  priority text not null default 'medium' check(priority in ('low','medium','high')),
- updated_at timestamptz not null default now()
+ created_at timestamptz not null default now(), updated_at timestamptz not null default now()
 );
 create table public.availability (
  id uuid primary key default gen_random_uuid(), project_id uuid not null references public.projects(id) on delete cascade,
- user_id uuid not null references auth.users(id), starts_at timestamptz not null, ends_at timestamptz not null,
- time_zone text not null, check(ends_at > starts_at)
+ user_id uuid not null references auth.users(id) on delete cascade,
+ date date not null, start_time text not null, end_time text not null,
+ kind text not null default 'busy' check (kind in ('busy','available')),
+ note text not null default '', created_at timestamptz not null default now(),
+ check (end_time > start_time), unique (project_id, user_id, date, start_time)
 );
 create table public.meetings (
  id uuid primary key default gen_random_uuid(), project_id uuid not null references public.projects(id) on delete cascade,
- title text not null, starts_at timestamptz not null, ends_at timestamptz not null,
- status text not null default 'proposed' check(status in ('proposed','confirmed','cancelled')), check(ends_at>starts_at)
+ title text not null, date date not null, start_time text not null, end_time text not null,
+ status text not null default 'proposed' check(status in ('proposed','confirmed','cancelled')),
+ proposed_by uuid references auth.users(id), created_at timestamptz not null default now()
 );
 create table public.expenses (
  id uuid primary key default gen_random_uuid(), project_id uuid not null references public.projects(id) on delete cascade,

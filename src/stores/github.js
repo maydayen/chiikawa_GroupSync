@@ -16,7 +16,8 @@ import {
   linkGithubToTasks,
   buildTimelineSeries,
   buildActivityFeed,
-  detectWorkloadImbalances
+  detectWorkloadImbalances,
+  computeGithubCompletionPercent
 } from './githubAnalytics.js'
 import { createDemoGithubData, createDemoPushWebhookPayload } from './githubDemo.js'
 
@@ -24,6 +25,7 @@ function createProjectGithubState() {
   return {
     connectionStatus: 'Disconnected', // Connected | Synchronising | Synchronisation Failed | Disconnected
     isDemoData: false,
+    uploadedLinks: [],
     repository: null,
     contributors: [],
     commits: [],
@@ -150,6 +152,15 @@ export const useGithubStore = defineStore('github', {
         this.taskLinks,
         projectStore.today
       )
+    },
+    completionPercent() {
+      return computeGithubCompletionPercent({
+        repository: this.current.repository,
+        uploadedLinks: this.current.uploadedLinks,
+        commits: this.current.commits,
+        pullRequests: this.current.pullRequests,
+        taskLinks: this.taskLinks
+      })
     }
   },
   actions: {
@@ -243,6 +254,9 @@ export const useGithubStore = defineStore('github', {
         state.connectionStatus = 'Connected'
         state.tabSummary = null
         state.aiMessages = []
+        if (data.repository?.htmlUrl && !state.uploadedLinks.includes(data.repository.htmlUrl)) {
+          state.uploadedLinks.unshift(data.repository.htmlUrl)
+        }
         state.aiObservations = []
         state.weeklyReport = null
         if (this.accountUser?.login && !state.memberAliases['You']) {
@@ -298,6 +312,33 @@ export const useGithubStore = defineStore('github', {
       const pid = this.activeProjectId
       this.byProject[pid] = createProjectGithubState()
       useProjectStore().notify('Repository disconnected from this project.')
+    },
+
+    async addUploadedLink(url) {
+      const clean = String(url || '').trim()
+      if (!clean) return false
+      const state = this.ensureProjectState()
+      if (!state.uploadedLinks.includes(clean)) {
+        state.uploadedLinks.unshift(clean)
+      }
+      if (!this.accountConnected) {
+        await this.checkAccountStatus()
+      }
+      return this.linkAndSyncRepository(clean)
+    },
+
+    removeUploadedLink(url) {
+      const state = this.ensureProjectState()
+      state.uploadedLinks = state.uploadedLinks.filter(u => u !== url)
+      if (state.repository && (state.repository.htmlUrl === url || state.repository.fullName === url)) {
+        state.repository = null
+        state.commits = []
+        state.fileChanges = []
+        state.pullRequests = []
+        state.reviews = []
+        state.contributors = []
+        state.connectionStatus = 'Disconnected'
+      }
     },
 
     setMemberAlias(memberName, githubUsername) {

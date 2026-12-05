@@ -200,11 +200,26 @@ async function sendInvite() {
   if (ok) inviteEmail.value = ''
 }
 
-// Signed-in users load the team's shared content as soon as the shell mounts.
+// Signed-in users load the team's shared content on mount and right after login.
+let workspaceLoadedFor = null
+async function syncSharedWorkspace() {
+  if (isDemoMode || !auth.isSignedIn || !auth.user?.id) {
+    if (!auth.isSignedIn) workspaceLoadedFor = null
+    return
+  }
+  if (store.loadingShared || workspaceLoadedFor === auth.user.id) return
+  workspaceLoadedFor = auth.user.id
+  await store.loadWorkspace()
+}
+
 onMounted(async () => {
   window.addEventListener('pointerdown', onDocumentPointerDown)
   if (!auth.ready && !isDemoMode) await auth.init()
-  if (auth.isSignedIn && !store.loadingShared) await store.loadWorkspace()
+  await syncSharedWorkspace()
+})
+
+watch(() => auth.isSignedIn, () => {
+  syncSharedWorkspace()
 })
 
 onBeforeUnmount(() => {
@@ -430,7 +445,7 @@ async function leave() {
           <Icon name="Menu" :size="19" />
         </button>
         <div class="breadcrumb">
-          <span class="breadcrumb-project">{{ store.project.name }}</span>
+          <span class="breadcrumb-project">{{ store.project?.name || 'Workspace' }}</span>
           <Icon name="ChevronRight" :size="12" />
           <strong>{{ pageTitle }}</strong>
         </div>
@@ -447,14 +462,18 @@ async function leave() {
               class="icon-button top-icon-btn"
               aria-label="Notifications"
               :aria-expanded="notifications"
-              @click="notifications = !notifications; profile = false"
+              @click="notifications = !notifications; profile = false; store.markNotificationsRead()"
             >
               <Icon name="Bell" :size="17" />
-              <i v-if="store.late.length" class="notification-dot"></i>
+              <i v-if="store.unreadNotifications()" class="notification-dot"></i>
+              <i v-if="store.unreadNotifications()" class="notification-count">{{ store.unreadNotifications() }}</i>
             </button>
             <div v-if="notifications" class="popover" @keydown.esc="notifications = false">
               <strong>Project notifications</strong>
-              <p>{{ store.late.length ? `${store.late.length} task needs a deadline check.` : 'You are all caught up.' }}</p>
+              <div v-if="store.notifications.length" class="notif-list">
+                <p v-for="n in store.notifications.slice(0, 8)" :key="n.id" class="notif-item">{{ n.message }}</p>
+              </div>
+              <p v-else>{{ store.late.length ? `${store.late.length} task needs a deadline check.` : 'You are all caught up.' }}</p>
               <RouterLink to="/tasks" @click="notifications = false">Review tasks</RouterLink>
             </div>
           </div>
