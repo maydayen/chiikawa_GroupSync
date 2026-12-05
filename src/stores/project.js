@@ -80,6 +80,7 @@ export const useProjectStore = defineStore('project', {
     loadingShared: false,
     realtimeChannel: null,
     notice: '',
+    notifications: [],
     assistantOpen: false
   }),
   getters: {
@@ -123,6 +124,16 @@ export const useProjectStore = defineStore('project', {
     },
     notify(message) {
       this.notice = message
+    },
+    pushNotification(message) {
+      this.notifications.unshift({ id: (crypto.randomUUID ? crypto.randomUUID() : String(Date.now() + Math.random())), message, at: new Date().toISOString(), read: false })
+      if (this.notifications.length > 30) this.notifications.length = 30
+    },
+    markNotificationsRead() {
+      this.notifications = this.notifications.map((n) => ({ ...n, read: true }))
+    },
+    unreadNotifications() {
+      return this.notifications.filter((n) => !n.read).length
     },
 
     // ===== Shared-workspace loading =====

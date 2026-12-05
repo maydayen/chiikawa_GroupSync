@@ -541,3 +541,23 @@ body:has(.workspace-shell){background:#f4f5f7}
 .slot-member-status small{font-size:.7rem;color:#8b9ba8}
 .slot-empty{font-size:.8125rem;color:#8b9ba8}
 .slot-details-dialog footer button:disabled{opacity:.55;cursor:not-allowed}
+
+/* Attendees pill row in the event modal */
+.attendees-row{margin-top:12px;padding:12px 14px;background:#f6f8fc;border:1px solid #e4eaf3;border-radius:12px}
+.attendees-header{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:4px}
+.attendees-header strong{font-size:.8125rem;color:#283e4d}
+.attendees-badge{font-size:.65rem;font-weight:600;color:#4c74aa;background:#eaf0f8;border-radius:999px;padding:3px 10px}
+.attendees-chips{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:12px}
+.event-dialog label.attendee-chip{display:flex;flex-direction:row;align-items:center;justify-content:space-between;width:100%;background:#fff;border:1px solid #c7d2fe;border-radius:12px;padding:8px 12px;margin:0;cursor:pointer;transition:border-color .15s ease,opacity .15s ease,background .15s ease;box-shadow:0 1px 2px rgba(37,49,109,0.05)}
+.attendee-chip .attendee-left{display:flex;flex-direction:row;align-items:center;gap:10px;min-width:0}
+.attendee-chip .avatar{width:28px;height:28px;border-radius:50%;display:grid;place-items:center;color:#fff;font-size:.6rem;font-weight:700;flex-shrink:0}
+.attendee-chip .attendee-name{font-size:13px;font-weight:500;color:#283e4d;white-space:nowrap}
+.event-dialog .attendee-chip input{width:16px;height:16px;margin:0;padding:0;accent-color:#25316d;flex-shrink:0}
+.add-all-members{border:none;background:transparent;color:#25316d;font-size:12px;font-weight:600;cursor:pointer;padding:3px 8px;border-radius:999px;transition:background .15s ease}
+.add-all-members:hover{background:#eef1fb;text-decoration:underline}
+.attendee-chip.off{background:rgba(241,245,249,0.7);border-color:rgba(226,232,240,0.7);opacity:.75}
+.attendee-chip.off .attendee-name{color:#94a3b8}
+.attendee-chip.locked{cursor:default}
+.attendee-chip.locked input{cursor:default}
+.attendee-chip:hover:not(.locked){border-color:#a5b4fc}
+.event-dialog .event-dialog-title{align-items:flex-start;width:100%}
