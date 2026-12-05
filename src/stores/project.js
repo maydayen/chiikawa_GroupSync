@@ -191,6 +191,10 @@ export const useProjectStore = defineStore('project', {
       this.expenses = (expensesRes.data || []).map((row) => expenseFromDb(row, byId))
       const calendar = useCalendarStore()
       await calendar.loadFor(projectId)
+      const { useAvailabilityStore } = await import('./availability')
+      const { useMeetingsStore } = await import('./meetings')
+      await useAvailabilityStore().loadFor(projectId)
+      await useMeetingsStore().loadFor(projectId)
     },
 
     subscribeRealtime() {
@@ -211,6 +215,19 @@ export const useProjectStore = defineStore('project', {
         })
         .on('postgres_changes', { event: '*', schema: 'public', table: 'project_invites', filter: `project_id=eq.${this.selected}` }, () => {
           this.loadProjectData(this.selected)
+        })
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'availability', filter: `project_id=eq.${this.selected}` }, async () => {
+          const { useAvailabilityStore } = await import('./availability')
+          const { data } = await supabase.from('availability').select('*').eq('project_id', this.selected)
+          if (data) useAvailabilityStore().replaceFromServer(this.selected, data)
+        })
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'meetings', filter: `project_id=eq.${this.selected}` }, async () => {
+          const { useMeetingsStore } = await import('./meetings')
+          useMeetingsStore().loadFor(this.selected)
+        })
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'meeting_responses' }, async () => {
+          const { useMeetingsStore } = await import('./meetings')
+          useMeetingsStore().loadFor(this.selected)
         })
         .subscribe()
       this.realtimeChannel = channel

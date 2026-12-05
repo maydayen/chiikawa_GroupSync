@@ -1,6 +1,6 @@
 # GroupSync visual system
 
-The welcome page uses a deep-blue-to-sky gradient, a restrained glass navigation bar, translucent workspace samples, and a tapered transition into Syncy's introduction. The workspace uses muted blue, sage, lavender, and cream with readable dark text and white content surfaces.
+The welcome page keeps its centered hero, ten scattered cards, and soft grid. Off-white glass surfaces, animated blue/lavender aurora light, navy text, and the original small illustrated Syncy refine the composition. The text-only GroupSync. wordmark and transparent Syncy face favicon carry the brand across entry points. Cards stay visible until the visitor chooses See how it works; scrolling alone never hides them. The workspace uses muted blue, sage, lavender, and cream with readable dark text and white content surfaces.
 
 ## Typography and materials
 
@@ -20,12 +20,12 @@ Task status pills use slate for To do, blue for In progress, amber for Review, a
 
 ## Motion and accessibility
 
-Motion uses short opacity and transform transitions for page changes, buttons, and small surfaces. Shadows provide hover feedback. Cloud artwork and glass blurs remain static; there is no animation library or scroll animation loop. Global reduced-motion rules stop transitions and animations, including Syncy. Forms have labels, native selects retain keyboard behaviour, dialogs use native focus trapping and Escape dismissal, and focus indicators remain visible.
+Motion uses short opacity and transform transitions for page changes, buttons, and small surfaces. Shadows provide hover feedback. The ten keyed card elements move between scattered positions and a responsive workspace grid using transform-only Web Animations. The same elements remain mounted during arrangement and replay, inside a fixed-height hero. Focus returns to the replay control without requesting a scroll; reduced-motion users get an immediate layout change. Resize and unmount cancel outstanding animations. Aurora layers use slow transform animation, and pointer movement subtly offsets the scattered cards; there is no animation library or scroll animation loop. Global reduced-motion rules stop transitions and animations, including Syncy. Forms have labels, native selects retain keyboard behaviour, dialogs use native focus trapping and Escape dismissal, and focus indicators remain visible.
 
 The workspace switches to a mobile drawer below 760px. Calendar Day view fits narrow screens; Week view preserves readable columns through internal horizontal scrolling. The calendar sidebar hides below 1150px while the main view controls stay available.
 
 ## Mascot and demo boundaries
 
-Syncy now uses a generated transparent 3D-style illustration in public/assets/syncy-3d.png, rendered by Syncy3D.vue. Soft periwinkle and cream materials match the welcome page. The original SVG remains available in Syncy.vue. Otter.vue adapts existing states, mapping sleeping to resting. Project state is communicated through a small badge and nearby text, while the base facial expression remains welcoming. Clicking Syncy plays a short transform reaction; reduced motion disables it. This is a raster illustration, not a real-time 3D model, so it requires no WebGL, 3D engine, or continuous render loop.
+Syncy uses the original illustrated SVG artwork in src/components/Syncy.vue across welcome, sign-in, overview, assistant, and the compact launcher. Otter.vue adapts the existing states, mapping sleeping to resting. Facial expressions, pebble colours, and scoped SVG animations communicate project state. Clicking Syncy replays its reaction. Reduced-motion preferences disable animations.
 
 People, tasks, meetings, and expenses are fictional. Reference date: 2026-12-01. Edits reset on reload. Demo sign-in stores only a tab-scoped session flag; it is not a security boundary. No live AI, external integration, or persistent storage is claimed.

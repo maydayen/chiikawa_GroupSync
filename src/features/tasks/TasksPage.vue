@@ -55,6 +55,13 @@ const filteredTasks = computed(() => {
       if (sortBy.value === 'priority') {
         return (priorityRank[a.priority] || 9) - (priorityRank[b.priority] || 9)
       }
+      if (sortBy.value === 'tag') {
+        // Group by first tag label, then keep due-date order inside each group.
+        const tagA = (getTaskTags(a)[0]?.label || '').toLowerCase()
+        const tagB = (getTaskTags(b)[0]?.label || '').toLowerCase()
+        if (tagA !== tagB) return tagA.localeCompare(tagB)
+        return a.due.localeCompare(b.due)
+      }
       return a.due.localeCompare(b.due)
     })
 })
@@ -102,7 +109,7 @@ function getTaskTags(task) {
 
 function priorityColor(p) {
   if (p === 'High') return '#EA4335'
-  if (p === 'Medium') return '#FBBC05'
+  if (p === 'Medium') return '#B45309'
   return '#4285F4'
 }
 
@@ -246,7 +253,7 @@ function resetForm() {
     <div class="page-heading" style="margin-bottom: 14px;">
       <div>
         <p class="eyebrow">CLEAR OWNERSHIP. SHARED PROGRESS.</p>
-        <h1>Tasks &amp; contributions<span class="accent">.</span></h1>
+        <h1>Tasks &amp; contributions</h1>
         <div class="group-switcher-bar">
           <span class="group-switcher-label">Active group:</span>
           <button
@@ -299,6 +306,7 @@ function resetForm() {
         <select v-model="sortBy" class="cu-pill-select" aria-label="Sort tasks">
           <option value="due">Sort: Due date</option>
           <option value="priority">Sort: Priority</option>
+          <option value="tag">Sort: Tag</option>
         </select>
 
         <button type="button" class="cu-pill-btn" :class="{ active: onlyMe }" @click="onlyMe = !onlyMe">
@@ -490,6 +498,7 @@ function resetForm() {
           <tr>
             <th>Task</th>
             <th>Owner</th>
+            <th>Tags</th>
             <th>Due date</th>
             <th>Priority</th>
             <th>Status</th>
@@ -504,6 +513,18 @@ function resetForm() {
               </strong>
             </td>
             <td>{{ t.owner }}</td>
+            <td>
+              <div class="cu-tags" style="margin-bottom: 0;">
+                <span
+                  v-for="tag in getTaskTags(t)"
+                  :key="tag.label"
+                  class="cu-tag"
+                  :style="{ background: tag.bg, color: tag.color }"
+                >
+                  {{ tag.label }}
+                </span>
+              </div>
+            </td>
             <td>
               <span class="cu-tag cu-due-pill" :style="{ background: getDueBadge(t).bg, color: getDueBadge(t).color }">
                 {{ getDueBadge(t).text }}
@@ -579,18 +600,18 @@ function resetForm() {
 .cu-card:hover { box-shadow: 0 4px 10px rgba(15, 23, 42, 0.08); transform: translateY(-1px); }
 .cu-card:active { cursor: grabbing; }
 .cu-card.is-dragging { opacity: 0.45; }
-.cu-card-top { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
+.cu-card-top { display: flex; align-items: center; justify-content: space-between; margin-bottom: 3px; }
 .cu-priority { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 600; }
 .cu-card-menu { display: flex; gap: 6px; opacity: 0; transition: opacity 0.15s ease; }
 .cu-card:hover .cu-card-menu { opacity: 1; }
 .cu-card-menu button { border: none; background: #f1f5f9; color: #475569; font-size: 11px; padding: 2px 6px; border-radius: 4px; cursor: pointer; }
 .cu-card-menu button.danger:hover { background: #fee2e2; color: #b91c1c; }
-.cu-card-title { font-size: 14px; font-weight: 600; color: #0f172a; line-height: 1.35; margin: 0 0 10px; }
+.cu-card-title { font-size: 14px; font-weight: 600; color: #0f172a; line-height: 1.35; margin: 0 0 12px; }
 .cu-card-title.done { text-decoration: line-through; color: #64748b; }
 .cu-tags { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
 .cu-tag { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; font-weight: 600; padding: 3px 9px; border-radius: 6px; }
 .cu-due-pill { font-weight: 700; }
-.cu-card-footer { display: flex; align-items: center; justify-content: space-between; padding-top: 8px; border-top: 1px solid #f1f5f9; }
+.cu-card-footer { display: flex; align-items: center; justify-content: space-between; padding-top: 10px; margin-top: 4px; border-top: 1px solid #eef2f6; }
 .cu-assignee { display: flex; align-items: center; gap: 7px; }
 .cu-avatar { width: 24px; height: 24px; border-radius: 50%; color: #ffffff; font-size: 10px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; }
 .cu-owner-name { font-size: 12px; font-weight: 500; color: #475569; }

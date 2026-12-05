@@ -24,7 +24,7 @@ const routes = [
   {path:'/:pathMatch(.*)*',redirect:'/'}
 ]
 const router=createRouter({history:createWebHashHistory(),routes,scrollBehavior:()=>({top:0})})
-router.afterEach(to=>{document.title=`${to.meta.title} · GroupSync`})
+router.afterEach(to=>{document.title=`${to.meta.title} · Synkita`})
 
 const app = createApp(App)
 const pinia = createPinia()
@@ -58,11 +58,12 @@ router.beforeEach(async (to) => {
 
 // Switching projects while /setup is open must never show the upload screen
 // for a project that is already planned: send planned projects to their
-// dashboard. (A component watcher can't do this — the route-surface key
-// remounts the page before the watcher can act.)
+// dashboard. Entering /setup via "New project" does not change the selected
+// project, so it never triggers this watcher and the form always shows.
 watch(() => useProjectStore(pinia).selected, (id) => {
   const store = useProjectStore(pinia)
-  if (router.currentRoute.value.path === '/setup' && (store.overviewStages[id] || (store.project?.onboarded ? 'dashboard' : 'setup')) !== 'setup') {
+  if (router.currentRoute.value.path !== '/setup') return
+  if ((store.overviewStages[id] || (store.project?.onboarded ? 'dashboard' : 'setup')) !== 'setup') {
     router.replace('/dashboard')
   }
 })

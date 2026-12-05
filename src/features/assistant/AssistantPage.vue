@@ -145,7 +145,7 @@ function addProposedSlot(slot){
  <p v-if="signalsError" class="verify-error">{{signalsError}}</p>
  <p v-if="!alerts.length&&!signalsLoading&&!signalsError" class="signals-empty">Run a scan and Syncy will surface 2–4 concrete risks across tasks, schedule and budget.</p>
 </section>
-<details class="animation-preview"><summary>Preview Syncy’s project signals</summary><div class="tabs wrap"><button v-for="state in ['normal','thinking','success','warning','urgent','sleeping']" :class="{active:preview===state}" @click="preview=state">{{state}}</button><button @click="preview=''">Use project state</button></div></details>
+<details class="animation-preview"><summary>Preview Syncy’s expressions</summary><div class="tabs wrap"><button v-for="state in ['normal','thinking','success','warning','urgent','sleeping']" :class="{active:preview===state}" @click="preview=state">{{state}}</button><button @click="preview=''">Use project state</button></div></details>
 <section class="quick-prompts" aria-label="Ask Syncy quick actions">
  <header class="section-header"><h2>Ask Syncy</h2></header>
  <div class="quick-chips">

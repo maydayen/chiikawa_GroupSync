@@ -1,6 +1,6 @@
 # GroupSync
 
-**Stay connected. Stay in sync.** A student project workspace with Syncy, an interactive 3D-style otter companion.
+**Stay connected. Stay in sync.** A student project workspace with Syncy, an interactive illustrated SVG otter companion.
 
 ## Start the website
 
@@ -37,6 +37,17 @@ npm test
 ```
 
 The build writes static assets to dist/. Preview serves that build, normally at http://127.0.0.1:4173. Hash routing supports static hosting without route rewrites. Tests cover project calculations, calendar date navigation, event validation, and overlapping event layouts; browser checks are also needed for layout and interactions.
+
+## Schedule: availability, AI timetable import & meeting coordination
+
+The Schedule page sidebar adds team coordination panels (work in demo mode too; shared sync requires the migration below):
+
+1. **Run `supabase/migration-availability.sql`** in the Supabase SQL editor. It creates `availability`, `meetings`, and `meeting_responses` tables with row-level security for project members, and adds them to realtime.
+2. **My availability** — mark yourself busy or free per date/time; members see each other's busy days in the Team availability panel.
+3. **Timetable screenshot** — upload a class timetable image and "Extract schedule with AI" reads it (OCR via Gemini) into a checklist; tick the events you want and add them to the calendar.
+4. **Meetings** — propose a meeting, or click "AI: suggest best slots" to get ranked time slots from everyone's availability, busy calendar events, and the desired duration. Propose one with a click.
+5. **Confirm / reject** — members respond to proposed meetings; response avatars show who confirmed. When all confirm, the meeting is marked confirmed.
+6. **Attendance** — after a confirmed meeting, the proposer ticks who attended.
 
 ## Shared team workspaces (Supabase + Gmail sign-in)
 
@@ -106,7 +117,7 @@ Open http://127.0.0.1:8000/api/v1/health or http://127.0.0.1:8000/docs. Only hea
 
 ## Try the design
 
-- Start on the sky-inspired welcome page. Choose **Find your flow** to meet Syncy on the demo sign-in page. Enter an optional first name and continue to the workspace; no password or real account is required.
+- Start on the blue/lavender welcome page with ten scattered glass cards. Select **See how it works** to arrange those same cards into calendar, tasks, deadlines, and team sections in place, or **Scatter again** to replay. The desktop hero keeps the same height throughout; reduced-motion preferences skip the animation. Choose **Find your flow** to meet Syncy on the demo sign-in page. Enter an optional first name and continue to the workspace; no password or real account is required.
 - Routes: `/#/` welcome, `/#/login` demo sign-in, `/#/dashboard`, `/#/tasks`, `/#/meetings`, `/#/budget`, and `/#/assistant`.
 - The rebuilt workspace uses compact glass navigation and one continuous white work surface. The Overview replaces the old hero and large statistic cards with a slim progress strip, weekly schedule, priority tasks, and a small Syncy panel.
 - Filter the overview schedule, change weeks, or select a day to update its agenda. Click an appointment to open that event directly in the full calendar. The overview previews weekdays from 08:00 to 18:00; the full schedule has all seven days and the complete 07:00–22:00 range.
@@ -116,14 +127,13 @@ Open http://127.0.0.1:8000/api/v1/health or http://127.0.0.1:8000/docs. Only hea
 - Record an expense and see totals update.
 - In Meetings & schedule, switch between Day, Week, and Month views. Use Today, the period arrows, or the mini calendar to navigate. Click an empty time or **Create event** to add a meeting, focus session, or milestone; click an existing event to edit or delete it.
 - Events use MYT (UTC+8), support times between 07:00 and 22:00, and appear side by side when they overlap. Category checkboxes filter the desktop calendar. On phones, Day view provides the clearest detail; Week view scrolls horizontally.
-- Tap Syncy to open the floating assistant. On the assistant page, tap the mascot to replay its reaction and preview each project signal.
+- Tap Syncy to open the floating assistant. On the assistant page, tap the mascot to replay its reaction and preview each expression.
 - Complete the overdue task to see Syncy's project mood change. Animations respect reduced-motion preferences.
 
 ## Team structure
 
 - src/features/: welcome/sign-in, dashboard, tasks, meetings/calendar, budget, assistant.
-- src/components/: shared panels/icons, active Syncy3D.vue and its Otter.vue compatibility adapter. The original Syncy.vue SVG is retained as source artwork.
-- public/assets/syncy-3d.png: transparent 3D-style Syncy artwork used throughout the site. See docs/SYNCY-ASSET.md for generation details.
+- src/components/: shared panels/icons, original illustrated Syncy.vue and its Otter.vue compatibility adapter.
 - src/workspace.css and src/features/dashboard/overview.css: compact workspace and schedule-led overview styles.
 - src/stores/: Pinia demo data and deterministic project calculations.
 - backend/app/: separate routes, services and central configuration.
