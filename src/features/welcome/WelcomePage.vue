@@ -4,7 +4,7 @@ import Icon from '../../components/Icon.vue'
 import Otter from '../../components/Otter.vue'
 import './welcome-premium.css'
 const organized = ref(false), arranging = ref(false)
-const play = ref(null)
+const copies = new Map()
 const nodes = new Map()
 let animations = [], disposed = false
 const groups = [
@@ -46,7 +46,7 @@ function finishMotion() {
 async function arrange(){
  if(arranging.value) return
  const previous=organized.value, next=!previous, moving=!reduced()
- play.value?.blur()
+ copies.get(previous)?.querySelector('button')?.blur()
  // Batch both endpoint measurements before writing animation styles. Reserve
  // the destination box so resizing the real surface never moves its siblings.
  const cards=moving?[...nodes.values()].map(captureCard):[]
@@ -74,13 +74,18 @@ async function arrange(){
    ],timing)
    animate(surface,[card.shape,end.shape],timing)
   })
+  // Both complete wording states remain mounted at independent positions.
+  // One 380ms clock: fade out for 190ms, then fade in without overlap or delay.
+  const textTiming={duration:380,easing:'linear'}
+  animate(copies.get(previous),[{opacity:1},{opacity:0,offset:.5},{opacity:0}],textTiming)
+  animate(copies.get(next),[{opacity:0},{opacity:0,offset:.5},{opacity:1}],textTiming)
   await Promise.allSettled(animations.map(animation=>animation.finished))
  }
  if(disposed) return
  finishMotion()
  arranging.value=false
  await nextTick()
- if(!disposed) play.value?.focus({preventScroll:true})
+ if(!disposed) copies.get(next)?.querySelector('button')?.focus({preventScroll:true})
 }
 function resize(){ finishMotion() }
 function scrollToFeatures(){
@@ -93,13 +98,11 @@ onBeforeUnmount(()=>{disposed=true;finishMotion();window.removeEventListener('re
  <div class="welcome-page welcome-premium">
   <section class="gs-stage" :class="{organized,arranging}" aria-label="Interactive Synkita preview">
    <nav class="gs-nav" aria-label="Welcome navigation"><RouterLink to="/" class="gs-wordmark">Synkita<span>.</span></RouterLink><div><a href="#features" @click.prevent="scrollToFeatures">Features</a><button class="nav-link" type="button" @click="arrange">How it works</button><RouterLink to="/login">Sign in</RouterLink><RouterLink class="gs-nav-action" to="/login">Get started</RouterLink></div></nav>
-   <div class="gs-copy">
-    <Transition name="gs-headline"><span :key="String(organized)" class="gs-eyebrow"><span></span>{{organized?'A shared plan. A clear next step.':'A little less chaos. A lot more together.'}}</span></Transition>
-    <Transition name="gs-headline">
-     <h1 v-if="!organized" key="scattered">Less chaos.<br><span>More together.</span></h1><h1 v-else key="organized">Everything <span>in sync.</span></h1>
-    </Transition>
-    <Transition name="gs-headline"><p :key="String(organized)">{{organized?'One workspace. One schedule. Everyone on the same page.':"Bring your team's tasks, schedules and deadlines together in one shared workspace."}}</p></Transition>
-    <div class="gs-actions"><RouterLink to="/login" class="gs-primary">Get started</RouterLink><button ref="play" :disabled="arranging" :aria-expanded="organized" aria-controls="gs-workspace" @click="arrange"><Icon :name="organized?'RotateCcw':'Play'" :size="16"/>{{organized?'Start over':'See how it works'}}</button></div>
+   <div v-for="mode in [false,true]" :key="String(mode)" :ref="el=>el?copies.set(mode,el):copies.delete(mode)" class="gs-copy" :class="{'copy-organized':mode,'is-current':organized===mode}" :aria-hidden="organized!==mode" :inert="arranging || organized!==mode">
+    <span class="gs-eyebrow"><span></span>{{mode?'A shared plan. A clear next step.':'A little less chaos. A lot more together.'}}</span>
+    <h1 v-if="!mode">Less chaos.<br><span>More together.</span></h1><h1 v-else>Everything <span>in sync.</span></h1>
+    <p>{{mode?'One workspace. One schedule. Everyone on the same page.':"Bring your team's tasks, schedules and deadlines together in one shared workspace."}}</p>
+    <div class="gs-actions"><RouterLink to="/login" class="gs-primary">Get started</RouterLink><button :disabled="arranging" :aria-expanded="organized" aria-controls="gs-workspace" @click="arrange"><Icon :name="mode?'RotateCcw':'Play'" :size="16"/>{{mode?'Start over':'See how it works'}}</button></div>
    </div>
    <div class="gs-workspace-frame" :class="{visible:organized}" aria-hidden="true"><div><span class="gs-mini-brand">Synkita.</span><span>YOUR TEAM WORKSPACE</span><span class="gs-frame-state">In sync</span></div></div>
    <div id="gs-workspace" class="gs-deck" :aria-busy="arranging">

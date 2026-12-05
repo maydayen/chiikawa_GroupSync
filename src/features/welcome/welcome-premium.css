@@ -82,7 +82,13 @@ application layouts remain unchanged. */
   left:28%;
   width:44%;
   text-align:center;
-  z-index:5
+  z-index:5;
+  opacity:0;
+  pointer-events:none
+}
+.gs-copy.is-current {
+  opacity:1;
+  pointer-events:auto
 }
 .gs-eyebrow {
   display:inline-flex;
@@ -110,18 +116,6 @@ application layouts remain unchanged. */
   background:linear-gradient(100deg,#285fea,#7c36da);
   background-clip:text;
   -webkit-text-fill-color:transparent
-}
-.gs-headline-enter-active,.gs-headline-leave-active {
-  transition:opacity 275ms ease
-}
-.gs-headline-leave-active {
-  position:absolute;
-  left:0;
-  width:100%;
-  pointer-events:none
-}
-.gs-headline-enter-from,.gs-headline-leave-to {
-  opacity:0
 }
 .gs-copy>p {
   font-size:16px;
@@ -493,28 +487,28 @@ application layouts remain unchanged. */
   border-radius:20px;
   letter-spacing:0
 }
-.organized .gs-copy {
+.gs-copy.copy-organized {
   top:96px;
   left:15%;
   width:70%
 }
-.organized .gs-eyebrow {
+.copy-organized .gs-eyebrow {
   display:none
 }
-.organized .gs-copy h1 {
+.gs-copy.copy-organized h1 {
   font-size:42px;
   line-height:1.15;
   margin:0 0 9px;
   letter-spacing:-.05em
 }
-.organized .gs-copy>p {
+.gs-copy.copy-organized>p {
   font-size:14px;
   max-width:none
 }
-.organized .gs-actions {
+.copy-organized .gs-actions {
   margin-top:15px
 }
-.organized .gs-actions>a,.organized .gs-actions>button {
+.copy-organized .gs-actions>a,.copy-organized .gs-actions>button {
   min-height:38px;
   padding:9px 15px;
   font-size:12px
@@ -841,14 +835,14 @@ application layouts remain unchanged. */
   .gs-actions {
     margin-top:18px
   }
-  .organized .gs-copy {
+  .gs-copy.copy-organized {
     top:92px
   }
-  .organized .gs-copy h1 {
+  .gs-copy.copy-organized h1 {
     font-size:36px;
     margin:0 0 7px
   }
-  .organized .gs-actions {
+  .copy-organized .gs-actions {
     margin-top:10px
   }
   .gs-workspace-frame {
@@ -980,15 +974,15 @@ no scroll is triggered. */
   .gs-syncy>span {
     display:none
   }
-  .organized .gs-copy {
+  .gs-copy.copy-organized {
     top:100px;
     left:5%;
     width:90%
   }
-  .organized .gs-copy h1 {
+  .gs-copy.copy-organized h1 {
     font-size:36px
   }
-  .organized .gs-copy>p {
+  .gs-copy.copy-organized>p {
     max-width:330px
   }
   .gs-workspace-frame {
@@ -1174,13 +1168,13 @@ no scroll is triggered. */
     width:55px;
     height:62px
   }
-  .organized .gs-copy {
+  .gs-copy.copy-organized {
     top:110px
   }
-  .organized .gs-copy h1 {
+  .gs-copy.copy-organized h1 {
     font-size:31px
   }
-  .organized .gs-copy>p {
+  .gs-copy.copy-organized>p {
     font-size:13px;
     max-width:270px
   }
