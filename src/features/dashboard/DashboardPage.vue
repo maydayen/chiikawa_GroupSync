@@ -13,7 +13,8 @@ const calendar = useCalendarStore()
 const selected = ref(s.today)
 const category = ref('all')
 const taskFilter = ref('upcoming')
-const weekExpanded = ref(true)
+const weekExpanded = ref(false)
+const showRubricPanel = ref(false)
 
 // Quick-add task state
 const showQuickTask = ref(false)
@@ -29,12 +30,35 @@ const labels = [
   { id: 'focus', name: 'Focus' },
   { id: 'deadline', name: 'Milestones' }
 ]
+const kindLabels = {
+  team: 'Meeting',
+  focus: 'Focus',
+  deadline: 'Milestone',
+  personal: 'Personal'
+}
 const hours = Array.from({ length: 10 }, (_, i) => i + 8)
 
 const events = computed(() => calendar.events.filter((e) => e.project === s.selected))
-const dayAgenda = computed(() =>
-  events.value.filter((e) => e.date === selected.value).sort((a, b) => a.start.localeCompare(b.start))
+const filteredEvents = computed(() =>
+  events.value.filter((e) => category.value === 'all' || e.kind === category.value)
 )
+const dayAgenda = computed(() =>
+  filteredEvents.value
+    .filter((e) => e.date === selected.value)
+    .sort((a, b) => a.start.localeCompare(b.start))
+)
+
+function dayKinds(day) {
+  const seen = []
+  for (const e of filteredEvents.value) {
+    if (e.date === day && !seen.includes(e.kind)) {
+      seen.push(e.kind)
+      if (seen.length >= 3) break
+    }
+  }
+  return seen
+}
+
 const upcoming = computed(() =>
   s.projectTasks
     .filter((t) => t.status !== 'Done' && (taskFilter.value !== 'overdue' || t.due < s.today))
@@ -52,14 +76,14 @@ function barColor(pct) {
   return '#34A853'                 // High -> Google Green
 }
 
-/* Budget-available mini donut: spent vs remaining, pastel palette like the Budget tab */
+/* Budget-available compact mini donut: spent vs remaining, pastel palette like the Budget tab */
 const DONUT_COLORS = { spent: '#9FD682', remaining: '#DCE5F8' }
 const budgetDonut = computed(() => {
   const budget = Math.max(0, Number(s.project.budget) || 0)
   const spent = Math.max(0, Math.min(s.spent, budget))
   const remaining = Math.max(0, budget - spent)
   const total = spent + remaining
-  const TAU = Math.PI * 2, SIZE = 92, CX = SIZE / 2, CY = SIZE / 2, R = 40, INNER = 27, GAP = 0.03
+  const TAU = Math.PI * 2, SIZE = 64, CX = SIZE / 2, CY = SIZE / 2, R = 28, INNER = 19, GAP = 0.04
   const arcs = []
   let start = -Math.PI / 2
   for (const part of [{ key: 'spent', value: spent }, { key: 'remaining', value: remaining }]) {
@@ -153,31 +177,59 @@ const statusClass = (t) =>
 
 <template>
   <div class="overview-page">
+    <!-- Compact Overview header -->
     <div class="page-heading overview-heading">
-      <div>
+      <div class="overview-heading-copy">
         <h1>Overview</h1>
         <p>{{ s.project.name }} <span>·</span> Let’s make a little progress.</p>
-        <div style="display: flex; align-items: center; gap: 8px; margin-top: 10px; flex-wrap: wrap;">
-          <span style="font-size: 12px; color: #7d878c;">Active group:</span>
-          <button
-            v-for="p in s.projects"
-            :key="p.id"
-            type="button"
-            class="preview-today"
-            :style="s.selected === p.id ? 'background: #2b3438; color: #fff; border-color: #2b3438; font-weight: 500;' : ''"
-            @click="s.selectProject(p.id)"
-          >
-            {{ p.name }}
-          </button>
-        </div>
       </div>
-      <button class="button primary" @click="showQuickTask = !showQuickTask">
-        <Icon :name="showQuickTask ? 'X' : 'Plus'" :size="15" />
-        {{ showQuickTask ? 'Close' : 'New task' }}
-      </button>
+      <div class="overview-heading-actions">
+        <button
+          type="button"
+          class="rubric-pill"
+          :class="rubricReady ? 'ok' : 'missing'"
+          :aria-expanded="showRubricPanel"
+          aria-controls="overview-rubric-drawer"
+          @click="showRubricPanel = !showRubricPanel"
+        >
+          <Icon :name="rubricReady ? 'CheckCircle2' : 'Clock3'" :size="14" />
+          <span>Rubric: {{ rubricReady ? 'Ready' : 'Not set' }}</span>
+          <Icon name="ChevronDown" :size="13" class="rubric-pill-chevron" :class="{ open: showRubricPanel }" />
+        </button>
+        <button type="button" class="button primary" @click="showQuickTask = !showQuickTask">
+          <Icon :name="showQuickTask ? 'X' : 'Plus'" :size="15" />
+          {{ showQuickTask ? 'Close' : 'New task' }}
+        </button>
+      </div>
     </div>
 
-    <form v-if="showQuickTask" class="panel form-grid" style="margin-bottom: 24px;" @submit.prevent="addQuickTask">
+    <!-- Expandable Rubric check drawer (preserves all rubric status/criteria/link without bloating default height) -->
+    <section v-if="showRubricPanel" id="overview-rubric-drawer" class="rubric-drawer" aria-label="Rubric check details">
+      <div class="rubric-drawer-main">
+        <span class="rubric-drawer-label">Rubric check</span>
+        <template v-if="rubricReady">
+          <strong class="rubric-status ok"><Icon name="CheckCircle2" :size="16" /> Ready</strong>
+          <span v-if="rubricTitle" class="rubric-title">· {{ rubricTitle }}</span>
+          <ul v-if="rubricCriteria.length" class="rubric-points">
+            <li v-for="(c, i) in rubricCriteria" :key="i">{{ c }}</li>
+          </ul>
+          <p v-else class="rubric-hint">Brief loaded — verify sections in Syncy assistant.</p>
+        </template>
+        <template v-else>
+          <strong class="rubric-status missing"><Icon name="Clock3" :size="16" /> Not set</strong>
+          <p class="rubric-hint">Add your rubric in Task analysis or Syncy assistant to track submission criteria here.</p>
+        </template>
+      </div>
+      <div class="rubric-drawer-actions">
+        <RouterLink to="/assistant" class="rubric-link">{{ rubricReady ? 'Verify now' : 'Add rubric' }}</RouterLink>
+        <button type="button" class="icon-button" aria-label="Close rubric details" @click="showRubricPanel = false">
+          <Icon name="X" :size="15" />
+        </button>
+      </div>
+    </section>
+
+    <!-- Quick-add task form -->
+    <form v-if="showQuickTask" class="panel form-grid overview-quick-form" @submit.prevent="addQuickTask">
       <h2 class="span-all">Quick-add a task</h2>
       <label class="span-all">
         Task name
@@ -207,6 +259,7 @@ const statusClass = (t) =>
       </div>
     </form>
 
+    <!-- Four compact pastel summary cards -->
     <div class="overview-metrics" aria-label="Project summary">
       <div class="metric-card metric-progress">
         <span>Project progress</span>
@@ -228,237 +281,286 @@ const statusClass = (t) =>
       <div class="metric-card metric-budget">
         <span>Budget available</span>
         <div class="budget-donut-row">
-          <svg width="92" height="92" viewBox="0 0 92 92" role="img" aria-label="Budget usage donut" class="budget-donut">
-            <circle cx="46" cy="46" r="40" fill="none" stroke="#EEF1F8" stroke-width="13" v-if="!budgetDonut.arcs.length"/>
-            <path v-for="(arc, i) in budgetDonut.arcs" :key="i" :d="arc.d" :fill="arc.color"/>
-            <text x="46" y="50" text-anchor="middle" class="budget-donut-value">{{ budgetDonut.remaining >= 1000 ? Math.round(budgetDonut.remaining / 1000) + 'k' : budgetDonut.remaining }}</text>
+          <svg width="58" height="58" viewBox="0 0 64 64" role="img" aria-label="Budget usage donut" class="budget-donut">
+            <circle cx="32" cy="32" r="28" fill="none" stroke="#EEF1F8" stroke-width="9" v-if="!budgetDonut.arcs.length" />
+            <path v-for="(arc, i) in budgetDonut.arcs" :key="i" :d="arc.d" :fill="arc.color" />
+            <text x="32" y="36" text-anchor="middle" class="budget-donut-value">
+              {{ budgetDonut.remaining >= 1000 ? Math.round(budgetDonut.remaining / 1000) + 'k' : budgetDonut.remaining }}
+            </text>
           </svg>
           <div class="budget-donut-info">
             <strong><small>RM </small>{{ s.project.budget - s.spent }}</strong>
-            <p>of RM {{ s.project.budget }} allocated</p>
-            <span class="budget-donut-legend"><i class="dot" style="background: #9FD682"></i>spent<i class="dot" style="background: #DCE5F8; margin-left: 6px;"></i>left</span>
+            <p>of RM {{ s.project.budget }} · {{ Math.round(budgetRatio) }}% left</p>
+            <span class="budget-donut-legend">
+              <i class="dot" style="background: #9FD682"></i>spent
+              <i class="dot" style="background: #DCE5F8; margin-left: 6px;"></i>left
+            </span>
           </div>
         </div>
       </div>
-      <div class="metric-card metric-rubric">
-        <span>Rubric check</span>
-        <template v-if="rubricReady">
-          <strong class="rubric-status ok"><Icon name="CheckCircle2" :size="20" /> Ready</strong>
-          <p v-if="rubricTitle" class="rubric-title">{{ rubricTitle }}</p>
-          <ul v-if="rubricCriteria.length" class="rubric-points">
-            <li v-for="(c, i) in rubricCriteria" :key="i">{{ c }}</li>
-          </ul>
-          <p v-else class="rubric-hint">Brief loaded — verify sections in Syncy assistant.</p>
-        </template>
-        <template v-else>
-          <strong class="rubric-status missing"><Icon name="Clock3" :size="20" /> Not set</strong>
-          <p class="rubric-hint">Add your rubric in Document &amp; team to track submission criteria here.</p>
-        </template>
-        <RouterLink v-if="rubricReady" to="/assistant" class="rubric-link">Verify now</RouterLink>
-      </div>
     </div>
 
-    <div class="overview-layout">
-      <div class="overview-primary">
-        <section class="week-preview" aria-label="Weekly schedule preview">
-          <header class="section-header">
-            <div>
-              <h2>This week</h2>
-              <p>{{ range }}, {{ selected.slice(0, 4) }}</p>
-            </div>
-            <div class="week-navigation">
-              <button class="icon-button" aria-label="Previous preview week" @click="selected = shiftDay(selected, -7)">‹</button>
-              <button class="icon-button" aria-label="Next preview week" @click="selected = shiftDay(selected, 7)">›</button>
-              <button class="preview-today" @click="selected = s.today">Today</button>
-              <button
-                class="preview-today"
-                style="margin-left: 0;"
-                :aria-expanded="weekExpanded"
-                @click="weekExpanded = !weekExpanded"
-              >
-                {{ weekExpanded ? 'Compact' : 'Expand' }}
-              </button>
-              <RouterLink :to="{ path: '/meetings', query: { date: selected } }" class="calendar-open" aria-label="Open full calendar">
-                <Icon name="CalendarDays" :size="16" />
-              </RouterLink>
-            </div>
-          </header>
+    <!-- Compact horizontal Syncy recommendation banner -->
+    <section class="syncy-note syncy-banner" aria-label="Syncy insight">
+      <div class="syncy-note-art"><Otter :state="s.mood" /></div>
+      <div class="syncy-banner-body">
+        <div class="syncy-banner-top">
+          <span class="syncy-note-tag"><Icon name="Sparkles" :size="12" />Syncy</span>
+          <h2>{{ s.late.length ? 'One small check-in.' : 'A little breathing room.' }}</h2>
+        </div>
+        <p>
+          {{
+            s.late.length
+              ? `${s.late[0].owner} has a task past its due date. A quick check-in could help things move forward.`
+              : 'No overdue tasks. Your team has room to focus on what comes next.'
+          }}
+        </p>
+      </div>
+      <RouterLink to="/tasks" class="syncy-action">{{ s.late.length ? 'Review the task' : 'Explore your tasks' }}</RouterLink>
+    </section>
 
-          <div class="preview-filters" aria-label="Filter weekly schedule">
+    <!-- Main two-column single-view layout: Left = Compact weekly agenda | Right = Priority tasks + Team contributions -->
+    <div class="overview-layout">
+      <!-- LEFT COLUMN: Compact weekly agenda (merges Today panel + preserves Expand hourly view) -->
+      <section class="week-preview" aria-label="Weekly schedule preview">
+        <header class="section-header">
+          <div>
+            <h2>This week</h2>
+            <p>{{ range }}, {{ selected.slice(0, 4) }}</p>
+          </div>
+          <div class="week-navigation">
+            <button type="button" class="icon-button" aria-label="Previous preview week" @click="selected = shiftDay(selected, -7)">‹</button>
+            <button type="button" class="icon-button" aria-label="Next preview week" @click="selected = shiftDay(selected, 7)">›</button>
+            <button type="button" class="preview-today" @click="selected = s.today">Today</button>
             <button
-              v-for="item in labels"
-              :key="item.id"
-              :class="{ active: category === item.id }"
-              :aria-pressed="category === item.id"
-              @click="category = item.id"
+              type="button"
+              class="preview-today"
+              style="margin-left: 0;"
+              :aria-expanded="weekExpanded"
+              @click="weekExpanded = !weekExpanded"
             >
-              {{ item.name }}
+              {{ weekExpanded ? 'Compact' : 'Expand' }}
             </button>
-            <span>MYT · UTC+8</span>
+            <RouterLink :to="{ path: '/meetings', query: { date: selected } }" class="calendar-open" aria-label="Open full calendar">
+              <Icon name="CalendarDays" :size="16" />
+            </RouterLink>
+          </div>
+        </header>
+
+        <div class="preview-filters" aria-label="Filter weekly schedule">
+          <button
+            v-for="item in labels"
+            :key="item.id"
+            type="button"
+            :class="{ active: category === item.id }"
+            :aria-pressed="category === item.id"
+            @click="category = item.id"
+          >
+            {{ item.name }}
+          </button>
+          <span>MYT · UTC+8</span>
+        </div>
+
+        <!-- Default compact weekly agenda (date strip + event dots + selected day's events) -->
+        <template v-if="!weekExpanded">
+          <div class="compact-weekdays" role="group" aria-label="Select a day in this week">
+            <button
+              v-for="day in days"
+              :key="day"
+              type="button"
+              class="compact-day-btn"
+              :class="{ selected: day === selected, 'is-today': day === s.today }"
+              :aria-pressed="day === selected"
+              @click="selected = day"
+            >
+              <span class="compact-day-name">{{ format(day, { weekday: 'short' }) }}</span>
+              <strong class="compact-day-num">{{ Number(day.slice(-2)) }}</strong>
+              <span class="compact-day-dots" aria-hidden="true">
+                <i v-for="kind in dayKinds(day)" :key="kind" class="day-dot" :class="kind"></i>
+              </span>
+            </button>
           </div>
 
-          <div class="preview-scroll">
-            <div class="preview-timetable">
-              <div class="preview-weekdays">
-                <span></span>
-                <button
-                  v-for="day in days"
-                  :key="day"
-                  :class="{ selected: day === selected }"
-                  :aria-pressed="day === selected"
-                  @click="selected = day"
+          <div class="agenda-day-bar">
+            <div class="agenda-day-title">
+              <strong>{{ selected === s.today ? 'Today' : format(selected, { weekday: 'long' }) }}</strong>
+              <span>{{ format(selected, { month: 'short', day: 'numeric' }) }}</span>
+            </div>
+            <RouterLink :to="{ path: '/meetings', query: { date: selected } }" class="agenda-add-link">
+              <Icon name="Plus" :size="13" />Plan a moment
+            </RouterLink>
+          </div>
+
+          <div class="agenda-list">
+            <p v-if="!dayAgenda.length" class="agenda-empty">
+              Your day is open. A little space to do good work.
+            </p>
+            <RouterLink
+              v-for="event in dayAgenda"
+              :key="event.id"
+              :to="{ path: '/meetings', query: { date: event.date, event: event.id } }"
+              class="overview-agenda-item"
+              :class="event.kind"
+            >
+              <div class="agenda-item-body">
+                <div class="agenda-item-top">
+                  <strong>{{ event.title }}</strong>
+                  <span class="agenda-kind-tag">{{ kindLabels[event.kind] || 'Event' }}</span>
+                </div>
+                <small v-if="event.location" class="agenda-location">{{ event.location }}</small>
+              </div>
+              <span class="agenda-time-pill">{{ event.start }} – {{ event.end }}</span>
+            </RouterLink>
+          </div>
+        </template>
+
+        <!-- Expanded hourly weekly timetable (preserved on demand) -->
+        <div v-else class="preview-scroll">
+          <div class="preview-timetable">
+            <div class="preview-weekdays">
+              <span></span>
+              <button
+                v-for="day in days"
+                :key="day"
+                type="button"
+                :class="{ selected: day === selected }"
+                :aria-pressed="day === selected"
+                @click="selected = day"
+              >
+                <span>{{ format(day, { weekday: 'short' }) }}</span>
+                <strong>{{ Number(day.slice(-2)) }}</strong>
+              </button>
+            </div>
+
+            <div class="preview-weekbody">
+              <div class="preview-times">
+                <span v-for="hour in hours" :key="hour">
+                  {{ hour > 12 ? hour - 12 : hour }}{{ hour >= 12 ? ' PM' : ' AM' }}
+                </span>
+              </div>
+              <div v-for="day in days" :key="day" class="preview-day" :class="{ selected: day === selected }">
+                <RouterLink
+                  :to="{ path: '/meetings', query: { date: day } }"
+                  class="preview-day-open"
+                  :aria-label="`Open schedule for ${format(day, { weekday: 'long', month: 'long', day: 'numeric' })}`"
+                ></RouterLink>
+                <RouterLink
+                  v-for="event in placed(day)"
+                  :key="event.id"
+                  :to="{ path: '/meetings', query: { date: event.date, event: event.id } }"
+                  class="preview-event"
+                  :class="[event.kind, { short: minutes(event.end) - minutes(event.start) < 60 }]"
+                  :style="eventStyle(event)"
+                  :title="`${event.title} · ${event.start}–${event.end}`"
                 >
-                  <span>{{ format(day, { weekday: 'short' }) }}</span>
-                  <strong>{{ Number(day.slice(-2)) }}</strong>
+                  <strong>{{ event.title }}</strong>
+                  <span>{{ event.start }} – {{ event.end }}</span>
+                </RouterLink>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="preview-bottom">
+          <span>{{ weekExpanded ? 'Mon–Sun · 8 AM–6 PM' : `${dayAgenda.length} ${dayAgenda.length === 1 ? 'event' : 'events'} on selected day` }}</span>
+          <RouterLink :to="{ path: '/meetings', query: { date: selected } }">View full schedule</RouterLink>
+        </div>
+      </section>
+
+      <!-- RIGHT COLUMN: Top = Priority tasks | Bottom = Team contributions -->
+      <div class="overview-right-col">
+        <section class="overview-tasks" aria-label="Priority tasks">
+          <header class="section-header tasks-header">
+            <div class="tasks-header-left">
+              <h2>Keep things moving</h2>
+              <div class="task-preview-tabs">
+                <button type="button" :class="{ active: taskFilter === 'upcoming' }" :aria-pressed="taskFilter === 'upcoming'" @click="taskFilter = 'upcoming'">
+                  Upcoming
+                </button>
+                <button type="button" :class="{ active: taskFilter === 'overdue' }" :aria-pressed="taskFilter === 'overdue'" @click="taskFilter = 'overdue'">
+                  Needs attention <span>{{ s.late.length }}</span>
                 </button>
               </div>
-
-              <div v-if="weekExpanded" class="preview-weekbody">
-                <div class="preview-times">
-                  <span v-for="hour in hours" :key="hour">
-                    {{ hour > 12 ? hour - 12 : hour }}{{ hour >= 12 ? ' PM' : ' AM' }}
-                  </span>
-                </div>
-                <div v-for="day in days" :key="day" class="preview-day" :class="{ selected: day === selected }">
-                  <RouterLink
-                    :to="{ path: '/meetings', query: { date: day } }"
-                    class="preview-day-open"
-                    :aria-label="`Open schedule for ${format(day, { weekday: 'long', month: 'long', day: 'numeric' })}`"
-                  ></RouterLink>
-                  <RouterLink
-                    v-for="event in placed(day)"
-                    :key="event.id"
-                    :to="{ path: '/meetings', query: { date: event.date, event: event.id } }"
-                    class="preview-event"
-                    :class="[event.kind, { short: minutes(event.end) - minutes(event.start) < 60 }]"
-                    :style="eventStyle(event)"
-                    :title="`${event.title} · ${event.start}–${event.end}`"
-                  >
-                    <strong>{{ event.title }}</strong>
-                    <span>{{ event.start }} – {{ event.end }}</span>
-                  </RouterLink>
-                </div>
-              </div>
             </div>
-          </div>
-
-          <div class="preview-bottom">
-            <span>{{ weekExpanded ? 'Mon–Sun · 8 AM–6 PM' : 'Compact view · Select a day above to inspect agenda' }}</span>
-            <RouterLink :to="{ path: '/meetings', query: { date: selected } }">View full schedule</RouterLink>
-          </div>
-        </section>
-
-        <section class="overview-tasks" aria-label="Priority tasks">
-          <header class="section-header">
-            <h2>Keep things moving</h2>
             <RouterLink to="/tasks" class="text-link">All tasks</RouterLink>
           </header>
-          <div class="task-preview-tabs">
-            <button :class="{ active: taskFilter === 'upcoming' }" :aria-pressed="taskFilter === 'upcoming'" @click="taskFilter = 'upcoming'">
-              Upcoming
-            </button>
-            <button :class="{ active: taskFilter === 'overdue' }" :aria-pressed="taskFilter === 'overdue'" @click="taskFilter = 'overdue'">
-              Needs attention <span>{{ s.late.length }}</span>
-            </button>
-          </div>
+
           <div v-if="!upcoming.length" class="overview-empty">
             <Icon name="CheckCircle2" :size="18" />Nothing here needs your attention.
           </div>
-          <div class="overview-task-grid">
+
+          <div v-else class="overview-task-list">
             <article
               v-for="(task, index) in upcoming"
               :key="task.id"
-              class="task-card"
+              class="task-row-card"
               :class="[statusClass(task), { 'task-active': index === 0 && taskFilter === 'upcoming', 'task-late': task.due < s.today }]"
             >
-              <div class="task-card-head">
+              <button
+                type="button"
+                class="task-check"
+                :aria-label="`Mark ${task.title} complete`"
+                @click="task.status = 'Done'; s.notify('Task completed. Nice teamwork!')"
+              ></button>
+
+              <div class="task-row-info">
                 <strong>{{ task.title }}</strong>
-                <span>
+                <span class="task-row-meta">
                   {{ task.owner }} ·
-                  <span :class="{ 'late-text': task.due < s.today }">{{ format(task.due, { month: 'short', day: 'numeric' }) }}</span>
+                  <span :class="{ 'late-text': task.due < s.today }">
+                    {{ format(task.due, { month: 'short', day: 'numeric' }) }}
+                  </span>
+                  <em v-if="task.due < s.today" class="overdue-chip">Overdue</em>
                 </span>
               </div>
-              <div class="task-card-actions">
-                <span class="status-pill" :class="statusClass(task)">{{ task.status === 'Done' ? 'Completed' : task.status }}</span>
-                <button
-                  class="task-check"
-                  :aria-label="`Mark ${task.title} complete`"
-                  @click="task.status = 'Done'; s.notify('Task completed. Nice teamwork!')"
-                ></button>
-                <span class="status-control">
-                  <select v-model="task.status" class="status-select" :class="statusClass(task)" :aria-label="`Status for ${task.title}`">
-                    <option>To do</option>
-                    <option>In progress</option>
-                    <option>Review</option>
-                    <option value="Done">Completed</option>
-                  </select>
-                  <Icon class="status-chevron" name="ChevronDown" :size="13" />
+
+              <span class="status-control" :class="statusClass(task)">
+                <span class="status-pill-face" aria-hidden="true">
+                  <span>{{ task.status === 'Done' ? 'Completed' : task.status }}</span>
+                  <Icon class="status-chevron" name="ChevronDown" :size="12" />
                 </span>
-              </div>
+                <select v-model="task.status" class="status-select" :aria-label="`Status for ${task.title}`">
+                  <option>To do</option>
+                  <option>In progress</option>
+                  <option>Review</option>
+                  <option value="Done">Completed</option>
+                </select>
+              </span>
             </article>
           </div>
         </section>
+
+        <section class="overview-team" aria-label="Team contributions">
+          <header class="section-header team-header">
+            <div class="team-header-left">
+              <h2>A shared effort</h2>
+              <span class="team-count-meta">{{ s.members.length }} members</span>
+              <span
+                class="team-info-tip"
+                tabindex="0"
+                title="Completed task counts don't measure contribution quality."
+                aria-label="Completed task counts don't measure contribution quality."
+              >
+                <Icon name="Info" :size="13" />
+              </span>
+            </div>
+            <RouterLink to="/assistant" class="text-link">Contribution report</RouterLink>
+          </header>
+
+          <div class="overview-members-grid">
+            <div v-for="member in teamLoad" :key="member.name" class="overview-member">
+              <span class="avatar" :style="{ background: member.color }">{{ member.initials }}</span>
+              <span class="member-name">{{ member.name }}</span>
+              <div class="member-progress">
+                <i :style="{ width: (member.assigned ? (member.done / member.assigned) * 100 : 0) + '%', background: member.color }"></i>
+              </div>
+              <small>{{ member.done }}/{{ member.assigned }}</small>
+            </div>
+          </div>
+
+          <p class="team-footnote">Completed tasks · Counts don’t measure contribution quality.</p>
+        </section>
       </div>
-
-      <aside class="overview-rail">
-        <section class="syncy-note">
-          <div class="syncy-note-heading">
-            <span><Icon name="Sparkles" :size="14" />A little clarity</span>
-            <span class="syncy-note-label">Syncy</span>
-          </div>
-          <div class="syncy-note-art"><Otter :state="s.mood" /></div>
-          <h2>{{ s.late.length ? 'One small check-in.' : 'A little breathing room.' }}</h2>
-          <p>
-            {{
-              s.late.length
-                ? `${s.late[0].owner} has a task past its due date. A quick check-in could help things move forward.`
-                : 'No overdue tasks. Your team has room to focus on what comes next.'
-            }}
-          </p>
-          <RouterLink to="/tasks" class="syncy-action">{{ s.late.length ? 'Review the task' : 'Explore your tasks' }}</RouterLink>
-          <small>Based on demo project activity</small>
-        </section>
-
-        <section class="overview-agenda">
-          <header class="section-header">
-            <h2>{{ selected === s.today ? 'Today' : format(selected, { weekday: 'long' }) }}</h2>
-            <span>{{ format(selected, { month: 'short', day: 'numeric' }) }}</span>
-          </header>
-          <p v-if="!dayAgenda.length" class="agenda-empty">Your day is open.<br />A little space to do good work.</p>
-          <RouterLink
-            v-for="event in dayAgenda"
-            :key="event.id"
-            :to="{ path: '/meetings', query: { date: event.date, event: event.id } }"
-            class="overview-agenda-item"
-            :class="event.kind"
-          >
-            <div class="agenda-item-body">
-              <strong>{{ event.title }}</strong>
-              <small v-if="event.location" class="agenda-location">{{ event.location }}</small>
-            </div>
-            <span class="agenda-time-pill">{{ event.start }}</span>
-          </RouterLink>
-          <RouterLink :to="{ path: '/meetings', query: { date: selected } }" class="agenda-create">
-            <Icon name="Plus" :size="14" />Plan a moment
-          </RouterLink>
-        </section>
-
-        <section class="overview-team">
-          <header class="section-header">
-            <h2>A shared effort</h2>
-            <span>{{ s.members.length }} members</span>
-          </header>
-          <div v-for="member in teamLoad" :key="member.name" class="overview-member">
-            <span class="avatar" :style="{ background: member.color }">{{ member.initials }}</span>
-            <span>{{ member.name }}</span>
-            <div class="member-progress">
-              <i :style="{ width: (member.assigned ? (member.done / member.assigned) * 100 : 0) + '%', background: member.color }"></i>
-            </div>
-            <small>{{ member.done }}/{{ member.assigned }}</small>
-          </div>
-          <p>Completed tasks · Counts don’t measure contribution quality.</p>
-        </section>
-      </aside>
     </div>
   </div>
 </template>
