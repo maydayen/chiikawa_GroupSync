@@ -45,7 +45,8 @@ const allCategoryItems=computed(()=>{
 const memberItems=computed(()=>{
  const spent=new Map()
  for(const e of filteredExpenses.value){spent.set(e.owner,(spent.get(e.owner)||0)+e.amount)}
- return s.members.map((m,i)=>({label:m.name,value:spent.get(m.name)||0,color:m.color||['#F59E0B','#25316D','#10B981','#6366F1'][i%4]})).sort((a,b)=>b.value-a.value)
+ const PALETTE={Sarah:'#FCA5A5',You:'#818CF8',Marcus:'#FCD34D',Amelia:'#6EE7B7'}
+ return s.members.map((m)=>({label:m.name,value:spent.get(m.name)||0,color:PALETTE[m.name]||m.color||'#64748B'})).sort((a,b)=>b.value-a.value)
 })
 
 /* ===== Equal split settlement ===== */const equalShare=computed(()=>s.members.length?s.spent/s.members.length:0)
@@ -125,7 +126,7 @@ function openReceipt(expense){if(expense.receiptData)window.open(expense.receipt
   <div v-else class="kpi-edit"><input v-model="budgetValue" type="number" min="0" step="0.01" class="kpi-edit-input" aria-label="New budget amount" @keyup.enter="saveBudget"><button class="budget-btn budget-btn-primary kpi-save" @click="saveBudget">Save</button><button class="budget-icon-btn" aria-label="Cancel budget edit" @click="budgetEdit=false"><Icon name="X" :size="14"/></button></div>
  </div>
  <div class="kpi-slot kpi-spent"><span class="kpi-label">Spent so far</span><strong class="kpi-value">RM {{s.spent.toFixed(2)}}</strong></div>
- <div class="kpi-slot kpi-remaining">
+ <div class="kpi-slot kpi-remaining" :class="{'kpi-over-card':overBudget}">
   <span class="kpi-label">Remaining</span>
   <strong class="kpi-value" :class="overBudget?'kpi-over':'kpi-ok'">{{overBudget?'-':'+'}}RM {{Math.abs(remaining).toFixed(2)}}</strong>
   <span v-if="overBudget" class="kpi-over-badge">Over budget</span>

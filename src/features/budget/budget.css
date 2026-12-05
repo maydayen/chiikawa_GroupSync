@@ -215,10 +215,11 @@
 }
 
 .budget-kpi-strip .kpi-slot { border-radius: 16px; padding: 14px 18px; box-shadow: none; }
-.kpi-slot.kpi-budget { background: linear-gradient(180deg, rgba(224, 231, 255, 0.75), rgba(238, 242, 255, 0.35) 55%, #fff); border: 1px solid #c7d2fe; }
-.kpi-slot.kpi-spent { background: linear-gradient(180deg, rgba(254, 243, 199, 0.75), rgba(255, 251, 235, 0.35) 55%, #fff); border: 1px solid #fde68a; }
+.kpi-slot.kpi-budget { background: linear-gradient(180deg, rgba(224, 242, 254, 0.75), rgba(240, 249, 255, 0.35) 55%, #fff); border: 1px solid #bae6fd; }
+.kpi-slot.kpi-spent { background: linear-gradient(180deg, rgba(254, 249, 195, 0.75), rgba(254, 252, 232, 0.35) 55%, #fff); border: 1px solid #fde68a; }
 .kpi-slot.kpi-remaining { background: linear-gradient(180deg, rgba(209, 250, 229, 0.75), rgba(236, 253, 245, 0.35) 55%, #fff); border: 1px solid #a7f3d0; }
-.kpi-slot.kpi-progress-slot { background: linear-gradient(180deg, rgba(224, 242, 254, 0.75), rgba(240, 249, 255, 0.35) 55%, #fff); border: 1px solid #bae6fd; }
+.kpi-slot.kpi-remaining.kpi-over-card { background: linear-gradient(180deg, rgba(255, 228, 230, 0.8), rgba(255, 241, 242, 0.4) 55%, #fff); border: 1px solid #fecdd3; }
+.kpi-slot.kpi-progress-slot { background: linear-gradient(180deg, rgba(243, 232, 255, 0.75), rgba(238, 242, 255, 0.35) 55%, #fff); border: 1px solid #e9d5ff; }
 
 .kpi-progress { border-radius: 999px; background: #e2e8f0; height: 8px; overflow: hidden; }
 .kpi-progress i { display: block; height: 100%; background: #25316D; border-radius: 999px; }
@@ -250,8 +251,8 @@
   line-height: 1.2;
 }
 
-.kpi-ok { color: var(--status-success); }
-.kpi-over { color: var(--status-danger); }
+.kpi-ok { color: #059669; }
+.kpi-over { color: #e11d48; }
 
 .kpi-over-badge {
   display: inline-flex;

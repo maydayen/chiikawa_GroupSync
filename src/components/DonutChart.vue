@@ -24,7 +24,8 @@ const slices=computed(()=>{
  return items.map((item,idx)=>{
   const frac=item.value/total
   const sweep=frac*TAU
-  const a0=start+GAP_ANGLE/2, a1=start+sweep-GAP_ANGLE/2
+  const single=items.length===1
+  const a0=start+(single?0:GAP_ANGLE/2), a1=start+sweep-(single?0:GAP_ANGLE/2)
   start+=sweep
   const large=sweep-GAP_ANGLE>Math.PI?1:0
   const x0=CX+R*Math.cos(a0), y0=CY+R*Math.sin(a0)
@@ -34,7 +35,7 @@ const slices=computed(()=>{
   const mid=a0+(a1-a0)/2
   const labelR=(R+INNER)/2
   return {
-   ...item,color:PALETTE[idx%PALETTE.length],percent:Math.round(frac*100),
+   ...item,color:PALETTE[idx%PALETTE.length],percent:Math.round(frac*100),fullCircle:single,
    path:`M ${x0} ${y0} A ${R} ${R} 0 ${large} 1 ${x1} ${y1} L ${xi0} ${yi0} A ${INNER} ${INNER} 0 ${large} 0 ${xi1} ${yi1} Z`,
    labelX:CX+labelR*Math.cos(mid), labelY:CY+labelR*Math.sin(mid),
    showLabel:frac>=0.09 && (a1-a0)>GAP_ANGLE
@@ -57,7 +58,8 @@ function pick(label){emit('select',label)}
       <text :x="CX" :y="CY" text-anchor="middle" class="donut-center-label">No data yet</text>
      </g>
      <g v-else>
-      <path v-for="(s,i) in slices" :key="i" :d="s.path" :fill="s.color" class="donut-slice"
+      <circle v-if="slices.length===1" :cx="CX" :cy="CY" :r="(R+INNER)/2" fill="transparent" :stroke="slices[0].color" :stroke-width="R-INNER" />
+      <path v-else v-for="(s,i) in slices" :key="i" :d="s.path" :fill="s.color" class="donut-slice"
         :class="{active:activeCategory===s.label, dim:hover&&hover!==s.label}"
         @click="pick(s.label)" @mouseenter="hover=s.label" @mouseleave="hover=''">
        <title>{{s.label}} · {{money(s.value)}} ({{s.percent}}%) — click to filter</title>
