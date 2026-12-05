@@ -1,8 +1,9 @@
 <script setup>
-import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { PanelLeftClose, PanelLeftOpen } from 'lucide-vue-next'
 import { endDemoSession } from './stores/demoSession'
+import { isDemoMode } from './services/supabase'
 import { useProjectStore } from './stores/project'
 import { useCalendarStore } from './stores/calendar'
 import { useAuthStore } from './stores/auth'
@@ -359,6 +360,15 @@ async function leave() {
           @tooltip-enter="showTooltip"
           @tooltip-leave="hideTooltip"
         />
+        <button
+          v-if="showNewProject && !(sidebarCollapsed && !menu)"
+          type="button"
+          class="sidebar-help sidebar-new-project-btn"
+          @click="goNewProject"
+        >
+          <Icon name="Plus" :size="15" />
+          <span>New project</span>
+        </button>
       </div>
 
       <p class="workspace-label">Workspace</p>
@@ -569,7 +579,7 @@ async function leave() {
       <button type="button" class="icon-button" aria-label="Dismiss notification" @click="store.resetNotice()">
         <Icon name="X" :size="16" />
       </button>
-    <div v-if="store.notice" class="toast" role="status"><Icon name="CheckCircle2" :size="18"/><span>{{store.notice}}</span><button class="icon-button" aria-label="Dismiss notification" @click="store.resetNotice()"><Icon name="X" :size="16"/></button></div>
+    </div>
     <aside v-if="store.assistantOpen" class="agent-popover syncy-chat" @keydown.esc="store.assistantOpen=false" aria-label="Ask Syncy about task distribution">
       <header class="analysis-pane-header">
         <div class="analysis-chat-title">
@@ -606,7 +616,7 @@ async function leave() {
       </form>
       <small>Changes apply to the task distribution on the Task Distribution tab.</small>
     </aside>
-    <div v-if="route.path !== '/dashboard' && route.path !== '/assistant'" class="floating-agent">
+    <div class="floating-agent">
       <Otter
         :state="syncyLoading ? 'thinking' : store.mood"
         :aria-expanded="store.assistantOpen"
@@ -614,7 +624,6 @@ async function leave() {
         @activate="openSyncyChat"
       />
       <span aria-hidden="true">Ask Syncy</span>
-    </div>
     </div>
   </div>
 </template>
