@@ -1,13 +1,13 @@
 <script setup>
-import { computed, nextTick, onMounted, ref, watch } from 'vue'
-import { useRouter } from 'vue-router'
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { useProjectStore } from '../../stores/project'
 import { useCalendarStore } from '../../stores/calendar'
 import { useGithubStore } from '../../stores/github'
 import { useGdocsStore } from '../../stores/gdocs'
 import { taskCodeFor } from '../../stores/githubAnalytics'
 import { analyzeDocumentForTasks, refineTasksInConversation } from '../../services/gemini'
-import { effortPointsFor, buildWorkloadSnapshot } from '../../stores/fairness.js'
+import { effortHours } from '../../stores/planner.js'
 import Icon from '../../components/Icon.vue'
 import Otter from '../../components/Otter.vue'
 import '../analysis/analysis.css'
@@ -17,13 +17,58 @@ const calendar = useCalendarStore()
 const g = useGithubStore()
 const gd = useGdocsStore()
 const router = useRouter()
+const route = useRoute()
+
+const hasDocument = computed(() => Boolean(s.contributionDoc.fileName || s.contributionDoc.content.trim()))
 
 /* Stage: 'analysis' (distribution result) → 'board' (after Save to overview) */
-const stage = ref(s.distributedTasks.length ? 'board' : 'analysis')
+const stage = ref(
+  route.query.stage === 'analysis' || (hasDocument.value && !s.projectTasks.length)
+    ? 'analysis'
+    : 'board'
+)
 
-/* ===== Analysis (no chat) ===== */
+watch(
+  stage,
+  (val) => {
+    s.distributionStage = val
+  },
+  { immediate: true }
+)
+
+onUnmounted(() => {
+  s.distributionStage = ''
+})
+
+/* ===== Analysis conversation & refinement ===== */
 const loading = ref(false)
 const errorMessage = ref('')
+const promptInput = ref('')
+const chatScroll = ref(null)
+
+async function scrollChatToBottom() {
+  await nextTick()
+  if (chatScroll.value) chatScroll.value.scrollTop = chatScroll.value.scrollHeight
+}
+
+function summarizeTaskChanges(beforeTasks, afterTasks) {
+  const notes = []
+  const byTitle = new Map(beforeTasks.map(t => [(t.title || '').toLowerCase(), t]))
+  for (const t of afterTasks) {
+    const prev = byTitle.get((t.title || '').toLowerCase())
+    if (!prev) {
+      notes.push(`+ Added "${t.title}" (${t.owner}, ${t.priority})`)
+    } else {
+      const diffs = []
+      if (prev.owner !== t.owner) diffs.push(`owner: ${prev.owner} → ${t.owner}`)
+      if (prev.priority !== t.priority) diffs.push(`priority: ${prev.priority} → ${t.priority}`)
+      if (prev.due !== t.due) diffs.push(`due: ${prev.due || '—'} → ${t.due || '—'}`)
+      if (prev.effort !== t.effort) diffs.push(`effort: ${prev.effort || '—'} → ${t.effort || '—'}`)
+      if (diffs.length) notes.push(`• "${t.title}" (${diffs.join(', ')})`)
+    }
+  }
+  return notes
+}
 
 const quickPrompts = [
   'Balance workload evenly across the team',
@@ -39,15 +84,22 @@ const memberLoad = computed(() =>
   }))
 )
 
-const hasDocument = computed(() => Boolean(s.contributionDoc.fileName || s.contributionDoc.content.trim()))
+function effortPointsFor(task) {
+  return effortHours(task?.effort)
+}
 
 function workloadSnapshot() {
-  return buildWorkloadSnapshot({
-    tasks: [...s.projectTasks, ...s.distributedTasks],
-    members: s.members,
-    events: calendar.events.filter(e => e.project === s.selected),
-    today: s.today
-  })
+  const allTasks = [...s.projectTasks, ...s.distributedTasks]
+  const eventsCount = calendar.events.filter(e => e.project === s.selected).length
+  return {
+    today: s.today,
+    eventsCount,
+    members: s.members.map(m => {
+      const owned = allTasks.filter(t => t.owner === m.name)
+      const totalPoints = owned.reduce((sum, t) => sum + effortPointsFor(t), 0)
+      return { member: m.name, taskCount: owned.length, totalPoints }
+    })
+  }
 }
 
 function applyFairness(result) {
@@ -86,6 +138,12 @@ async function runInitialAnalysis() {
     if (s.selected !== requestProject) return
     if (!Array.isArray(result?.tasks) || !result.tasks.length) throw new Error('No tasks were generated. Please retry or add more project details.')
     applyFairness(result)
+    s.analysisMessages.push({
+      id: 'a-init-' + Date.now(),
+      role: 'assistant',
+      text: `${result.summary || `Generated ${result.tasks.length} tasks across your team.`}\n\nTell me here what information should be modified (assignee, priority, due date, effort, or splitting a task).`
+    })
+    await scrollChatToBottom()
   } catch (err) {
     errorMessage.value = err?.message || 'Failed to analyze document with Gemini AI.'
   } finally {
@@ -93,16 +151,21 @@ async function runInitialAnalysis() {
   }
 }
 
-/* AI refine via quick prompts (background, no chat UI) */
-async function runRefine(prompt) {
-  if (loading.value) return
+/* AI refine via conversation or quick prompts */
+async function runRefine(promptOverride) {
+  const text = String(typeof promptOverride === 'string' ? promptOverride : promptInput.value).trim()
+  if (!text || loading.value) return
+  if (typeof promptOverride !== 'string') promptInput.value = ''
   const requestProject = s.selected
-  activePrompt.value = prompt
+  const before = s.distributedTasks.map(t => ({ ...t }))
+  activePrompt.value = typeof promptOverride === 'string' ? text : ''
+  s.analysisMessages.push({ id: 'u-' + Date.now(), role: 'user', text })
   loading.value = true
   errorMessage.value = ''
+  await scrollChatToBottom()
   try {
     const result = await refineTasksInConversation({
-      message: prompt,
+      message: text,
       currentTasks: s.distributedTasks,
       members: s.members,
       previousInteractionId: s.analysisInteractionId,
@@ -111,23 +174,47 @@ async function runRefine(prompt) {
       workloadSnapshot: workloadSnapshot()
     })
     if (s.selected !== requestProject) return
-    if (Array.isArray(result?.tasks) && result.tasks.length) applyFairness(result)
+    const changeLines = []
+    if (Array.isArray(result?.tasks) && result.tasks.length) {
+      applyFairness(result)
+      changeLines.push(...summarizeTaskChanges(before, result.tasks))
+    }
+    const header = changeLines.length
+      ? `Modified:\n${changeLines.join('\n')}`
+      : 'Task distribution reviewed.'
+    const body = result?.reply || result?.summary || ''
+    s.analysisMessages.push({
+      id: 'a-' + Date.now(),
+      role: 'assistant',
+      text: body ? `${header}\n\n${body}` : header
+    })
   } catch (err) {
     errorMessage.value = err?.message || 'Failed to update tasks with Gemini AI.'
   } finally {
     loading.value = false
     activePrompt.value = ''
+    await scrollChatToBottom()
   }
 }
 function backToSetup() {
   router.push('/setup')
 }
 
-function saveToProject() {
-  s.applyDistributedTasksToProject()
+async function saveToProject() {
+  await s.applyDistributedTasksToProject()
+  s.setOverviewStage('dashboard')
+  if (s.project) s.project.onboarded = true
   stage.value = 'board'
+  if (route.query.stage) router.replace('/distribution')
   window.scrollTo({ top: 0 })
 }
+
+watch(
+  () => route.query.stage,
+  (next) => {
+    if (next === 'analysis') stage.value = 'analysis'
+  }
+)
 
 function hydrateDistributedFromProject() {
   if (s.distributedTasks.length || !s.projectTasks.length || loading.value) return
@@ -220,10 +307,10 @@ function attachManualGithubLink() {
 const priorityRank = { High: 1, Medium: 2, Low: 3 }
 
 const columns = [
-  { id: 'To do', label: 'To Do', accent: '#EA4335' },
-  { id: 'In progress', label: 'In Progress', accent: '#4285F4' },
-  { id: 'Review', label: 'Review', accent: '#FBBC05' },
-  { id: 'Done', label: 'Complete', accent: '#34A853' }
+  { id: 'To do', label: 'To Do', accent: '#EA4335', tintClass: 'tint-todo', dot: '#e9969a' },
+  { id: 'In progress', label: 'In Progress', accent: '#4285F4', tintClass: 'tint-progress', dot: '#8fa3e8' },
+  { id: 'Review', label: 'Review', accent: '#FBBC05', tintClass: 'tint-review', dot: '#e6bc63' },
+  { id: 'Done', label: 'Complete', accent: '#34A853', tintClass: 'tint-done', dot: '#7fc9a1' }
 ]
 
 const filteredTasks = computed(() => {
@@ -758,14 +845,15 @@ function resetForm() {
           v-for="col in columns"
           :key="col.id"
           class="cu-column"
-          :class="{ 'is-drag-over': dragOverCol === col.id }"
+          :class="[col.tintClass, { 'is-drag-over': dragOverCol === col.id }]"
           @dragenter.prevent="onDragEnterColumn(col.id)"
           @dragleave="onDragLeaveColumn($event, col.id)"
           @dragover.prevent
           @drop="onDropColumn(col.id)"
         >
-          <header class="cu-col-header" :style="{ borderBottomColor: col.accent }">
+          <header class="cu-col-header">
             <div class="cu-col-title">
+              <span class="cu-status-dot" :style="{ background: col.dot }" aria-hidden="true"></span>
               <span>{{ col.label }}</span>
               <small class="cu-count">{{ tasksByStatus(col.id).length }}</small>
             </div>
@@ -988,8 +1076,8 @@ function resetForm() {
 
 <style scoped>
 .tasks-board-wrapper { display: flex; flex-direction: column; gap: 12px; }
-.distribution-wrap { display: flex; flex-direction: column; }
-.distribution-wrap .analysis-tasks { width: 100%; max-width: 860px; margin: 0 auto; }
+.distribution-wrap { display: flex; flex-direction: column; align-items: flex-start; }
+.distribution-wrap .analysis-tasks { width: 100%; max-width: 960px; margin: 0; }
 .analysis-quick-prompts button.active { background: #111827; color: #fff; border-color: #111827; }
 .cu-search-bar { display: flex; align-items: center; gap: 10px; background: #f3f4f6; border: 1px solid #e5e7eb; border-radius: 10px; padding: 9px 14px; color: #6b7280; }
 .cu-search-bar input { border: none; background: transparent; width: 100%; font-size: 14px; color: #1f2937; outline: none; }
@@ -1005,11 +1093,11 @@ function resetForm() {
 @media (max-width: 1080px) { .cu-board { grid-template-columns: repeat(2, minmax(240px, 1fr)); } }
 @media (max-width: 600px) { .cu-board { grid-template-columns: 1fr; } }
 
-/* Column & Drop-Zone Highlight */
+/* Column & Drop-Zone Highlight — soft containers matching Tasks board */
 .cu-column {
-  background: #f8fafc;
-  border: 2px solid transparent;
-  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.6);
+  border: 1px solid rgba(226, 232, 240, 0.6);
+  border-radius: 16px;
   padding: 12px;
   min-height: 420px;
   display: flex;
@@ -1017,18 +1105,23 @@ function resetForm() {
   gap: 10px;
   transition: background-color 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease;
 }
+.cu-column.tint-todo { background: linear-gradient(180deg, rgba(255, 228, 230, 0.65), rgba(255, 241, 242, 0.35) 55%, rgba(255, 255, 255, 0.9)); border-color: #fecdd3; }
+.cu-column.tint-progress { background: linear-gradient(180deg, rgba(224, 231, 255, 0.75), rgba(240, 249, 255, 0.4) 55%, #ffffff); border-color: #c7d2fe; }
+.cu-column.tint-review { background: linear-gradient(180deg, rgba(254, 243, 199, 0.65), rgba(255, 251, 235, 0.35) 55%, rgba(255, 255, 255, 0.9)); border-color: #fde68a; }
+.cu-column.tint-done { background: linear-gradient(180deg, rgba(209, 250, 229, 0.65), rgba(236, 253, 245, 0.35) 55%, rgba(255, 255, 255, 0.9)); border-color: #a7f3d0; }
 .cu-column.is-drag-over {
   background: rgba(226, 232, 240, 0.45);
   border: 2px dashed rgba(148, 163, 184, 0.7);
 }
 
-.cu-col-header { display: flex; align-items: center; justify-content: space-between; padding-bottom: 8px; border-bottom: 3px solid #cbd5e1; margin-bottom: 4px; }
+.cu-col-header { display: flex; align-items: center; justify-content: space-between; padding-bottom: 8px; border-bottom: 1px solid rgba(203, 213, 225, 0.5); margin-bottom: 4px; }
 .cu-col-title { display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 14px; color: #1e293b; }
-.cu-count { background: #e2e8f0; color: #475569; font-size: 11px; font-weight: 600; padding: 1px 7px; border-radius: 999px; }
+.cu-status-dot { width: 9px; height: 9px; border-radius: 999px; flex-shrink: 0; box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.7); }
+.cu-count { background: rgba(241, 245, 249, 0.9); border: 1px solid rgba(226, 232, 240, 0.8); color: #475569; font-size: 11px; font-weight: 600; padding: 1px 8px; border-radius: 999px; }
 .cu-col-add { border: none; background: transparent; font-size: 18px; color: #64748b; cursor: pointer; line-height: 1; }
 .cu-col-add:hover { color: #0f172a; }
 .cu-cards { display: flex; flex-direction: column; gap: 10px; }
-.cu-card { background: #ffffff; border: 1px solid #e2e8f0; border-radius: 10px; padding: 12px; box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04); cursor: grab; transition: transform 0.12s ease, box-shadow 0.12s ease, opacity 0.12s ease; }
+.cu-card { background: linear-gradient(180deg, #f7f8fe 0%, #ffffff 40%); border: 1px solid rgba(224, 231, 255, 0.9); border-radius: 16px; padding: 12px; box-shadow: 0 2px 6px rgba(37, 49, 109, 0.06); cursor: grab; transition: transform 0.12s ease, box-shadow 0.12s ease, opacity 0.12s ease; }
 .cu-card:hover { box-shadow: 0 4px 10px rgba(15, 23, 42, 0.08); transform: translateY(-1px); }
 .cu-card:active { cursor: grabbing; }
 .cu-card.is-dragging { opacity: 0.9; box-shadow: 0 6px 14px rgba(15, 23, 42, 0.14); transform: scale(1.01); }
