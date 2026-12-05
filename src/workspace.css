@@ -469,3 +469,365 @@ body:has(.workspace-shell){background:#f4f5f7}
 .team-block.some-free .team-slot-initials i{background:#fef9c2;color:#854d0e}
 
 .team-block.none{cursor:not-allowed;opacity:.85}
+
+/* Pending meeting proposals on the calendar */
+.calendar-event.pending{border:1.5px dashed #a78bfa;background:#f5f0fe;opacity:.85}
+.calendar-event.pending strong{color:#6d5b9b}
+.pending-badge{font-size:.55rem;font-style:normal;color:#8470aa;background:#ece5fa;border-radius:4px;padding:2px 6px;display:inline-block;width:fit-content}
+.agenda-item .pending-badge{margin-top:5px}
+.reschedule-row{display:grid;grid-template-columns:1fr 1fr auto;gap:6px;align-items:end}
+.reschedule-row input{font-size:11px;padding:6px 8px;border:1px solid #dbe4ef;border-radius:7px;background:#fff;width:100%}
+.meeting-btn.suggest{color:#5b4a8a;border-color:#d6d0ea}
+.meeting-btn.suggest:hover{background:#f5f2fc}
+
+/* Team grid polish: initials hover on full blocks, partial visible; legend; bottom padding */
+.team-block.all-free .team-slot-initials{opacity:0;transition:opacity .15s ease}
+.team-block.all-free:hover .team-slot-initials{opacity:1}
+.team-block.some-free .team-slot-initials{opacity:1}
+.team-block.none{cursor:not-allowed}
+.avail-legend{display:grid;gap:6px;font-size:11.5px;color:#576a78;margin-top:4px}
+.avail-legend div{display:flex;align-items:center;gap:8px}
+.legend-chip{width:14px;height:14px;border-radius:4px;flex-shrink:0}
+.legend-chip.legend-all{background:#DCFCE7;border:1px solid #bbf7d0}
+.legend-chip.legend-partial{background:#FEF9C3;border:1px solid #fde68a}
+.legend-chip.legend-none{background:#FEE2E2;border:1px solid #fecaca}
+
+.team-block-title{font-size:11.5px;font-weight:700;line-height:1.35;color:inherit}
+.team-block.all-free .team-block-title{color:#166534}
+.team-block.some-free .team-block-title{color:#854D0E}
+.team-block.none .team-block-title{color:#991B1B}
+.team-block.compact-block{flex-direction:row;align-items:center;flex-wrap:nowrap;gap:3px;padding:4px 10px}
+.team-block.compact-block .team-block-title,.team-block.compact-block .team-block-time{font-size:10px;line-height:1.4;flex-shrink:0}
+.team-block.compact-block .team-block-time::before{content:'·';margin-right:3px}
+.team-block.compact-block .team-slot-initials{display:none}
+.team-block-title,.team-block-time{flex-shrink:0}
+/* Medium blocks (31-60 min): status+time on line 1, avatar circles on line 2 */
+.team-block.mid-block{flex-flow:row wrap;align-items:center;gap:2px 6px;padding:6px 10px;align-content:space-between}
+.team-block.mid-block .team-block-time.inline-time{font-size:10px}
+.team-block.mid-block .team-block-title{flex-shrink:1;min-width:0;font-size:10.5px}
+.team-block.mid-block .team-slot-initials{width:100%}
+.team-block.mid-block .team-slot-initials i{width:18px;height:18px;font-size:10px}
+
+/* Event card drag-to-reschedule & resize */
+.calendar-event{touch-action:none}
+.schedule-view .calendar-event{cursor:grab}
+.schedule-view .calendar-event.dragging{cursor:grabbing;opacity:.75;z-index:4;pointer-events:none}
+.calendar-event .resize-handle{position:absolute;left:0;right:0;bottom:0;height:7px;cursor:ns-resize;border-radius:0 0 6px 6px;background:transparent;transition:background .15s ease}
+.calendar-event .resize-handle:hover{background:rgba(0,0,0,0.08)}
+.drag-ghost{position:absolute;z-index:5;border-radius:8px;border:1.5px dashed currentColor;background:rgba(255,255,255,0.65);backdrop-filter:blur(2px);padding:6px 7px;display:flex;flex-direction:column;gap:2px;pointer-events:none;box-shadow:0 4px 14px rgba(31,58,82,0.18)}
+.drag-ghost strong{font-size:13px;font-weight:600;line-height:1.35}
+.drag-ghost span{font-size:11px;line-height:1.25}
+.drag-ghost.team{color:#67567b;border-color:#67567b}
+.drag-ghost.focus{color:#4c7183;border-color:#4c7183}
+.drag-ghost.deadline{color:#8d7548;border-color:#8d7548}
+.drag-ghost.personal{color:#546573;border-color:#546573}
+
+/* Availability Slot Details dialog */
+.slot-details-dialog .slot-badge{display:inline-block;font-size:.75rem;font-weight:700;padding:4px 12px;border-radius:999px;margin-top:6px;width:fit-content}
+.slot-details-dialog .slot-badge.all{background:#DCFCE7;color:#166534}
+.slot-details-dialog .slot-badge.some{background:#FEF9C3;color:#854D0E}
+.slot-details-dialog .slot-badge.none{background:#FEE2E2;color:#991B1B}
+.slot-members-section{margin-top:18px}
+.slot-members-section h3{font-size:.8125rem;font-weight:600;color:#526b7d;margin-bottom:10px}
+.slot-member-list{display:grid;gap:8px}
+.slot-member{display:flex;align-items:center;gap:10px;font-size:.8125rem;color:#283e4d}
+.slot-member .avatar{width:26px;height:26px;font-size:.65rem;display:grid;place-items:center;border-radius:50%;color:#fff;font-weight:600;flex-shrink:0}
+.slot-member-status{display:flex;flex-direction:column;line-height:1.3}
+.slot-member-status small{font-size:.7rem;color:#8b9ba8}
+.slot-empty{font-size:.8125rem;color:#8b9ba8}
+.slot-details-dialog footer button:disabled{opacity:.55;cursor:not-allowed}
+
+/* ===== Ask Syncy chat popover ===== */
+.agent-popover.syncy-chat{width:360px;max-height:560px;display:flex;flex-direction:column}
+.syncy-chat-sub{color:#5A627A;font-size:12.5px;line-height:1.5;margin:0 0 10px}
+.syncy-chat-messages{height:220px;overflow-y:auto;border:1px solid #e4ebf3;border-radius:10px;background:#fbfcfe;padding:10px;display:flex;flex-direction:column;gap:8px;margin-bottom:10px}
+.syncy-chat-messages .syncy-chat-error{background:#FEF2F2;color:#DC2626;border-radius:8px;padding:7px 10px;font-size:12px;margin-bottom:8px}
+.syncy-chat-quick{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px}
+.syncy-chat-quick button{border:1px solid #e4ebf3;background:#fff;color:#434CE6;border-radius:999px;padding:4px 10px;font-size:11px;font-weight:600;cursor:pointer;font-family:inherit;transition:background .2s}
+.syncy-chat-quick button:hover:not(:disabled){background:#EEF1F8}
+.syncy-chat-quick button:disabled{opacity:.5;cursor:not-allowed}
+
+/* ===== Ask Syncy popover — original Syncy AI chat, dark theme ===== */
+.agent-popover.syncy-chat {
+  width: 380px;
+  max-height: 580px;
+  display: flex;
+  flex-direction: column;
+  background: #191D3A;
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  color: #FFFFFF;
+  font-family: 'Plus Jakarta Sans', 'Inter', system-ui, sans-serif;
+}
+
+.agent-popover.syncy-chat .analysis-pane-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.agent-popover.syncy-chat .analysis-chat-title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.agent-popover.syncy-chat .analysis-mini-otter .otter {
+  width: 44px;
+  height: 44px;
+}
+
+.agent-popover.syncy-chat .analysis-chat-title h2 {
+  color: #FFFFFF;
+  font-size: 1rem;
+  font-weight: 800;
+  margin: 0 0 2px;
+}
+
+.agent-popover.syncy-chat .analysis-chat-title span {
+  color: rgba(255, 255, 255, 0.65);
+  font-size: 11px;
+}
+
+.agent-popover.syncy-chat .icon-button {
+  color: rgba(255, 255, 255, 0.8);
+}
+
+.agent-popover.syncy-chat .icon-button:hover {
+  background: rgba(255, 255, 255, 0.12);
+  color: #FFFFFF;
+}
+
+/* Chat bubbles — original layout, dark palette */
+.agent-popover.syncy-chat .analysis-messages {
+  height: 240px;
+  overflow-y: auto;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.06);
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  margin-bottom: 10px;
+}
+
+.agent-popover.syncy-chat .chat-bubble {
+  max-width: 88%;
+  padding: 8px 11px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.agent-popover.syncy-chat .chat-bubble.user {
+  background: #434CE6;
+  margin-left: auto;
+}
+
+.agent-popover.syncy-chat .chat-bubble.assistant {
+  margin-right: auto;
+}
+
+.agent-popover.syncy-chat .chat-bubble.assistant.thinking {
+  opacity: 0.8;
+}
+
+.agent-popover.syncy-chat .chat-role {
+  display: block;
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: rgba(255, 255, 255, 0.6);
+  margin-bottom: 3px;
+}
+
+.agent-popover.syncy-chat .chat-bubble p {
+  color: #FFFFFF;
+  font-size: 12.5px;
+  line-height: 1.55;
+  margin: 0;
+  white-space: pre-line;
+}
+
+.agent-popover.syncy-chat .analysis-chat-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  color: rgba(255, 255, 255, 0.6);
+  font-size: 12.5px;
+  text-align: center;
+  margin: auto 0;
+}
+
+/* Error + retry — original structure, dark palette */
+.agent-popover.syncy-chat .analysis-error {
+  background: rgba(220, 38, 38, 0.18);
+  color: #FCA5A5;
+  border-radius: 8px;
+  padding: 8px 10px;
+  font-size: 12px;
+  margin-bottom: 8px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.agent-popover.syncy-chat .analysis-error .text-link {
+  color: #FCA5A5;
+  font-weight: 700;
+  cursor: pointer;
+  text-decoration: underline;
+  background: none;
+  border: none;
+  font-family: inherit;
+}
+
+/* Quick prompts — original chips */
+.agent-popover.syncy-chat .analysis-quick-prompts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+.agent-popover.syncy-chat .analysis-quick-prompts button {
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  background: rgba(255, 255, 255, 0.08);
+  color: #FFFFFF;
+  border-radius: 999px;
+  padding: 5px 11px;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  font-family: inherit;
+  transition: background 0.2s;
+}
+
+.agent-popover.syncy-chat .analysis-quick-prompts button:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.18);
+}
+
+.agent-popover.syncy-chat .analysis-quick-prompts button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* Input + icon send — original form, dark palette */
+.agent-popover.syncy-chat .analysis-chat-form {
+  display: flex;
+  gap: 8px;
+  overflow: hidden;
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.agent-popover.syncy-chat .analysis-chat-form input {
+  flex: 1 1 auto !important;
+  width: auto !important;
+  min-width: 0 !important;
+  border: 1px solid rgba(255, 255, 255, 0.25) !important;
+  border-radius: 10px !important;
+  padding: 9px 12px !important;
+  font-size: 13px !important;
+  color: #191D3A !important;
+  background: #FFFFFF !important;
+  outline: none !important;
+  box-sizing: border-box !important;
+  font-family: inherit;
+}
+
+.agent-popover.syncy-chat .analysis-chat-form input::placeholder {
+  color: #8A93A8;
+}
+
+.agent-popover.syncy-chat .analysis-chat-form input:focus {
+  border-color: #7D8FF0 !important;
+  background: #FFFFFF !important;
+}
+
+.agent-popover.syncy-chat .analysis-chat-form .syncy-send-btn {
+  width: 42px;
+  height: 42px;
+  min-width: 42px;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  background: #434CE6;
+  color: #FFFFFF;
+  border: none;
+  border-radius: 10px;
+  cursor: pointer;
+}
+
+.agent-popover.syncy-chat .analysis-chat-form .syncy-send-btn:hover:not(:disabled) {
+  background: #5A63F0;
+}
+
+.agent-popover.syncy-chat .analysis-chat-form .syncy-send-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.agent-popover.syncy-chat {
+  padding: 20px;
+  box-sizing: border-box;
+}
+
+.agent-popover.syncy-chat .panel-heading,
+.agent-popover.syncy-chat .analysis-pane-header,
+.agent-popover.syncy-chat .analysis-messages,
+.agent-popover.syncy-chat .analysis-error,
+.agent-popover.syncy-chat .analysis-quick-prompts,
+.agent-popover.syncy-chat .analysis-chat-form,
+.agent-popover.syncy-chat > small {
+  max-width: 100%;
+}
+
+.agent-popover.syncy-chat > small {
+  display: block;
+  margin-top: 8px;
+  color: rgba(255, 255, 255, 0.55);
+  font-size: 10.5px;
+}
+
+/* Force-dark overrides for analysis.css light styles leaking into the popover */
+.agent-popover.syncy-chat .analysis-pane-header {
+  background: transparent !important;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.14) !important;
+  padding: 0 0 12px !important;
+}
+
+.agent-popover.syncy-chat .analysis-pane-header h2 {
+  color: #FFFFFF !important;
+}
+
+.agent-popover.syncy-chat .analysis-pane-header span {
+  color: rgba(255, 255, 255, 0.65) !important;
+}
+
+.agent-popover.syncy-chat .analysis-mini-otter {
+  background: rgba(255, 255, 255, 0.12) !important;
+}
+
+.agent-popover.syncy-chat .icon-text-btn {
+  color: rgba(255, 255, 255, 0.8) !important;
+}
+
+.agent-popover.syncy-chat .icon-text-btn:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.12) !important;
+}
+
+.agent-popover.syncy-chat .icon-text-btn:disabled {
+  color: rgba(255, 255, 255, 0.4) !important;
+}
+
+
+.agent-popover.syncy-chat .analysis-chat-empty {
+  color: rgba(255, 255, 255, 0.6) !important;
+}

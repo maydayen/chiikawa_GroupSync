@@ -116,7 +116,7 @@ async function runQuick(action){
    const result=await refineTasksInConversation({message:'Break this assignment into tasks and assign them across the team.',currentTasks:[],members:s.members,projectName:s.project.name,today:s.today,rubricText:source,documentText:source,fileName:'',fileMimeType:'',fileBase64:''})
    s.distributedTasks=result.tasks;s.analysisInteractionId=result.interactionId
    quickResult.value=result.reply
-   router.push('/analysis')
+   router.push('/distribution')
   }else if(action==='summary'){
    const result=await requestProgressSummary({tasks:s.projectTasks,members:s.members,expenses:s.projectExpenses,budget:s.project.budget,projectName:s.project.name,today:s.today})
    quickResult.value=result.reply

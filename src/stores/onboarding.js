@@ -7,6 +7,6 @@ export function workspaceRedirect(to, store) {
   // Fresh/empty projects: every workspace tab is fully accessible with clean
   // empty states. Setup remains reachable from the dashboard and sidebar,
   // and the analysis stage still steers users to the analysis page.
-  if (store.overviewStage === 'analysis') return to.path === '/analysis' ? null : '/analysis'
+  if (store.overviewStage === 'analysis') return to.path === '/distribution' ? null : '/distribution'
   return null
 }
