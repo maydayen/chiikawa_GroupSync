@@ -21,7 +21,8 @@ import {
   aggregateFileContributions,
   buildMemberStats,
   linkGithubToTasks,
-  detectWorkloadImbalances
+  detectWorkloadImbalances,
+  computeGithubCompletionPercent
 } from '../src/stores/githubAnalytics.js'
 import { createDemoGithubData } from '../src/stores/githubDemo.js'
 
@@ -208,6 +209,16 @@ test('multi-contributor file tracking, member matching, PR statuses, and non-aut
 
   const observations = detectWorkloadImbalances(stats, tasks, linked, '2026-12-01')
   assert.ok(observations.length >= 1)
+
+  assert.equal(computeGithubCompletionPercent({ repository: null }), 0)
+  assert.ok(computeGithubCompletionPercent({ repository: null, uploadedLinks: ['https://github.com/org/app'] }) > 0)
+  const pct = computeGithubCompletionPercent({
+    repository: demo.repository,
+    commits: demo.commits,
+    pullRequests: demo.pullRequests,
+    taskLinks: linked
+  })
+  assert.ok(pct > 0 && pct <= 100)
 })
 
 test('webhook signature verification, deduplication, normalization, and unauthorized rejection', async () => {
