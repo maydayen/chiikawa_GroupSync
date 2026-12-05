@@ -80,42 +80,6 @@ const SUMMARY_FORMAT = {
   }
 }
 
-const DRAFT_SUMMARY_FORMAT = {
-  type: 'text',
-  mime_type: 'application/json',
-  schema: {
-    type: 'object',
-    properties: {
-      reply: { type: 'string', description: '2-4 sentence overview of what the draft covers and its completeness.' },
-      workItems: {
-        type: 'array',
-        description: 'The concrete pieces of work the draft already contains, e.g. "Calculations for short line model", "Two results tables".',
-        items: {
-          type: 'object',
-          properties: {
-            title: { type: 'string', description: 'Short label of the completed work item.' },
-            detail: { type: 'string', description: 'One sentence describing what was actually done.' }
-          },
-          required: ['title']
-        }
-      },
-      nextSteps: {
-        type: 'array',
-        description: 'The remaining work the user still needs to do to finish the submission, derived from rubric gaps and missing sections.',
-        items: {
-          type: 'object',
-          properties: {
-            title: { type: 'string', description: 'Short label of the remaining work.' },
-            detail: { type: 'string', description: 'One sentence on what to produce.' }
-          },
-          required: ['title']
-        }
-      }
-    },
-    required: ['reply', 'workItems']
-  }
-}
-
 const TASK_DISTRIBUTION_FORMAT = {
   type: 'text',
   mime_type: 'application/json',
@@ -412,66 +376,6 @@ export async function verifySubmission({
     reply: String(parsed.reply || 'Here is the verification of your draft against the rubric.').trim(),
     ready: checkpoints.every(c => c.met),
     checkpoints
-  }
-}
-
-export async function summarizeDraft({
-  rubricText = '',
-  draftText = '',
-  fileName = '',
-  fileMimeType = '',
-  fileBase64 = '',
-  projectName = 'Project',
-  today = '2026-12-01',
-  apiKey
-}) {
-  const hasBinaryDoc = Boolean(fileBase64 && fileMimeType)
-  const draft = String(draftText || '').trim()
-  if (!draft && !hasBinaryDoc) {
-    throw new HttpError(400, 'Add a draft first — upload a file, paste text, or attach a link in the verifier panel.')
-  }
-
-  const ai = new GoogleGenAI({ apiKey: getServerApiKey(apiKey), apiVersion: 'v1beta' })
-  const rubric = String(rubricText || '').trim()
-  const draftSection = draft
-    ? `Draft content:\n"""\n${draft.slice(0, 18000)}\n"""`
-    : `The uploaded draft (${fileName || 'submission draft'}) is attached. Read its contents carefully.`
-  const prompt = [
-    `Project: ${projectName}`,
-    `Today's date: ${today}`,
-    rubric ? `Assignment rubric for context:\n"""\n${rubric.slice(0, 8000)}\n"""` : null,
-    draftSection,
-    'Summarise what work this draft already contains as short, scannable bullet points (one sentence each, factual, based only on the draft), and list the remaining work needed to finish the submission.'
-  ].filter(Boolean).join('\n\n')
-
-  const input = hasBinaryDoc
-    ? [
-        { type: 'text', text: prompt },
-        { type: 'document', data: fileBase64, mime_type: fileMimeType }
-      ]
-    : prompt
-
-  const interaction = await createWithFallback(ai, {
-    system_instruction: 'You are Syncy, a precise project summariser. Describe only work that is actually present in the draft — never invent sections. Keep every bullet to one short sentence so the user can check progress at a glance.',
-    input,
-    response_format: DRAFT_SUMMARY_FORMAT
-  })
-
-  const parsed = parseJsonResponse(interaction.output_text)
-  const workItems = (Array.isArray(parsed.workItems) ? parsed.workItems : []).map((w, i) => ({
-    title: String(w?.title || `Work item ${i + 1}`).trim(),
-    detail: String(w?.detail || '').trim()
-  })).filter(w => w.title)
-  if (!workItems.length) {
-    throw new HttpError(500, 'Gemini did not return a usable summary. Try again.')
-  }
-  return {
-    reply: String(parsed.reply || '').trim(),
-    workItems,
-    nextSteps: (Array.isArray(parsed.nextSteps) ? parsed.nextSteps : []).map((n, i) => ({
-      title: String(n?.title || `Next step ${i + 1}`).trim(),
-      detail: String(n?.detail || '').trim()
-    })).filter(n => n.title).slice(0, 6)
   }
 }
 
@@ -830,10 +734,6 @@ export async function handleAnalysisPayload(payload, { apiKey } = {}) {
 
   if (payload.action === 'verify') {
     return verifySubmission({ ...payload, apiKey })
-  }
-
-  if (payload.action === 'summarizeDraft') {
-    return summarizeDraft({ ...payload, apiKey })
   }
 
   if (payload.action === 'signals') {

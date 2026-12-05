@@ -39,10 +39,6 @@ export async function verifySubmission(params) {
   return postAnalysis({ action: 'verify', ...params })
 }
 
-export async function summarizeDraft(params) {
-  return postAnalysis({ action: 'summarizeDraft', ...params })
-}
-
 export async function fetchProjectSignals(params) {
   return postAnalysis({ action: 'signals', ...params })
 }
