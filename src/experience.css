@@ -120,3 +120,9 @@ input,textarea,select{transition:box-shadow .18s var(--ease),border-color .18s v
 .view-switcher button{border:0;background:transparent;border-radius:8px;padding:7px 14px;font-size:.75rem;font-weight:600;color:#6b7280;cursor:pointer;transition:background .15s ease,color .15s ease,box-shadow .15s ease}
 .view-switcher button:hover{color:#111827}
 .view-switcher button.active{background:#FFFFFF;color:#111827;box-shadow:0 1px 3px rgba(0,0,0,0.12)}
+
+/* Half-hour guide lines in the schedule grid */
+.half-hour-guide{position:absolute;left:0;right:0;height:0;border-top:1px dashed #eef2f4;pointer-events:none}
+/* Compact single-line layout for short team blocks */
+.team-block .team-block-time.compact{font-size:10px;line-height:24px}
+.team-block .team-block-time{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}

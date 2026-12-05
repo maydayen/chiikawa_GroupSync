@@ -452,7 +452,7 @@ body:has(.workspace-shell){background:#f4f5f7}
 .team-slot.few-free .team-slot-initials i{background:#f1f5f9;color:#64748b}
 
 /* Merged team availability blocks */
-.team-block{position:absolute;left:0;right:0;border:0;border-left:1px solid #edf1f3;display:flex;flex-direction:column;align-items:flex-start;gap:4px;padding:8px 9px;cursor:pointer;text-align:left;transition:filter .15s ease}
+.team-block{position:absolute;left:0;right:0;border:0;border-left:1px solid #edf1f3;display:flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:2px;padding:2px 8px;cursor:pointer;text-align:left;transition:filter .15s ease;overflow:hidden}
 .team-block:hover{filter:brightness(.96)}
 .team-block.all-free{background:#DCFCE7}
 .team-block.all-free .team-block-time,.team-block.all-free .team-block-count{color:#166534}

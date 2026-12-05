@@ -11,9 +11,9 @@ export function useTeamAvailability(rows, events, members) {
   }
 
   // 'busy' | 'available' | 'none' for a member on a day+hour
-  function memberHourState(memberId, day, hour) {
-    const start = String(hour).padStart(2, '0') + ':00'
-    const end = String(hour + 1).padStart(2, '0') + ':00'
+  function memberHourState(memberId, day, hour, endHourArg = null) {
+    const start = typeof hour === 'string' ? hour : String(hour).padStart(2, '0') + ':00'
+    const end = typeof endHourArg === 'string' ? endHourArg : String((typeof hour === 'string' ? parseInt(hour) : hour) + 1).padStart(2, '0') + ':00'
     const blocks = memberRows(memberId).filter((r) => r.date === day && r.start < end && r.end > start)
     if (blocks.some((b) => b.kind === 'busy')) return 'busy'
     if (blocks.some((b) => b.kind === 'available')) return 'available'
@@ -32,9 +32,9 @@ export function useTeamAvailability(rows, events, members) {
 
   // Free members for a day+hour: not busy, and calendar events don't cover them
   // (calendar events are project-wide, so they count everyone busy).
-  function freeMembers(day, hour) {
-    const start = String(hour).padStart(2, '0') + ':00'
-    const end = String(hour + 1).padStart(2, '0') + ':00'
+  function freeMembers(day, hour, endHourArg = null) {
+    const start = typeof hour === 'string' ? hour : String(hour).padStart(2, '0') + ':00'
+    const end = typeof endHourArg === 'string' ? endHourArg : String((typeof hour === 'string' ? parseInt(hour) : hour) + 1).padStart(2, '0') + ':00'
     const calendarBusy = (events.value || []).some((e) => e.date === day && e.kind !== 'deadline' && minutes(e.start) < minutes(end) && minutes(e.end) > minutes(start))
     return (members.value || []).filter((m) => {
       const state = memberHourState(m.id || m.name, day, hour)
@@ -45,9 +45,7 @@ export function useTeamAvailability(rows, events, members) {
   }
 
   // True when at least one member explicitly marked themselves available.
-  function hasExplicitFree(day, hour) {
-    const start = String(hour).padStart(2, '0') + ':00'
-    const end = String(hour + 1).padStart(2, '0') + ':00'
+  function hasExplicitFree(day, start, end) {
     return rows.value.some((r) => r.date === day && r.kind === 'available' && r.start <= start && r.end >= end)
   }
 
