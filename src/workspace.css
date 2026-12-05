@@ -452,13 +452,13 @@ body:has(.workspace-shell){background:#f4f5f7}
 .team-slot.few-free .team-slot-initials i{background:#f1f5f9;color:#64748b}
 
 /* Merged team availability blocks */
-.team-block{position:absolute;left:0;right:0;border:0;border-left:1px solid #edf1f3;display:flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:2px;padding:2px 8px;cursor:pointer;text-align:left;transition:filter .15s ease;overflow:hidden}
+.team-block{position:absolute;left:0;right:0;z-index:1;border:0;box-sizing:border-box;display:flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:2px;padding:2px 8px;cursor:pointer;text-align:left;transition:filter .15s ease;overflow:hidden}
 .team-block:hover{filter:brightness(.96)}
 .team-block.all-free{background:#DCFCE7}
 .team-block.all-free .team-block-time,.team-block.all-free .team-block-count{color:#166534}
 .team-block.some-free{background:#FEF9C3}
 .team-block.some-free .team-block-time,.team-block.some-free .team-block-count{color:#854D0E}
-.team-block.none{background:#FEE2E2;border:1px solid #FECACA}
+.team-block.none{background:#FEE2E2;box-shadow:inset 0 0 0 1px #FECACA}
 .team-block.none .team-block-time,.team-block.none .team-block-count{color:#991B1B}
 .team-block-time{font-size:10.5px;font-weight:600;line-height:1.3}
 .team-block-count{font-size:11px;font-weight:700;line-height:1.3}
