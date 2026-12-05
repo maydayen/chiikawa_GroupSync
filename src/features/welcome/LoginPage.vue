@@ -1,66 +1,140 @@
 <script setup>
-import { ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import { Eye, EyeOff } from 'lucide-vue-next'
 import { useProjectStore } from '../../stores/project'
 import { startDemoSession } from '../../stores/demoSession'
 import { useAuthStore } from '../../stores/auth'
-import { isDemoMode } from '../../services/supabase'
-import Otter from '../../components/Otter.vue'
+import { supabase, isDemoMode } from '../../services/supabase'
 import Icon from '../../components/Icon.vue'
-const router=useRouter(),name=ref(''),email=ref(''),busy=ref(false),error=ref(''),linkSent=ref(false)
-const auth=useAuthStore()
-// Returning users land on their project's dashboard; a first-time (unplanned)
-// project goes to the setup screen instead.
+import LoginHabitat from './LoginHabitat.vue'
+import { submitLogin } from './loginAuth'
+
+const router=useRouter(), route=useRoute(), auth=useAuthStore()
+const email=ref(''), password=ref(''), visible=ref(false), busy=ref(false), error=ref(''), notice=ref('')
+const mode=computed(()=>['signup','reset','recovery'].includes(route.query.mode) ? route.query.mode : 'signin')
+const heading=computed(()=>({signin:'Welcome back.',signup:'Make room for together.',reset:'A fresh start.',recovery:'Choose a new password.'})[mode.value])
+const description=computed(()=>({signin:'Sign in to your shared workspace.',signup:'Create your account. Find your flow.',reset:'We’ll email you a link to reset your password.',recovery:'A new password for your little corner of calm.'})[mode.value])
+const actionLabel=computed(()=>({signin:'Sign in',signup:'Create account',reset:'Send reset link',recovery:'Update password'})[mode.value])
+let subscription
+const redirectTo=()=>window.location.origin+window.location.pathname+'#/login'
+// Keep the existing planned-project / first-project entry behavior.
 function entryRoute(){const store=useProjectStore();return (store.overviewStages[store.selected]||(store.project?.onboarded?'dashboard':'setup'))==='setup'?'/setup?create=1':'/dashboard'}
-async function enter(){if(busy.value)return;busy.value=true;error.value='';startDemoSession();const store=useProjectStore();store.displayName=name.value.trim();try{await router.push(entryRoute())}catch{error.value='Could not open the workspace. Please try again.'}finally{busy.value=false}}
-async function google(){error.value='';const ok=await auth.signInWithGoogle();if(!ok&&auth.error)error.value=auth.error;else if(ok){useProjectStore().displayName=auth.displayName;await router.push(entryRoute())}}
-async function magicLink(){if(busy.value)return;busy.value=true;error.value='';const ok=await auth.signInWithMagicLink(email.value.trim());busy.value=false;if(ok)linkSent.value=true;else error.value=auth.error||'Could not send the sign-in link.'}
+watch(mode,()=>{password.value='';visible.value=false;error.value='';notice.value=''})
+async function submit(){
+ if(busy.value)return
+ busy.value=true;error.value='';notice.value=''
+ try {
+  const result=await submitLogin(supabase,mode.value,{email:email.value,password:password.value,redirectTo:redirectTo()})
+  password.value=''
+  if(result.session?.user){auth.user=result.session.user;useProjectStore().displayName=auth.displayName;await router.push(entryRoute())}
+  else notice.value=result.message
+ } catch(cause){error.value=cause.message||'Could not complete your request. Please try again.'}
+ finally{busy.value=false}
+}
+async function google(){
+ if(busy.value)return
+ busy.value=true;error.value='';notice.value=''
+ try {
+  const ok=await auth.signInWithGoogle()
+  if(!ok)error.value=auth.error||'Google sign-in is unavailable.'
+  // OAuth completes through the existing callback; starting it is not a login.
+ }catch{error.value='Could not connect to Google. Please try again.'}
+ finally{busy.value=false}
+}
+async function demo(){
+ if(busy.value)return
+ busy.value=true;error.value=''
+ try{startDemoSession();await router.push(entryRoute())}
+ catch{error.value='Could not open the demo. Please try again.'}
+ finally{busy.value=false}
+}
+onMounted(()=>{
+ if(!supabase)return
+ subscription=supabase.auth.onAuthStateChange(event=>{
+  if(event==='PASSWORD_RECOVERY')router.replace({path:'/login',query:{mode:'recovery'}})
+ }).data.subscription
+ if(!auth.ready)auth.init().catch(()=>{error.value='Unable to connect. Please try again.'})
+})
+onBeforeUnmount(()=>subscription?.unsubscribe())
 </script>
-<template><div class="login-page">
- <RouterLink to="/" class="login-brand welcome-brand">Synkita.</RouterLink>
- <div class="login-card">
-  <div class="login-art">
-   <div class="login-scene" aria-hidden="true">
-    <span class="scene-glow"></span>
-    <span class="scene-desk"></span>
-    <span class="scene-desk-leg"></span>
-    <span class="scene-plant"><i></i><i></i><i></i></span>
-    <span class="scene-stone stone-one"></span><span class="scene-stone stone-two"></span><span class="scene-stone stone-three"></span>
-    <span class="scene-water"></span>
-    <span class="scene-chip chip-calendar"><Icon name="CalendarDays" :size="13"/><b>Tue 8</b></span>
-    <span class="scene-chip chip-task"><i></i><b>Design review</b><em>10:00</em></span>
-    <span class="scene-chip chip-check"><Icon name="CheckCircle2" :size="12"/><b>Proposal sent</b></span>
-    <div class="scene-host">
-     <span class="scene-glasses" aria-hidden="true"><i></i><i></i></span>
-     <Otter :state="busy?'thinking':'normal'"/>
-    </div>
+
+<template>
+ <div class="login-page">
+  <RouterLink to="/" class="login-brand welcome-brand">Synkita.</RouterLink>
+  <div class="login-card">
+   <div class="login-art">
+    <div class="login-greeting"><h2>Hi, I'm Syncy!</h2><p>Your little corner of calm.</p></div>
+    <LoginHabitat :busy="busy" />
    </div>
-   <span class="welcome-note">WELCOME BACK</span>
-   <h2>Your team.<br>Your calm corner to<br>work together.</h2>
-   <p>Hi, I’m Syncy. Let’s get your workspace ready.</p>
-   <span class="login-art-footer">STAY CONNECTED. STAY IN SYNC.</span>
+   <form class="login-form" :aria-busy="busy" @submit.prevent="submit">
+    <h1>{{heading}}</h1>
+    <p class="login-lede">{{description}}</p>
+    <template v-if="mode==='signin' || mode==='signup'">
+     <button v-if="!isDemoMode" type="button" class="button google-button" :disabled="busy" @click="google"><svg width="17" height="17" viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.5 0 6.6 1.2 9 3.5l6.7-6.7C35.5 2.5 30.1 0 24 0 14.6 0 6.5 5.4 2.6 13.2l7.8 6.1C12.3 13.2 17.7 9.5 24 9.5z"/><path fill="#4285F4" d="M46.9 24.5c0-1.6-.1-3.1-.4-4.5H24v9h12.9c-.6 3-2.3 5.5-4.8 7.2l7.6 5.9c4.4-4.1 7.2-10.1 7.2-17.6z"/><path fill="#FBBC05" d="M10.4 28.7c-.5-1.5-.8-3-.8-4.7s.3-3.2.8-4.7l-7.8-6.1C1 16.5 0 20.1 0 24s1 7.5 2.6 10.8l7.8-6.1z"/><path fill="#34A853" d="M24 48c6.1 0 11.3-2 15.1-5.5l-7.6-5.9c-2.1 1.4-4.7 2.3-7.5 2.3-6.3 0-11.7-3.7-13.6-9l-7.8 6.1C6.5 42.6 14.6 48 24 48z"/></svg>Continue with Google</button>
+     <div v-if="!isDemoMode" class="login-divider"><span>or with email</span></div>
+    </template>
+    <fieldset :disabled="busy">
+     <template v-if="mode!=='recovery'">
+      <label for="login-email">Email address</label>
+      <input id="login-email" v-model="email" type="email" autocomplete="email" required placeholder="you@example.com" :aria-describedby="error ? 'login-error' : undefined">
+     </template>
+     <template v-if="mode!=='reset'">
+      <div class="password-label"><label for="login-password">{{mode==='recovery'?'New password':'Password'}}</label><RouterLink v-if="mode==='signin'" :to="{path:'/login',query:{mode:'reset'}}" @click="busy && $event.preventDefault()">Forgot password?</RouterLink></div>
+      <div class="password-field">
+       <input id="login-password" v-model="password" :type="visible?'text':'password'" :autocomplete="mode==='signin'?'current-password':'new-password'" :minlength="mode==='signup'||mode==='recovery'?8:undefined" required :placeholder="mode==='signup'||mode==='recovery'?'At least 8 characters':'Enter your password'" :aria-describedby="error ? 'login-error' : undefined">
+       <button type="button" :aria-label="visible?'Hide password':'Show password'" :aria-pressed="visible" aria-controls="login-password" @click="visible=!visible"><component :is="visible?EyeOff:Eye" :size="19" aria-hidden="true"/></button>
+      </div>
+     </template>
+     <button class="button login-cta" :disabled="busy">{{busy?'Please wait…':actionLabel}}<Icon name="ArrowRight" :size="16"/></button>
+    </fieldset>
+    <p v-if="error" id="login-error" class="login-error" role="alert">{{error}}</p>
+    <p v-if="notice" class="login-success" role="status">{{notice}}</p>
+    <p v-if="mode==='signin'" class="login-switch">New to Synkita? <RouterLink :to="{path:'/login',query:{mode:'signup'}}" @click="busy && $event.preventDefault()">Create an account</RouterLink></p>
+    <p v-else class="login-switch"><RouterLink to="/login" @click="busy && $event.preventDefault()">Back to sign in</RouterLink></p>
+    <div v-if="isDemoMode" class="login-preview"><span>Account sign-in is unavailable in this preview.</span><button type="button" :disabled="busy" @click="demo">Explore the demo <span aria-hidden="true">↗</span></button></div>
+    <RouterLink to="/" class="login-back">Back to Synkita</RouterLink>
+   </form>
   </div>
-  <form class="login-form" @submit.prevent="isDemoMode?enter():$event.preventDefault()">
-   <span class="eyebrow">A FRESH START</span>
-   <h1>Welcome back.</h1>
-   <p class="login-lede">Sign in to continue to your workspace, check your schedule and keep your team in sync.</p>
-   <template v-if="!isDemoMode">
-    <button type="button" class="button google-button" :disabled="busy" @click="google"><svg width="17" height="17" viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.5 0 6.6 1.2 9 3.5l6.7-6.7C35.5 2.5 30.1 0 24 0 14.6 0 6.5 5.4 2.6 13.2l7.8 6.1C12.3 13.2 17.7 9.5 24 9.5z"/><path fill="#4285F4" d="M46.9 24.5c0-1.6-.1-3.1-.4-4.5H24v9h12.9c-.6 3-2.3 5.5-4.8 7.2l7.6 5.9c4.4-4.1 7.2-10.1 7.2-17.6z"/><path fill="#FBBC05" d="M10.4 28.7c-.5-1.5-.8-3-.8-4.7s.3-3.2.8-4.7l-7.8-6.1C1 16.5 0 20.1 0 24s1 7.5 2.6 10.8l7.8-6.1z"/><path fill="#34A853" d="M24 48c6.1 0 11.3-2 15.1-5.5l-7.6-5.9c-2.1 1.4-4.7 2.3-7.5 2.3-6.3 0-11.7-3.7-13.6-9l-7.8 6.1C6.5 42.6 14.6 48 24 48z"/></svg>Continue with Google</button>
-    <div class="login-divider"><span>or with email</span></div>
-    <label for="magic-email">Email address</label><input id="magic-email" v-model="email" type="email" autocomplete="email" required placeholder="you@company.com"><button type="button" class="button login-cta" :disabled="busy||!email.trim()||auth.loading" @click="magicLink">{{linkSent?'Check your inbox ✓':busy?'Sending link…':'Email me a sign-in link'}}</button>
-    <p v-if="linkSent" class="login-success" role="status">Sign-in link sent to {{email}}. Open it on any device to join your team's workspace.</p>
-    <p v-if="error" class="login-error" role="alert">{{error}}</p>
-    <div class="login-trust"><Icon name="ShieldCheck" :size="15"/><span>Secure access to your projects and team workspace.</span></div>
-    <p class="login-switch">New to Synkita? <strong>Your first sign-in creates your workspace.</strong></p>
-   </template>
-   <template v-else>
-    <label for="demo-name">Your name <small>(optional)</small></label><input id="demo-name" v-model="name" autocomplete="given-name" maxlength="60" placeholder="Your first name">
-    <button class="button login-cta" :disabled="busy">{{busy?'Opening your workspace…':'Sign in'}}<Icon name="ArrowRight" :size="16"/></button>
-    <p v-if="error" class="login-error" role="alert">{{error}}</p>
-    <div class="login-trust"><Icon name="ShieldCheck" :size="15"/><span>Your projects stay private to this browser session.</span></div>
-   </template>
-   <RouterLink to="/" class="login-back">Back to Synkita</RouterLink>
-  </form>
+  <p class="login-footer">Stay connected. Stay in sync.</p>
  </div>
- <p class="login-footer">Stay connected. Stay in sync.</p>
-</div></template>
+</template>
+
+<style scoped>
+.login-page { min-height:100dvh; gap:24px; background:radial-gradient(ellipse at 0 8%,#8faff36b,transparent 52%),radial-gradient(ellipse at 95% 90%,#aca0e46b,transparent 53%),linear-gradient(130deg,#e7edfb,#f3effa 52%,#d9e1f5); color:#1d2c53 }
+.login-brand { letter-spacing:-.025em }
+.login-card { grid-template-columns:1fr 1.08fr; max-width:1020px; margin:auto; box-shadow:0 28px 80px #21346020,0 2px 8px #21346008 }
+.login-art { justify-content:space-between; padding:48px 44px 44px; background:radial-gradient(ellipse at 28% 20%,#fff5e9a6,transparent 50%),linear-gradient(155deg,#dce8fa,#cbcbed 64%,#8fa9d1); min-width:0 }
+.login-greeting { position:relative; z-index:1; margin-top:18px }
+.login-art h2 { font-size:clamp(1.65rem,2.8vw,2.15rem); font-weight:700; letter-spacing:-.015em; word-spacing:.04em; line-height:1.3; margin:0 0 10px }
+.login-art p { display:block; color:#485979; font-size:.95rem; line-height:1.7; letter-spacing:0; margin:0 }
+.login-form { padding:52px 48px; min-width:0; letter-spacing:0 }
+.login-form h1 { font-size:1.9rem; letter-spacing:-.015em; word-spacing:.04em; line-height:1.3; margin:0 0 10px }
+.login-form .login-lede { font-size:.9rem; line-height:1.7; color:#53617e; margin:0 0 26px }
+.login-form fieldset { border:0; padding:0; margin:0; min-width:0 }
+.login-form label { display:block; font-size:.8125rem; line-height:1.5; color:#334263; margin:0 0 9px }
+.login-form input { width:100%; min-height:49px; font-size:.875rem; letter-spacing:0; line-height:1.5; border:1px solid #d2daea; border-radius:11px; padding:12px 14px; background:#ffffffdb; color:#233354 }
+.login-form input::placeholder { color:#727e96 }
+.password-label { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:baseline; gap:4px 12px; margin-top:21px }
+.password-label a { font-size:.75rem; color:#4d548e; line-height:1.5; margin-bottom:9px }
+.password-field { position:relative }
+.password-field input { padding-right:50px }
+.password-field button { position:absolute; right:5px; top:3px; width:43px; height:43px; display:grid; place-items:center; border:0; border-radius:8px; background:transparent; color:#596482 }
+.password-field button:hover { background:#edf0fa }
+.login-form .login-cta { width:100%; min-height:49px; margin-top:25px; background:linear-gradient(110deg,#20315b,#3e427e); border:0; letter-spacing:0; font-size:.875rem; justify-content:center; gap:10px }
+.login-form .login-cta:hover { background:linear-gradient(110deg,#2c406c,#51538f); transform:translateY(-1px) }
+.login-form button:disabled { opacity:.6; transform:none }
+.login-form .google-button { margin:0; min-height:47px; font-size:.875rem; letter-spacing:0 }
+.login-form .login-divider { margin:22px 0; letter-spacing:0; text-transform:none; color:#626e87 }
+.login-form .login-switch { font-size:.8125rem; line-height:1.7; text-align:center; margin:23px 0 0; color:#53617e }
+.login-switch a { color:#424c88; font-weight:600; margin-left:3px }
+.login-form a:hover,.login-preview button:hover { text-decoration:underline; text-underline-offset:4px }
+.login-preview { border-top:1px solid #e1e5f0; margin-top:25px; padding-top:18px; display:grid; gap:8px; text-align:center; font-size:.75rem; line-height:1.6; color:#626d85 }
+.login-preview button { background:transparent; border:0; color:#465386; padding:4px; font-size:.8125rem; font-weight:600 }
+.login-back { text-align:center; font-size:.75rem; margin-top:24px; color:#53617e }
+.login-footer { color:#556380; margin:0; font-size:.75rem; letter-spacing:.01em }
+.login-form .login-error,.login-form .login-success { margin:16px 0 0; padding:11px 13px; border-radius:9px; font-size:.8125rem; line-height:1.65; color:#8d3042; background:#fff0f2 }
+.login-form .login-success { color:#296047; background:#edf8f1 }
+@media(max-width:900px) { .login-form { padding:40px 30px } }
+@media(max-width:760px) { .login-page { padding:22px 16px; gap:22px } .login-card { grid-template-columns:1fr; margin:0 auto } .login-art { padding:24px; border:0; justify-content:flex-start } .login-greeting { margin-top:2px } .login-art h2 { font-size:1.5rem; margin-bottom:6px } .login-art p { font-size:.875rem } .login-form { padding:32px 24px } .login-form h1 { font-size:1.65rem } }
+</style>
