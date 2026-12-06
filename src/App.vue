@@ -520,6 +520,14 @@ async function confirmDeleteTeam(ws) {
   }
 }
 
+async function confirmRemoveMember(member) {
+  const ws = activeTeamWorkspace.value
+  if (!ws || !member) return
+  if (!window.confirm(`Remove ${member.name} (${member.email || 'member'}) from "${ws.name}"?`)) return
+  const ok = await store.removeWorkspaceMember({ workspaceId: ws.id, memberKey: member.email || member.id })
+  if (ok) store.notify(`Removed ${member.name} from "${ws.name}".`)
+}
+
 // Signed-in users load the team's shared content on mount and right after login.
 let workspaceLoadedFor = null
 async function syncSharedWorkspace() {
@@ -1254,11 +1262,12 @@ async function leave() {
                 <button
                   v-if="m.role !== 'owner'"
                   type="button"
-                  class="icon-button"
+                  class="ws-remove-member-btn"
                   :aria-label="`Remove ${m.name} from workspace`"
-                  @click="store.removeWorkspaceMember({ workspaceId: activeTeamWorkspace.id, memberKey: m.email || m.id })"
+                  @click="confirmRemoveMember(m)"
                 >
-                  <Icon name="X" :size="14" />
+                  <Icon name="Trash2" :size="13" />
+                  <span>Remove</span>
                 </button>
               </div>
             </div>

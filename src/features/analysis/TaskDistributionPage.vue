@@ -239,9 +239,15 @@ watch(
   }
 )
 
+/* Only actionable tasks deserve calendar blocks: not Done (no work left) and
+   assigned to someone (an Unassigned task is nobody's required work). */
+function schedulableTasks() {
+  return s.projectTasks.filter((t) => t.status !== 'Done' && t.owner && t.owner !== 'Unassigned')
+}
+
 function hydrateDistributedFromProject() {
   if (s.distributedTasks.length || !s.projectTasks.length || loading.value) return
-  s.distributedTasks = s.projectTasks.map((t) => ({
+  s.distributedTasks = schedulableTasks().map((t) => ({
     id: t.id,
     title: t.title,
     description: t.description || '',
@@ -270,14 +276,28 @@ watch(
 
 watch(
   () => [stage.value, s.selected, s.projectTasks.length],
-  () => {
+  async () => {
     if (stage.value !== 'board' || !s.projectTasks.length) return
-    // Top up blocks only for tasks that have no scheduled AI block yet, so
-    // tasks added after the first planning still get a time period.
+    // Top up blocks only for actionable tasks (not Done, assigned to someone)
+    // that have no scheduled AI block yet, so newly added tasks get a time
+    // period while Done/Unassigned tasks stay off the calendar.
+    const schedulable = new Set(schedulableTasks().map((t) => String(t.id)))
     const missing = s.projectTasks.filter(
-      (t) => !calendar.getLinkedEventId(s.selected, t.id) &&
+      (t) => schedulable.has(String(t.id)) &&
+        !calendar.getLinkedEventId(s.selected, t.id) &&
         !calendar.events.some((e) => e.project === s.selected && e.sourceTaskId === String(t.id))
     )
+    // Also drop blocks that no longer belong to an actionable task
+    // (task completed, unassigned, or deleted).
+    const staleBlocks = calendar.events.filter(
+      (e) => e.project === s.selected &&
+        isAiTaskBlock(e) &&
+        e.sourceTaskId &&
+        !schedulable.has(String(e.sourceTaskId))
+    )
+    if (staleBlocks.length) {
+      for (const e of staleBlocks) await calendar.remove(e.id)
+    }
     if (!missing.length) return
     const planned = planTaskEvents({
       tasks: missing,

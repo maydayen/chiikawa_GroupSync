@@ -20,7 +20,7 @@ const draft=ref({}),categories=[{id:'team',label:'Team meetings'},{id:'personal'
 const hours=Array.from({length:15},(_,i)=>i+7),weekdays=['Mon','Tue','Wed','Thu','Fri','Sat','Sun']
 
 /* ===== Block color customization & owner initials ===== */
-const BLOCK_COLORS=['#7DA6F0','#9FD682','#FF93A5','#C5B4E3','#63CCC9','#FFE169','#F0A868','#B0BFE8']
+const BLOCK_COLORS=['#DBEAFE','#DCFCE7','#FEE2E2','#EDE9FE','#CCFBF1','#FEF9C3','#FFEDD5','#E0E7FF']
 function memberForEvent(e){
  const name=e.owner||e.createdBy||aiBlockOwner(e)
  if(name)return project.members.find(m=>m.name===name)||{initials:(name||'?').slice(0,2).toUpperCase(),color:'#7DA6F0'}
@@ -40,10 +40,17 @@ function aiBlockOwner(e){
  const parts=String(e.note).split('·').map(p=>p.trim())
  return (parts[1]&&parts[1]!=='You')?parts[1]:''
 }
+// Lighten any hex color into a soft pastel tint (schedule blocks stay airy)
+function pastelTint(hex){
+ const m=/^#?([0-9a-f]{6})$/i.exec(String(hex||''))
+ if(!m)return '#E8F1FA'
+ const n=parseInt(m[1],16),r=n>>16,g=(n>>8)&255,b=n&255
+ const mix=c=>Math.round(c+(255-c)*0.78)
+ return '#'+[mix(r),mix(g),mix(b)].map(v=>v.toString(16).padStart(2,'0')).join('')
+}
 function blockColor(e){
- if(e.color)return e.color
- const m=memberForEvent(e)
- return m.color||'#DCE5F8'
+ // Always render as a light pastel tint so dark block text stays readable
+ return pastelTint(e.color||memberForEvent(e).color||'#7DA6F0')
 }
 
 /* ===== Task blocks on the calendar come only from Task Distribution AI blocks ===== */
@@ -162,7 +169,7 @@ function busyReason(member){const d=slotDetails.value;if(!d)return 'Unavailable'
 function closeSlotDetails(){slotDetails.value=null;slotDialog.value.close()}
 function proposeFromSlot(){const d=slotDetails.value;closeSlotDetails();openEvent(null,d.day,d.start,d.end);eventMode.value='propose'}
 function initialsFor(userId){const m=team.memberById.value[userId]||project.members.find(mm=>(mm.id||mm.name)===userId);return m?m.initials:'?'}
-function eventStyle(e){return {top:(gridTop.value(minutes(e.start)))+'px',height:Math.max(24,(minutes(e.end)-minutes(e.start))/60*GRID_ROW-3)+'px',left:`calc(${e.lane/e.columns*100}% + 3px)`,width:`calc(${100/e.columns}% - 6px)`,background:blockColor(e),color:'#FFFFFF'}}
+function eventStyle(e){return {top:(gridTop.value(minutes(e.start)))+'px',height:Math.max(24,(minutes(e.end)-minutes(e.start))/60*GRID_ROW-3)+'px',left:`calc(${e.lane/e.columns*100}% + 3px)`,width:`calc(${100/e.columns}% - 6px)`,background:blockColor(e),color:'#1F2937'}}
 // ---- Drag-to-reschedule & bottom-edge resize (Events grid) ----
 const drag=ref(null) // {event,mode:'move'|'resize',pointerId,originX,originY,startTop,dateIndex,startStart,startEnd,date,deltaMin,endDate,endEnd,ghost}
 const slotDetails=ref(null)
