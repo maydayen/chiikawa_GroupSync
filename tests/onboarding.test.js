@@ -46,3 +46,15 @@ test('uploaded requirements enter analysis and malformed saved JSON starts safel
  assert.equal(workspaceRedirect(route('/budget'),p),'/analysis')
  p.applyDistributedTasksToProject();assert.equal(p.project.onboarded,false)
 })
+
+test('enterSpace onboarding enters dashboard directly and allows editing project name and course', async ()=>{
+ const {p}=setup()
+ const id = await p.addProject({ name: 'Detected Recycling App', course: 'ENV302' })
+ assert.ok(id)
+ assert.equal(p.saveContributionSetup({ content: 'Track campus recycling bins', teamSize: 3, enterSpace: true }), true)
+ assert.equal(p.overviewStage, 'dashboard')
+ assert.equal(p.project.onboarded, true)
+ assert.equal(await p.updateProjectDetails({ name: 'Green Campus Tracker', course: 'ENV305' }), true)
+ assert.equal(p.project.name, 'Green Campus Tracker')
+ assert.equal(p.project.course, 'ENV305')
+})
