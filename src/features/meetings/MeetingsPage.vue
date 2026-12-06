@@ -40,10 +40,12 @@ const currentUserName=computed(()=>{
 })
 const teamTaskBlocks=computed(()=>{
  return project.projectTasks
+  .filter(t=>!calendar.hasLinkedTaskEvent(project.selected,t.id))
   .map(t=>{
    const member=project.members.find(m=>m.name===t.owner)||{initials:(t.owner||'YOU').slice(0,2).toUpperCase(),color:'#7DA6F0'}
    return {
     id:`team-task-${t.id}`,
+    sourceTaskId:String(t.id),
     project:project.selected,
     title:t.title,
     date:t.due||project.today,
@@ -104,7 +106,11 @@ function visibleTeamTaskBlocks(){
  if(!filters.value.includes('team-tasks')&&!filters.value.includes('personal'))return []
  return teamTaskBlocks.value.filter(b=>isTaskVisible(b))
 }
-const events=computed(()=>calendar.events.filter(e=>e.project===project.selected&&filters.value.includes(e.kind)&&isPersonalVisible(e)))
+const events=computed(()=>calendar.events.filter(e=>{
+ if(e.project!==project.selected)return false
+ if(e.kind==='team-tasks')return isTaskVisible(e)
+ return filters.value.includes(e.kind)&&isPersonalVisible(e)
+}))
 const monthTitle=computed(()=>parseDay(selected.value).toLocaleDateString('en',{month:'long',year:'numeric',timeZone:'UTC'}))
 const rangeTitle=computed(()=>mode.value==='Month'?monthTitle.value:mode.value==='Day'?label(selected.value,{weekday:'long',month:'short',day:'numeric'}):`${label(days.value[0],{month:'short',day:'numeric'})} – ${label(days.value[6],{month:'short',day:'numeric',year:'numeric'})}`)
 const agenda=computed(()=>[...events.value,...visibleTeamTaskBlocks()].filter(e=>e.date===selected.value).sort((a,b)=>a.start.localeCompare(b.start)))
@@ -153,7 +159,7 @@ function fmt(m){return String(Math.floor(m/60)).padStart(2,'0')+':'+String(m%60)
 let suppressClickUntil=0
 async function onEventDragEnd(e){const d=drag.value;drag.value=null;window.removeEventListener('pointermove',onEventDragMove);window.removeEventListener('pointerup',onEventDragEnd);window.removeEventListener('pointercancel',onEventDragEnd);if(!d)return;if(d.moved){suppressClickUntil=Date.now()+300;const patch={date:d.endDate,start:d.endStart,end:d.endEnd};if(patch.date===d.event.date&&patch.start===d.event.start&&patch.end===d.event.end)return;await calendar.save({...d.event,...patch});selected.value=patch.date;if(minutes(patch.start)<gridStart.value*60||minutes(patch.end)>gridEndHour.value*60)setTimeframe('full',true)}}
 async function openEvent(event=null,date=selected.value,hour=9,endTime=null){error.value='';draft.value=event?{...event}:{id:null,project:project.selected,title:'',date,start:String(hour).padStart(2,'0')+':00',end:endTime||String(Math.min(hour+1,22)).padStart(2,'0')+':00',kind:eventMode.value==='propose'?'team':'personal',location:'',note:'',color:''};syncAttendees(draft.value.kind);attendees.value=draft.value.id&&draft.value.kind==='team'&&attendees.value.length?attendees.value:(draft.value.kind==='team'?project.members.map(m=>m.name):[]);await nextTick();dialog.value.showModal()}
-async function save(){if(eventMode.value==='propose'&&!draft.value.id){await meetingsProposalSave();return}error.value=eventError(draft.value);if(error.value)return;const toSave={...draft.value};if(!toSave.status||toSave.status==='pending'&&toSave.kind!=='team')toSave.status='confirmed';if(toSave.kind==='team'){toSave.attendees=[...attendees.value];toSave.attendeeResponses=Object.fromEntries(attendees.value.map(n=>[n,n==='You'?'confirmed':'pending']));toSave.status='pending'}else delete toSave.attendeeResponses;await calendar.save(toSave);draft.value=toSave;selected.value=toSave.date;dialog.value.close();if(minutes(toSave.start)<gridStart.value*60||minutes(toSave.end)>gridEndHour.value*60)setTimeframe('full',true);if(toSave.kind==='team'){const who=attendees.value.join(', ');project.pushNotification(`You scheduled '${toSave.title}' for ${label(toSave.date,{month:'short',day:'numeric'})}, ${toSave.start}–${toSave.end} — invited: ${who}.`);project.notify(`Meeting saved — all ${attendees.value.length} team members added and notified.`)}else project.notify(toSave.id?'Event updated in the demo calendar.':'Event added to the demo calendar.')}
+async function save(){if(eventMode.value==='propose'&&!draft.value.id){await meetingsProposalSave();return}error.value=eventError(draft.value);if(error.value)return;const wasExisting=Boolean(draft.value.id);const toSave={...draft.value};if(!toSave.status||toSave.status==='pending'&&toSave.kind!=='team')toSave.status='confirmed';if(toSave.kind==='team'){if(!wasExisting||!toSave.attendeeResponses){toSave.attendees=[...attendees.value];toSave.attendeeResponses=Object.fromEntries(attendees.value.map(n=>[n,n==='You'?'confirmed':'pending']));toSave.status='pending'}}else delete toSave.attendeeResponses;const saved=await calendar.save(toSave);draft.value={...(saved||toSave)};selected.value=draft.value.date;dialog.value.close();if(minutes(draft.value.start)<gridStart.value*60||minutes(draft.value.end)>gridEndHour.value*60)setTimeframe('full',true);if(draft.value.kind==='team'&&!wasExisting){const who=attendees.value.join(', ');project.pushNotification(`You scheduled '${draft.value.title}' for ${label(draft.value.date,{month:'short',day:'numeric'})}, ${draft.value.start}–${draft.value.end} — invited: ${who}.`);project.notify(`Meeting saved — all ${attendees.value.length} team members added and notified.`)}else project.notify(wasExisting?'Event updated.':'Event added.')}
 async function meetingsProposalSave(){if(!draft.value.title.trim()){error.value='Give the meeting a title.';return}if(draft.value.end<=draft.value.start){error.value='The end time must be after the start time.';return}
  project.pushNotification(`You proposed '${draft.value.title}' for ${label(draft.value.date,{month:'short',day:'numeric'})}, ${draft.value.start}–${draft.value.end} — invited: ${attendees.value.join(', ')}.`)
  const meeting=await meetings.propose({project:project.selected,title:draft.value.title.trim(),date:draft.value.date,start:draft.value.start,end:draft.value.end});
