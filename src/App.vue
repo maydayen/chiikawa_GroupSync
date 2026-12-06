@@ -17,6 +17,7 @@ import { useThemeStore } from './stores/theme'
 import { getWorkspacePermissions, isWorkspacePendingStatus } from './stores/workspacePermissions'
 import { renderMarkdown } from './utils/markdown'
 import Icon from './components/Icon.vue'
+import ConfirmModal from './components/ConfirmModal.vue'
 import Otter from './components/Otter.vue'
 import SynkitaLogo from './components/SynkitaLogo.vue'
 import ProjectSwitcher from './components/ProjectSwitcher.vue'
@@ -473,6 +474,15 @@ function switchProjectById(id) {
   menu.value = false
 }
 
+// Clicking the Task distribution tab while already on /distribution must still
+// land on the Task Progress board — RouterLink skips same-route navigation, so
+// explicitly clear any analysis deep-link and reset the page stage.
+function onNavClick(path, event) {
+  if (path !== '/distribution' || route.path !== '/distribution') return
+  if (route.query.stage) router.replace({ path: '/distribution' })
+  store.distributionStage = ''
+}
+
 function goNewProject() {
   menu.value = false
   router.push('/setup?create=1')
@@ -596,14 +606,20 @@ async function confirmDeleteTeam(ws) {
   }
 }
 
-async function confirmRemoveMember(member) {
+// Remove-member / cancel-invite confirmation modal state (reusable ConfirmModal)
+const removeMemberModal = ref({ open: false, member: null })
+function confirmRemoveMember(member) {
+  if (!activeTeamWorkspace.value || !member || workspaceActionBusy.value || !activeWsPerms.value.canRemoveTarget(member)) return
+  removeMemberModal.value = { open: true, member }
+}
+function closeRemoveMemberModal() {
+  removeMemberModal.value = { open: false, member: null }
+}
+async function executeRemoveMember() {
   const ws = activeTeamWorkspace.value
+  const member = removeMemberModal.value.member
+  closeRemoveMemberModal()
   if (!ws || !member || workspaceActionBusy.value || !activeWsPerms.value.canRemoveTarget(member)) return
-  const isPending = isWorkspacePendingStatus(member.status)
-  const promptMsg = isPending
-    ? `Cancel the pending invitation for ${member.email || member.name} to "${ws.name}"?`
-    : `Remove ${member.name} (${member.email || 'member'}) from "${ws.name}"? Their historical tasks, contributions, and financial records will be preserved.`
-  if (!window.confirm(promptMsg)) return
   workspaceActionBusy.value = true
   try {
     await store.removeWorkspaceMember({ workspaceId: ws.id, memberKey: member.email || member.id || member.rowId })
@@ -784,7 +800,7 @@ async function leave() {
           :to="path"
           :aria-label="sidebarCollapsed ? label : undefined"
           :title="sidebarCollapsed ? label : undefined"
-          @click="menu = false"
+          @click="menu = false; onNavClick(path, $event)"
           @mouseenter="showTooltip($event, path === '/distribution' && store.late.length ? `${label} (${store.late.length})` : label)"
           @mouseleave="hideTooltip"
           @focus="showTooltip($event, path === '/distribution' && store.late.length ? `${label} (${store.late.length})` : label)"
@@ -797,7 +813,7 @@ async function leave() {
       </nav>
 
       <div class="sidebar-secondary">
-        <p class="workspace-label">Your team</p>
+        <p class="workspace-label">MY TEAM</p>
         <div
           class="sidebar-people"
           :title="sidebarCollapsed ? `${store.teamWithInvites.length} team members` : undefined"
@@ -816,6 +832,7 @@ async function leave() {
           }}<template v-if="store.invites.length"> · {{ store.invites.length }} invited</template> · Shared space
         </span>
         <div v-if="!sidebarCollapsed" class="team-manage">
+          <p class="workspace-label sidebar-team-section-label">TEAM WORKSPACE</p>
           <div v-if="joinedWorkspaces.length" class="sidebar-team-list" role="list" aria-label="Created and joined teams">
             <button
               v-for="ws in orderedWorkspaces"
@@ -840,7 +857,7 @@ async function leave() {
             :aria-expanded="showAllWorkspaces"
             @click="showAllWorkspaces = !showAllWorkspaces"
           >
-            <Icon :name="showAllWorkspaces ? 'ChevronUp' : 'ChevronDown'" :size="14" />
+            <Icon name="ChevronDown" :size="14" :class="{ 'rotate-180': showAllWorkspaces }" />
             <span class="sidebar-label">{{ showAllWorkspaces ? 'Show less' : `Show more (${hiddenWorkspaceCount})` }}</span>
           </button>
           <button type="button" class="sidebar-help" @click="openWorkspaceManager()">
@@ -1468,6 +1485,20 @@ async function leave() {
         </div>
       </div>
     </div>
+
+    <!-- Reusable confirmation modal (Remove member) -->
+    <ConfirmModal
+      :open="removeMemberModal.open"
+      title="Remove member?"
+      confirm-label="Remove member"
+      confirm-icon="Trash2"
+      @close="closeRemoveMemberModal"
+      @confirm="executeRemoveMember"
+    >
+      Are you sure you want to remove
+      <strong>{{ removeMemberModal.member?.name }}</strong> from this workspace?
+      They will lose access to shared tasks, schedules, and budgets.
+    </ConfirmModal>
   </div>
 </template>
 

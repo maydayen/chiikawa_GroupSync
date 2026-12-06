@@ -160,7 +160,10 @@ export const useGdocsStore = defineStore('gdocs', {
       }
     },
 
-    startOAuthConnection() {
+    async startOAuthConnection() {
+      if (!this.oauthConfigured) {
+        await this.checkAccountStatus()
+      }
       if (!this.oauthConfigured) {
         this.accountError = 'Google OAuth credentials (GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET) are not configured on the server. Use Demo Mode below to explore Google Docs tracking.'
         return false

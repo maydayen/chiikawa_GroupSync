@@ -68,11 +68,15 @@
 }
 
 .overview-page .overview-heading h1 {
-  font-size: clamp(22px, 2vw, 26px);
-  line-height: 1.15;
+  font-family: var(--title-font, 'Plus Jakarta Sans', 'Inter', system-ui, -apple-system, sans-serif);
+  font-size: var(--title-size, 1.75rem);
+  font-weight: var(--title-weight, 700);
+  line-height: var(--title-line, 1.2);
+  letter-spacing: var(--title-tracking, -0.02em);
+  color: var(--title-color, var(--ov-navy));
   margin: 0 0 2px;
-  letter-spacing: -0.03em;
-  color: var(--ov-navy);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
 }
 
 .overview-page .overview-heading p {
@@ -748,6 +752,17 @@
   white-space: nowrap;
 }
 
+.overview-page .deadline-urgency.soon {
+  background: #fef3c7;
+  color: #92400e;
+}
+
+.overview-page .deadline-urgency.upcoming {
+  background: rgba(255, 255, 255, 0.72);
+  color: #475569;
+  border: 1px solid var(--ov-border);
+}
+
 .overview-page .deadline-urgency.urgent {
   background: var(--ov-surf-red);
   color: var(--ov-red-text);
@@ -860,6 +875,13 @@
 .overview-page .deadline-meta {
   min-width: 0;
   flex: 1;
+}
+
+.overview-page .deadline-next-date {
+  display: block;
+  font-size: 13px;
+  font-weight: 700;
+  color: #475569;
 }
 
 .overview-page .deadline-focus-title {
@@ -1117,7 +1139,7 @@
   flex-direction: column;
   gap: 14px;
   min-width: 0;
-  align-self: start;
+  align-self: stretch;
   height: auto;
 }
 
@@ -1173,7 +1195,7 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  justify-content: center;
+  justify-content: space-between;
   text-align: center;
   gap: 16px;
   background: linear-gradient(180deg, #fdf5f5 0%, #f8fafd 55%, #ffffff 100%);
@@ -1181,19 +1203,36 @@
   border-radius: 14px;
   padding: 16px 18px;
 }
-/* Seamless mascot: no frame box — the otter floats directly on the
-   card gradient, scaled so it fills the column comfortably. */
-.overview-page .syncy-avatar {
-  width: 132px; height: 132px; flex-shrink: 0;
-  display: grid; place-items: center;
-  background: transparent; border: 0; box-shadow: none;
-}
-.overview-page .syncy-avatar .otter { width: 100%; height: 100%; }
+/* Centered body wrapper: mascot + headline + subtitle share one axis */
 .overview-page .syncy-status-summary {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  width: 100%;
   max-width: 240px;
+  gap: 6px;
+  margin-top: 8px;
+  margin-bottom: 14px;
   font-size: 12.5px;
   line-height: 1.55;
   color: #475569;
+}
+/* Seamless mascot: no frame box — the otter floats directly on the
+   card gradient, scaled so it fills the column comfortably. */
+.overview-page .syncy-avatar {
+  flex-shrink: 0;
+  display: block; margin: 16px auto 12px;
+  background: transparent; border: 0; box-shadow: none;
+  width: auto; height: auto; max-width: none;
+}
+.overview-page .syncy-avatar .otter {
+  width: 185px; height: 185px; min-width: 185px;
+  max-width: none;
+  display: block; margin: 0 auto;
+  object-fit: contain;
 }
 .overview-page .syncy-status-summary .syncy-insight-head {
   display: block;
@@ -1422,15 +1461,16 @@
 .overview-page .desk-task-list {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 8px;
   height: auto;
   min-height: 0;
-  max-height: 248px;
+  /* exactly 4 full task rows (~51px each) plus 3 8px gaps — no 5th-row sliver */
+  max-height: 230px;
   overflow-y: auto;
   overflow-x: hidden;
   overscroll-behavior: contain;
-  scroll-padding-block: 6px;
-  padding: 1px 4px 2px 0;
+  scroll-snap-type: y mandatory;
+  padding: 1px 6px 2px 0;
   scrollbar-width: thin;
   scrollbar-color: #cbd5e1 transparent;
 }
@@ -1442,7 +1482,7 @@
 }
 
 .overview-page .desk-task-list::-webkit-scrollbar {
-  width: 6px;
+  width: 4px;
 }
 
 .overview-page .desk-task-list::-webkit-scrollbar-track {
@@ -1450,7 +1490,7 @@
 }
 
 .overview-page .desk-task-list::-webkit-scrollbar-thumb {
-  background: rgba(165, 174, 187, 0.55);
+  background: #cbd5e1;
   border-radius: 999px;
 }
 
@@ -1472,8 +1512,9 @@
   min-width: 0;
   max-width: 100%;
   flex-shrink: 0;
+  scroll-snap-align: start;
   cursor: pointer;
-  transition: transform 0.18s ease, box-shadow 0.18s ease, filter 0.18s ease, border-color 0.14s ease, background-color 0.14s ease;
+  transition: transform 0.18s ease, box-shadow 0.18s ease, filter 0.14s ease, border-color 0.14s ease, background-color 0.14s ease;
 }
 
 .overview-page .task-row-card:hover {
@@ -1663,9 +1704,11 @@
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  margin-top: 8px;
-
-  margin-top: auto;}
+  margin-top: auto;
+  padding-top: 12px;
+  padding-bottom: 4px;
+  border-top: 1px solid #f1f5f9;
+}
 
 .overview-page .task-list-count {
   font-size: 11.5px;
@@ -2029,13 +2072,15 @@
 .overview-page .agenda-list {
   display: flex;
   flex-direction: column;
-  gap: 7px;
+  gap: 10px;
   min-height: 0;
-  max-height: 156px;
+  /* exactly 3 full event rows (52px incl. border) plus 2 10px gaps */
+  max-height: 176px;
   overflow-y: auto;
   overflow-x: hidden;
   overscroll-behavior: contain;
-  padding-right: 4px;
+  scroll-snap-type: y mandatory;
+  padding-right: 6px;
   scrollbar-width: thin;
   scrollbar-color: #cbd5e1 transparent;
 }
@@ -2051,12 +2096,19 @@
   text-align: center;
 }
 
-.overview-page .desk-schedule .overview-agenda-item { padding: 8px 10px; }
+.overview-page .desk-schedule .overview-agenda-item {
+  padding: 10px 14px;
+  min-height: 50px;
+  box-sizing: border-box;
+  scroll-snap-align: start;
+  flex-shrink: 0;
+}
 .overview-page .overview-agenda-item {
   display: flex;
   align-items: center;
+  justify-content: space-between;
   gap: 10px;
-  border-radius: 10px;
+  border-radius: 12px;
   padding: 9px 11px;
   border: 1px solid var(--ov-border-soft);
   cursor: pointer;
@@ -2149,13 +2201,13 @@
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  margin-top: 10px;
-  padding-top: 8px;
-  border-top: 1px solid #ECEFF4;
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid #f1f5f9;
   font-size: 11.5px;
   color: var(--ov-ink-soft);
-
-  margin-top: auto;}
+  margin-top: auto;
+}
 
 /* ===== 5. Full-Width Bottom Strip: Team Contributions ===== */
 .overview-page .desk-contributions {

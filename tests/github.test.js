@@ -19,10 +19,12 @@ import {
   extractTaskCodes,
   matchGithubUserToMember,
   aggregateFileContributions,
+  aggregateModuleContributions,
   buildMemberStats,
   linkGithubToTasks,
   detectWorkloadImbalances,
-  computeGithubCompletionPercent
+  computeGithubCompletionPercent,
+  buildMemberWorkSummary
 } from '../src/stores/githubAnalytics.js'
 import { createDemoGithubData } from '../src/stores/githubDemo.js'
 
@@ -156,6 +158,7 @@ test('fetchRepositorySyncData retrieves paginated commits, files, PRs, reviews, 
   })
 
   assert.equal(synced.repository.fullName, 'org/app')
+  assert.equal(synced.repository.totalCommits, 4)
   assert.equal(synced.commits.length, 2)
   assert.equal(synced.fileChanges.length, 2)
   assert.equal(synced.pullRequests.length, 1)
@@ -184,9 +187,11 @@ test('multi-contributor file tracking, member matching, PR statuses, and non-aut
   assert.equal(homeJs.contributors.length, 3)
   assert.deepEqual(homeJs.contributors.map(c => c.memberName).sort(), ['Amelia', 'Sarah', 'You'])
 
-  const stats = buildMemberStats(members, demo.commits, files, demo.pullRequests, demo.reviews, [], aliases)
+  const stats = buildMemberStats(members, demo.commits, files, demo.pullRequests, demo.reviews, [], aliases, demo.contributors)
   const sarah = stats.find(m => m.memberName === 'Sarah')
   assert.equal(sarah.reviews, 2)
+  assert.equal(sarah.commits, 2)
+  assert.equal(stats.find(m => m.memberName === 'Amelia').commits, 6)
 
   assert.equal(mapPullRequestStatus({ state: 'open', merged_at: '2026-12-03T00:00:00Z' }), 'Merged')
   assert.equal(mapPullRequestStatus({ state: 'closed' }), 'Closed')
@@ -209,6 +214,18 @@ test('multi-contributor file tracking, member matching, PR statuses, and non-aut
 
   const observations = detectWorkloadImbalances(stats, tasks, linked, '2026-12-01')
   assert.ok(observations.length >= 1)
+
+  const workSummary = buildMemberWorkSummary({
+    memberStats: stats,
+    moduleRecords: aggregateModuleContributions(files),
+    commits: demo.commits,
+    members,
+    aliases
+  })
+  const ameliaWork = workSummary.find(w => w.memberName === 'Amelia')
+  assert.ok(ameliaWork && ameliaWork.modules.length > 0 && ameliaWork.workItems.length > 0)
+  assert.match(ameliaWork.summary, /Made 6 commits/i)
+  assert.ok(!ameliaWork.summary.includes('Complete student survey analysis'))
 
   assert.equal(computeGithubCompletionPercent({ repository: null }), 0)
   assert.ok(computeGithubCompletionPercent({ repository: null, uploadedLinks: ['https://github.com/org/app'] }) > 0)

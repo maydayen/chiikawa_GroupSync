@@ -3,6 +3,7 @@ import { formatDate, isDateOnly } from '../../utils/dateTime.js'
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useProjectStore } from '../../stores/project'
+import { useAuthStore } from '../../stores/auth'
 import { useCalendarStore } from '../../stores/calendar'
 import { useGithubStore } from '../../stores/github'
 import { useGdocsStore } from '../../stores/gdocs'
@@ -15,6 +16,7 @@ import Otter from '../../components/Otter.vue'
 import '../analysis/analysis.css'
 
 const s = useProjectStore()
+const auth = useAuthStore()
 const calendar = useCalendarStore()
 const g = useGithubStore()
 const gd = useGdocsStore()
@@ -23,9 +25,11 @@ const route = useRoute()
 
 const hasDocument = computed(() => Boolean(s.contributionDoc.fileName || s.contributionDoc.content.trim()))
 
-/* Stage: 'analysis' (distribution result) → 'board' (after Save to overview) */
+/* Stage: 'analysis' (distribution result) → 'board' (after Save to overview).
+   Only an explicit ?stage=analysis deep-link opens the analysis stage; the
+   plain Task distribution tab always lands on the Task Progress board. */
 const stage = ref(
-  route.query.stage === 'analysis' || (hasDocument.value && !s.projectTasks.length)
+  route.query.stage === 'analysis'
     ? 'analysis'
     : 'board'
 )
@@ -36,6 +40,15 @@ watch(
     s.distributionStage = val
   },
   { immediate: true }
+)
+
+// Sidebar "Task distribution" tab clears the store flag while we're already
+// mounted (same-route click skips navigation) — mirror that back to the view.
+watch(
+  () => s.distributionStage,
+  (val) => {
+    if (!val && stage.value === 'analysis') stage.value = 'board'
+  }
 )
 
 onUnmounted(() => {
@@ -237,7 +250,12 @@ async function saveToProject() {
 watch(
   () => route.query.stage,
   (next) => {
+    // Only an explicit deep-link (?stage=analysis, e.g. the dashboard brief
+    // chip) opens the AI distribution stage. Any other entry — including the
+    // sidebar Task distribution tab and plain navigation — always shows the
+    // Task Progress board.
     if (next === 'analysis') stage.value = 'analysis'
+    else if (route.name === 'distribution' && !next) stage.value = 'board'
   }
 )
 
@@ -323,7 +341,7 @@ onMounted(() => {
   // column's inline creator with the title focused, then clear the flag.
   if (route.query.newTask === '1') {
     stage.value = 'board'
-    startInlineAdd('To do')
+    openCreateTask('To do')
     router.replace({ path: '/distribution' })
     return
   }
@@ -336,7 +354,7 @@ onMounted(() => {
     const target = s.distributedTasks.find((t) => String(t.id) === String(route.query.editTask))
       || s.projectTasks.find((t) => String(t.id) === String(route.query.editTask))
     if (target) {
-      startEdit(target)
+      openTaskEditModal(target)
     }
     router.replace({ path: '/distribution' })
   }
@@ -350,15 +368,247 @@ const ownerFilter = ref('All')
 const onlyMe = ref(false)
 const sortBy = ref('due')
 const draggedTaskId = ref(null)
+
+// Current user's roster name ('You' in demo mode; the synced member display
+// name when signed in) so the Owner dropdown can pin and tag it with (Me).
+const myMemberName = computed(() => {
+  const display = auth.displayName
+  if (display && s.teamWithInvites.some((m) => m.name === display)) return display
+  return 'You'
+})
+
+// Owner dropdown options: Filter: All owners first, then the current user
+// pinned directly below it, then the remaining roster in original order.
+const ownerOptions = computed(() => {
+  const rest = s.teamWithInvites.filter((m) => m.name !== myMemberName.value)
+  const mine = s.teamWithInvites.find((m) => m.name === myMemberName.value)
+  return [
+    { value: 'All', label: 'Filter: All owners', menuLabel: 'All owners' },
+    ...(mine ? [{ value: mine.name, label: `Owner: ${mine.name} (Me)`, menuLabel: `${mine.name} (Me)`, member: mine }] : []),
+    ...rest.map((m) => ({ value: m.name, label: `Owner: ${m.name}`, menuLabel: m.name, member: m }))
+  ]
+})
+
+const sortOptions = [
+  { value: 'due', label: 'Sort: Due date', menuLabel: 'Due date' },
+  { value: 'priority', label: 'Sort: Priority', menuLabel: 'Priority' },
+  { value: 'tag', label: 'Sort: Tag', menuLabel: 'Tag' }
+]
+
+// Custom dropdown menus (replace native <select> for a modern popover look)
+const openMenu = ref(null) // 'owner' | 'sort' | null
+const ownerMenuRef = ref(null)
+const sortMenuRef = ref(null)
+
+function toggleMenu(which) {
+  openMenu.value = openMenu.value === which ? null : which
+}
+function closeMenus() {
+  openMenu.value = null
+}
+function onGlobalClick(e) {
+  if (!openMenu.value) return
+  const ownerEl = ownerMenuRef.value
+  const sortEl = sortMenuRef.value
+  if (ownerEl?.contains(e.target) || sortEl?.contains(e.target)) return
+  closeMenus()
+}
+function onGlobalKeydown(e) {
+  if (e.key === 'Escape') {
+    closeMenus()
+    closeStatusMenu()
+    closeModalMenus()
+    cancelDeleteTask()
+  }
+}
+
+// List-view status popover (opens under a row's Edit button)
+const isEditingInModal = ref(false)
+// Conflict warning shown inside the Edit Task modal
+const slotWarning = ref(null)
+// Live check while editing: re-run the conflict scan whenever date/times change
+watch(() => isEditingInModal.value && detailTask.value
+  ? `${detailTask.value.id}|${editDraft.value.due}|${editDraft.value.slotStart}|${editDraft.value.slotEnd}`
+  : null,
+(watchKey) => {
+  if (!watchKey) return
+  const task = detailFromId()
+  if (!task) return
+  const clash = slotConflict(editDraft.value.due, editDraft.value.slotStart, editDraft.value.slotEnd, task.id)
+  slotWarning.value = clash ? {
+    message: `Time slot is full: ${editDraft.value.slotStart} – ${editDraft.value.slotEnd} on ${editDraft.value.due} already has "${clash.title}" scheduled. Please choose another time slot.`,
+    suggestions: suggestOpenSlots(editDraft.value.due, task.id)
+  } : null
+})
+const STATUS_OPTIONS = [
+  { value: 'To do', label: 'To Do', dot: '#f43f5e' },
+  { value: 'In progress', label: 'In Progress', dot: '#6366f1' },
+  { value: 'Review', label: 'Review', dot: '#eab308' },
+  { value: 'Done', label: 'Complete', dot: '#10b981' }
+]
+const statusMenuTaskId = ref(null)
+const statusMenuRefs = ref({})
+function setStatusMenuRef(id, el) {
+  if (el) statusMenuRefs.value[id] = el
+  else delete statusMenuRefs.value[id]
+}
+function toggleStatusMenu(taskId) {
+  statusMenuTaskId.value = statusMenuTaskId.value === taskId ? null : taskId
+}
+function closeStatusMenu() {
+  statusMenuTaskId.value = null
+}
+
+/* ===== Custom dropdowns inside the Create/Edit Task modal ===== */
+const PRIORITY_OPTIONS = [
+  { value: 'High', label: 'High', dot: '#f43f5e' },
+  { value: 'Medium', label: 'Medium', dot: '#f59e0b' },
+  { value: 'Low', label: 'Low', dot: '#10b981' }
+]
+// Which modal dropdown is open: 'priority' | 'assignee' | null
+const openModalMenu = ref(null)
+const modalPriorityRef = ref(null)
+const modalAssigneeRef = ref(null)
+function toggleModalMenu(which) {
+  openModalMenu.value = openModalMenu.value === which ? null : which
+}
+function closeModalMenus() {
+  openModalMenu.value = null
+}
+function onModalPointerDown(e) {
+  if (!openModalMenu.value) return
+  const prioEl = modalPriorityRef.value
+  const asgEl = modalAssigneeRef.value
+  if (prioEl?.contains(e.target) || asgEl?.contains(e.target)) return
+  closeModalMenus()
+}
+onMounted(() => {
+  document.addEventListener('pointerdown', onModalPointerDown)
+})
+onUnmounted(() => {
+  document.removeEventListener('pointerdown', onModalPointerDown)
+})
+
+/* ===== Time slot conflict checking for the Edit Task modal ===== */
+// Find the calendar event linked to a task (its current scheduled time slot)
+function linkedTaskEvent(task) {
+  if (!task) return null
+  const linkedId = calendar.getLinkedEventId(s.selected, task.id)
+  return calendar.events.find((e) => {
+    if (linkedId && e.id === linkedId) return true
+    return e.sourceTaskId === String(task.id)
+  }) || null
+}
+
+function toMinutes(hhmm) {
+  const [h, m] = String(hhmm || '').split(':').map(Number)
+  if (Number.isNaN(h)) return -1
+  return h * 60 + (m || 0)
+}
+
+// Live conflict check: overlaps with another event/task block on that date
+function slotConflict(date, start, end, excludeTaskId) {
+  if (!date || !start || !end) return null
+  const startMin = toMinutes(start)
+  const endMin = toMinutes(end)
+  if (startMin < 0 || endMin < 0 || endMin <= startMin) return null
+  const clash = calendar.events.find((e) => {
+    if (e.date !== date) return false
+    if (excludeTaskId && (String(e.sourceTaskId) === String(excludeTaskId) || String(e.id) === calendar.getLinkedEventId(s.selected, excludeTaskId))) return false
+    if (e.project !== s.selected) return false
+    return toMinutes(e.start) < endMin && toMinutes(e.end) > startMin
+  })
+  return clash || null
+}
+
+// Suggest the next open slots on the requested date (30-minute grid)
+function applySlotSuggestion(range) {
+    const m = range.match(/(\d{2}:\d{2})\s*–\s*(\d{2}:\d{2})/)
+    if (!m) return
+    editDraft.value.slotStart = m[1]
+    editDraft.value.slotEnd = m[2]
+    slotWarning.value = null
+  }
+function suggestOpenSlots(date, excludeTaskId) {
+  const busy = calendar.events
+    .filter((e) => e.date === date && (e.project === s.selected || e.kind === 'personal' || e.kind === 'team') && !(excludeTaskId && (String(e.sourceTaskId) === String(excludeTaskId) || String(e.id) === calendar.getLinkedEventId(s.selected, excludeTaskId))))
+    .map((e) => ({ start: toMinutes(e.start), end: toMinutes(e.end) }))
+    .filter((b) => b.start >= 0 && b.end > b.start)
+    .sort((a, b) => a.start - b.start)
+  const busySorted = busy.length ? busy : []
+  const suggestions = []
+  let cursor = 7 * 60 // 7 AM
+  const lastHour = 22 * 60 // 10 PM
+  for (const b of busySorted) {
+    if (b.start - cursor >= 60) suggestions.push([cursor, Math.min(b.start, lastHour)])
+    cursor = Math.max(cursor, b.end)
+    if (suggestions.length >= 3) break
+  }
+  if (suggestions.length < 3 && lastHour - cursor >= 60) suggestions.push([cursor, lastHour])
+  return suggestions.slice(0, 3).map(([a, b]) => {
+    const fmt = (m) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`
+    return `${fmt(a)} – ${fmt(b)}`
+  })
+}
+// Open the Task Detail modal directly in edit mode (no view switch)
+function hydrateTimeSlot(task) {
+  const ev = linkedTaskEvent(task)
+  if (ev) return { start: ev.start, end: ev.end }
+  const allocated = slotLabel(task)
+  if (allocated) {
+    const m = allocated.match(/(\d{2}:\d{2})\s*-\s*(\d{2}:\d{2})/)
+    if (m) return { start: m[1], end: m[2] }
+  }
+  return { start: '09:00', end: '11:00' }
+}
+
+function openTaskEditModal(task) {
+  closeStatusMenu()
+  detailTask.value = task
+  const slot = hydrateTimeSlot(task)
+  editDraft.value = {
+    title: task.title,
+    owner: task.owner,
+    due: task.due,
+    priority: task.priority,
+    tags: task.tags?.map((tg) => tg.label).join(', ') || '',
+    slotStart: slot.start,
+    slotEnd: slot.end
+  }
+  slotWarning.value = null
+  showCloseConfirm.value = false
+  snapshotBaseline()
+  isEditingInModal.value = true
+}
+function setTaskStatus(task, status) {
+  task.status = status
+  closeStatusMenu()
+}
+function onGlobalPointerDown(e) {
+  if (statusMenuTaskId.value === null) return
+  const menuEl = statusMenuRefs.value[statusMenuTaskId.value]
+  if (menuEl?.contains(e.target)) return
+  closeStatusMenu()
+}
+onMounted(() => {
+  document.addEventListener('pointerdown', onGlobalPointerDown)
+})
+onUnmounted(() => {
+  document.removeEventListener('pointerdown', onGlobalPointerDown)
+})
+onMounted(() => {
+  document.addEventListener('click', onGlobalClick)
+  document.addEventListener('keydown', onGlobalKeydown)
+})
+onUnmounted(() => {
+  document.removeEventListener('click', onGlobalClick)
+  document.removeEventListener('keydown', onGlobalKeydown)
+})
 const dragOverCol = ref(null)
 
-// Inline quick-add inside column
-const inlineCol = ref(null)
-const inlineTitle = ref('')
-const inlineOwner = ref('You')
-const inlineDue = ref(s.today)
-const inlinePriority = ref('Medium')
-const inlineTags = ref('')
+// Create mode for the centered Task Form modal (replaces inline column creators)
+const isCreatingInModal = ref(false)
+const createStatus = ref('To do')
 
 // Inline edit state: only one card is editable at a time; edits live in the
 // card itself instead of a page-level banner form.
@@ -526,6 +776,15 @@ function onDragStart(task) {
 function onDragEnd() {
   draggedTaskId.value = null
   dragOverCol.value = null
+  // Swallow the synthetic click that fires after a drag so it doesn't
+  // open the task detail modal for a card that was just reordered.
+  suppressCardClickUntil = Date.now() + 250
+}
+
+let suppressCardClickUntil = 0
+function openDetailIfNotDragging(task) {
+  if (Date.now() < suppressCardClickUntil) return
+  openDetail(task)
 }
 
 function onDragEnterColumn(colId) {
@@ -552,93 +811,262 @@ function onDropColumn(newStatus) {
   draggedTaskId.value = null
 }
 
-function startInlineAdd(colId) {
-  inlineCol.value = colId
-  inlineTitle.value = ''
-  inlineOwner.value = 'You'
-  inlineDue.value = s.today
-  inlinePriority.value = 'Medium'
-  inlineTags.value = ''
-  // Put the cursor in the title field immediately so the user can type.
-  nextTick(() => {
-    document.querySelector('.cu-inline-form .cu-inline-input')?.focus()
-  })
+// All task creation buttons open the centered Task Form modal in create mode.
+// statusId pre-fills the modal's Status pill (column "+" => that column, toolbar => To do).
+// ===== Unsaved-changes guard for the Create/Edit Task modal =====
+// Baseline of the form when the modal opened; hasUnsavedChanges compares
+// the live draft against this snapshot on every keystroke.
+const editBaseline = ref(null)
+const showCloseConfirm = ref(false)
+const hasUnsavedChanges = computed(() => {
+  if (editBaseline.value === null) return false
+  const d = editDraft.value
+  const b = editBaseline.value
+  return ['title', 'priority', 'due', 'slotStart', 'slotEnd', 'owner', 'tags']
+    .some((k) => String(d[k] ?? '') !== String(b[k] ?? ''))
+})
+function snapshotBaseline() {
+  editBaseline.value = { ...editDraft.value }
 }
-
-function submitInlineAdd(colId) {
-  if (!inlineTitle.value.trim()) {
-    inlineCol.value = null
+function requestCloseForm() {
+  if (hasUnsavedChanges.value) {
+    showCloseConfirm.value = true
     return
   }
-  const parsedTags = parseTags(inlineTags.value)
-  s.addTask({
-    title: inlineTitle.value.trim(),
-    owner: inlineOwner.value,
-    due: inlineDue.value || s.today,
-    priority: inlinePriority.value,
-    status: colId,
+  discardFormChanges()
+}
+// Top-right × button: same guard as Cancel / backdrop / Escape
+function attemptCloseModal() {
+  if (isCreatingInModal.value || isEditingInModal.value) {
+    requestCloseForm()
+    nextTick(() => {
+      document.querySelector('.close-confirm-bar')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
+    })
+  } else {
+    closeDetail()
+  }
+}
+function discardFormChanges() {
+  showCloseConfirm.value = false
+  slotWarning.value = null
+  isEditingInModal.value = false
+  isCreatingInModal.value = false
+  detailTask.value = null
+}
+function keepEditing() {
+  showCloseConfirm.value = false
+}
+async function saveAndClose() {
+  if (isCreatingInModal.value) {
+    await submitCreateTask()
+    if (!detailTask.value) return // saved & closed (or conflict blocked)
+  } else if (isEditingInModal.value) {
+    await saveModalEdit()
+    if (isEditingInModal.value) return // conflict blocked the save
+  }
+  showCloseConfirm.value = false
+}
+
+function openCreateTask(statusId = 'To do') {
+  closeStatusMenu()
+  closeDetail()
+  isEditingInModal.value = false
+  isCreatingInModal.value = true
+  createStatus.value = statusId
+  detailTask.value = { id: 'new', title: '', status: statusId, priority: 'Medium', owner: 'You', due: s.today || '2026-12-04' }
+  editDraft.value = {
+    title: '',
+    owner: 'You',
+    due: s.today || '2026-12-04',
+    priority: 'Medium',
+    tags: '',
+    slotStart: '09:00',
+    slotEnd: '11:00'
+  }
+  slotWarning.value = null
+  showCloseConfirm.value = false
+  snapshotBaseline()
+  nextTick(() => {
+    document.querySelector('.task-detail-title-input')?.focus()
+  })
+}
+
+function cancelCreateTask() {
+  requestCloseForm()
+}
+
+async function submitCreateTask() {
+  const draft = editDraft.value
+  const trimmedTitle = draft.title.trim()
+  if (!trimmedTitle) return
+
+  // Same schedule-conflict check as edit mode (no task to exclude yet)
+  const clash = slotConflict(draft.due, draft.slotStart, draft.slotEnd, null)
+  if (clash) {
+    slotWarning.value = {
+      message: `Time slot is full: ${draft.slotStart} – ${draft.slotEnd} on ${draft.due} already has "${clash.title}" scheduled. Please choose another time slot.`,
+      suggestions: suggestOpenSlots(draft.due, null)
+    }
+    return
+  }
+
+  const parsedTags = parseTags(draft.tags)
+  await s.addTask({
+    title: trimmedTitle,
+    owner: draft.owner,
+    due: draft.due || s.today || '2026-12-04',
+    priority: draft.priority,
+    status: createStatus.value,
     ...(parsedTags.length ? { tags: parsedTags } : {})
   })
-  inlineCol.value = null
+
+  // Find the freshly created task and schedule its time slot on the calendar
+  const created = [...s.projectTasks].reverse().find((t) => t.title === trimmedTitle)
+  if (created) {
+    await calendar.save({
+      id: `team-task-${created.id}`,
+      project: s.selected,
+      title: trimmedTitle,
+      date: draft.due || s.today,
+      start: draft.slotStart,
+      end: draft.slotEnd,
+      kind: 'team-tasks'
+    })
+  }
+  isCreatingInModal.value = false
+  detailTask.value = null
+  slotWarning.value = null
+  editBaseline.value = null
 }
 
-function openCreate(defaultStatus = 'To do') {
-  editingTaskId.value = null
-  inlineCol.value = defaultStatus
-  inlineTitle.value = ''
-  inlineOwner.value = 'You'
-  inlineDue.value = s.today
-  inlinePriority.value = 'Medium'
-  inlineTags.value = ''
+// Read-only task detail modal, opened by single-clicking a board card or list row
+const detailTask = ref(null)
+function openDetail(task) {
+  detailTask.value = task
 }
-
-function startEdit(task) {
-  inlineCol.value = null
-  editingTaskId.value = task.id
+function closeDetail() {
+  detailTask.value = null
+}
+function detailFromId() {
+  if (detailTask.value === null) return null
+  return s.projectTasks.find((t) => String(t.id) === String(detailTask.value.id))
+    || s.distributedTasks.find((t) => String(t.id) === String(detailTask.value.id))
+    || detailTask.value
+}
+function editFromDetail() {
+  const task = detailFromId()
+  if (!task) return
+  // Edit inline inside the modal — no view switch, modal stays open
+  const slot = hydrateTimeSlot(task)
+  isEditingInModal.value = true
   editDraft.value = {
     title: task.title,
     owner: task.owner,
     due: task.due,
     priority: task.priority,
-    tags: task.tags?.map((tg) => tg.label).join(', ') || ''
+    tags: task.tags?.map((tg) => tg.label).join(', ') || '',
+    slotStart: slot.start,
+    slotEnd: slot.end
+  }
+  slotWarning.value = null
+}
+// ===== Delete confirmation modal =====
+const taskPendingDelete = ref(null)
+function requestDeleteTask(task) {
+  if (!task) return
+  closeModalMenus()
+  taskPendingDelete.value = {
+    id: task.id,
+    code: getTaskCode(task),
+    title: task.title
   }
 }
-
-function cancelEdit() {
-  editingTaskId.value = null
+function cancelDeleteTask() {
+  taskPendingDelete.value = null
+}
+function confirmDeleteTask() {
+  const pending = taskPendingDelete.value
+  if (!pending) return
+  // Close any parent task modal that is open
+  showCloseConfirm.value = false
+  isEditingInModal.value = false
+  isCreatingInModal.value = false
+  detailTask.value = null
+  slotWarning.value = null
+  taskPendingDelete.value = null
+  deleteTaskById(pending.id)
 }
 
-async function saveEdit() {
-  const id = editingTaskId.value
-  if (id === null) return
+function cancelModalEdit() {
+  requestCloseForm()
+}
+async function saveModalEdit() {
+  const task = detailFromId()
+  if (!task) return
   const draft = editDraft.value
   const trimmedTitle = draft.title.trim()
   if (!trimmedTitle) return
+
+  // Block save when the chosen date + time slot overlaps another event/task block
+  const clash = slotConflict(draft.due, draft.slotStart, draft.slotEnd, task.id)
+  if (clash) {
+    slotWarning.value = {
+      message: `Time slot is full: ${draft.slotStart} – ${draft.slotEnd} on ${draft.due} already has "${clash.title}" scheduled. Please choose another time slot.`,
+      suggestions: suggestOpenSlots(draft.due, task.id)
+    }
+    return
+  }
+
   const parsedTags = parseTags(draft.tags)
-  const payload = {
+  await s.updateTask(task.id, {
     title: trimmedTitle,
     owner: draft.owner,
     due: draft.due,
     priority: draft.priority,
     ...(parsedTags.length ? { tags: parsedTags } : {})
+  })
+
+  // Push the new time slot into the linked calendar event so the change
+  // shows up on the Schedule page, in the detail modal, and in badges.
+  const ev = linkedTaskEvent(task)
+  if (ev) {
+    await calendar.save({
+      ...ev,
+      date: draft.due,
+      start: draft.slotStart,
+      end: draft.slotEnd,
+      project: ev.project || s.selected
+    })
+  } else {
+    // No linked event yet — create one so the task appears on the calendar
+    await calendar.save({
+      id: `team-task-${task.id}`,
+      project: s.selected,
+      title: trimmedTitle,
+      date: draft.due,
+      start: draft.slotStart,
+      end: draft.slotEnd,
+      kind: 'team-tasks'
+    })
   }
-  await s.updateTask(id, payload)
-  editingTaskId.value = null
+
+  // Refresh the detail view with the saved task, back to read-only mode
+  detailTask.value = task
+  slotWarning.value = null
+  isEditingInModal.value = false
+  editBaseline.value = null
+  showCloseConfirm.value = false
 }
 
-function removeTask(task) {
+function deleteTaskById(id) {
   if (s.deleteTask) {
-    s.deleteTask(task.id)
+    s.deleteTask(id)
   } else {
-    const idx = s.projectTasks.indexOf(task)
+    const idx = s.projectTasks.findIndex((t) => String(t.id) === String(id))
     if (idx > -1) s.projectTasks.splice(idx, 1)
   }
 }
 
-function resetForm() {
-  inlineCol.value = null
-  editingTaskId.value = null
-}
 </script>
 
 <template>
@@ -648,23 +1076,26 @@ function resetForm() {
     <template v-if="stage === 'analysis'">
       <div class="analysis-page">
         <div class="page-heading analysis-heading">
-          <div>
-            <h1>Task Distribution</h1>
-            <p>
-              {{ s.project.name }} <span>·</span>
-              Review, edit, or regenerate the AI-distributed tasks before saving to the board.
-            </p>
-          </div>
-          <div class="analysis-top-actions">
+          <div class="analysis-title-row">
             <button
               v-if="s.projectTasks.length"
               type="button"
-              class="button secondary"
+              class="analysis-back-btn"
+              aria-label="Back to Task Progress"
+              title="Back to Task Progress"
               @click="backToProgress"
             >
-              <Icon name="ArrowLeft" :size="15" />
-              Back to Task Progress
+              <Icon name="ArrowLeft" :size="18" />
             </button>
+            <div>
+              <h1>Task Distribution</h1>
+              <p>
+                {{ s.project.name }} <span>·</span>
+                Review, edit, or regenerate the AI-distributed tasks before saving to the board.
+              </p>
+            </div>
+          </div>
+          <div class="analysis-top-actions">
             <button type="button" class="button secondary" @click="backToSetup">
               <Icon name="ArrowLeft" :size="15" />
               Edit document &amp; team
@@ -890,18 +1321,20 @@ function resetForm() {
     <template v-else>
       <div class="page-heading compact-heading">
         <div class="compact-heading-row">
-          <h1>Task Progress</h1>
-          <div class="group-switcher-bar">
-            <button
-              v-for="p in s.projects"
-              :key="p.id"
-              type="button"
-              class="group-switcher-pill"
-              :class="{ active: s.selected === p.id }"
-              @click="s.selectProject(p.id)"
-            >
-              {{ p.name }}
-            </button>
+          <div class="compact-heading-left">
+            <h1>Task Progress</h1>
+            <div class="group-switcher-bar">
+              <button
+                v-for="p in s.projects"
+                :key="p.id"
+                type="button"
+                class="group-switcher-pill"
+                :class="{ active: s.selected === p.id }"
+                @click="s.selectProject(p.id)"
+              >
+                {{ p.name }}
+              </button>
+            </div>
           </div>
         </div>
       </div>
@@ -927,23 +1360,73 @@ function resetForm() {
         </div>
 
         <div class="cu-actions">
-          <select v-model="ownerFilter" :disabled="onlyMe" class="cu-pill-select" aria-label="Filter by owner">
-            <option value="All">Filter: All owners</option>
-            <option v-for="m in s.teamWithInvites" :key="m.email || m.name" :value="m.name">Owner: {{ m.name }}</option>
-          </select>
+          <div ref="ownerMenuRef" class="cu-dropdown" :class="{ open: openMenu === 'owner' }">
+            <button
+              type="button"
+              class="cu-pill-select cu-pill-filter cu-dropdown-trigger"
+              aria-haspopup="listbox"
+              :aria-expanded="openMenu === 'owner'"
+              aria-label="Filter by owner"
+              @click="toggleMenu('owner')"
+            >
+              <Icon name="Users" :size="14" />
+              <span>{{ ownerOptions.find((o) => o.value === ownerFilter)?.label || 'Filter: All owners' }}</span>
+              <Icon name="ChevronDown" :size="14" class="cu-pill-chevron" />
+            </button>
+            <div v-if="openMenu === 'owner'" class="cu-dropdown-menu" role="listbox" aria-label="Owner filter options">
+              <button
+                v-for="opt in ownerOptions"
+                :key="opt.value"
+                type="button"
+                role="option"
+                class="cu-dropdown-item"
+                :class="{ selected: ownerFilter === opt.value }"
+                :aria-selected="ownerFilter === opt.value"
+                @click="ownerFilter = opt.value; closeMenus()"
+              >
+                <span class="cu-dropdown-item-main">
+                  <span v-if="opt.member" class="cu-dropdown-avatar" :style="{ background: opt.member.color }">{{ opt.member.initials }}</span>
+                  <Icon v-else name="Users" :size="14" class="cu-dropdown-option-icon" />
+                  <span>{{ opt.menuLabel }}</span>
+                </span>
+                <Icon v-if="ownerFilter === opt.value" name="Check" :size="14" class="cu-dropdown-check" />
+              </button>
+            </div>
+          </div>
 
-          <select v-model="sortBy" class="cu-pill-select" aria-label="Sort tasks">
-            <option value="due">Sort: Due date</option>
-            <option value="priority">Sort: Priority</option>
-            <option value="tag">Sort: Tag</option>
-          </select>
+          <div ref="sortMenuRef" class="cu-dropdown" :class="{ open: openMenu === 'sort' }">
+            <button
+              type="button"
+              class="cu-pill-select cu-pill-filter cu-dropdown-trigger"
+              aria-haspopup="listbox"
+              :aria-expanded="openMenu === 'sort'"
+              aria-label="Sort tasks"
+              @click="toggleMenu('sort')"
+            >
+              <Icon name="ArrowUpDown" :size="14" />
+              <span>{{ sortOptions.find((o) => o.value === sortBy)?.label || 'Sort: Due date' }}</span>
+              <Icon name="ChevronDown" :size="14" class="cu-pill-chevron" />
+            </button>
+            <div v-if="openMenu === 'sort'" class="cu-dropdown-menu" role="listbox" aria-label="Sort options">
+              <button
+                v-for="opt in sortOptions"
+                :key="opt.value"
+                type="button"
+                role="option"
+                class="cu-dropdown-item"
+                :class="{ selected: sortBy === opt.value }"
+                :aria-selected="sortBy === opt.value"
+                @click="sortBy = opt.value; closeMenus()"
+              >
+                <span class="cu-dropdown-item-main">
+                  <span>{{ opt.menuLabel }}</span>
+                </span>
+                <Icon v-if="sortBy === opt.value" name="Check" :size="14" class="cu-dropdown-check" />
+              </button>
+            </div>
+          </div>
 
-          <button type="button" class="cu-pill-btn" :class="{ active: onlyMe }" @click="onlyMe = !onlyMe">
-            <Icon name="User" :size="14" />
-            Me
-          </button>
-
-          <button type="button" class="button primary new-task-cta" @click="openCreate('To do')">
+          <button type="button" class="button primary new-task-cta" @click="openCreateTask('To do')">
             <Icon name="Plus" :size="15" />
             New task
           </button>
@@ -973,7 +1456,7 @@ function resetForm() {
               <span>{{ col.label }}</span>
               <small class="cu-count">{{ tasksByStatus(col.id).length }}</small>
             </div>
-            <button type="button" class="cu-col-add" :title="`Add task to ${col.label}`" @click="startInlineAdd(col.id)">
+            <button type="button" class="cu-col-add" :title="`Add task to ${col.label}`" @click="openCreateTask(col.id)">
               +
             </button>
           </header>
@@ -984,83 +1467,26 @@ function resetForm() {
               v-for="t in tasksByStatus(col.id)"
               :key="t.id"
               class="cu-card"
-              :class="{ 'is-dragging': draggedTaskId === t.id, 'is-editing': editingTaskId === t.id }"
+              :class="{ 'is-dragging': draggedTaskId === t.id }"
               draggable="true"
               @dragstart="onDragStart(t)"
               @dragend="onDragEnd"
-              @click="editingTaskId !== t.id && startEdit(t)"
+              @click="openDetailIfNotDragging(t)"
             >
-              <template v-if="editingTaskId === t.id">
-                <div class="cu-card-edit" @click.stop>
-                  <input
-                    v-model="editDraft.title"
-                    class="cu-inline-input"
-                    maxlength="160"
-                    placeholder="Task name"
-                    :aria-label="`Title for ${t.title}`"
-                    @keyup.enter="saveEdit"
-                    @keyup.esc="cancelEdit"
-                  />
-
-                  <div class="cu-inline-grid">
-                    <label class="cu-inline-field">
-                      <span>Priority</span>
-                      <select v-model="editDraft.priority" class="cu-inline-control">
-                        <option>Low</option>
-                        <option>Medium</option>
-                        <option>High</option>
-                      </select>
-                    </label>
-
-                    <label class="cu-inline-field">
-                      <span>Due date</span>
-                      <input type="date" v-model="editDraft.due" class="cu-inline-control" />
-                    </label>
-                  </div>
-
-                  <div class="cu-inline-grid">
-                    <label class="cu-inline-field">
-                      <span>Assignee</span>
-                      <select v-model="editDraft.owner" class="cu-inline-control">
-                        <option v-for="m in s.teamWithInvites" :key="m.email || m.name" :value="m.name">{{ m.name }}</option>
-                      </select>
-                    </label>
-
-                    <label class="cu-inline-field">
-                      <span>Tag</span>
-                      <input
-                        v-model="editDraft.tags"
-                        class="cu-inline-control"
-                        placeholder="Design, Report"
-                        @keyup.enter="saveEdit"
-                        @keyup.esc="cancelEdit"
-                      />
-                    </label>
-                  </div>
-
-                  <div class="cu-inline-actions">
-                    <button type="button" class="cu-row-btn danger" @click="removeTask(t)">Delete</button>
-                    <span class="cu-inline-spacer"></span>
-                    <button type="button" class="button secondary" style="padding: 4px 10px; font-size: 12px;" @click="cancelEdit">Cancel</button>
-                    <button type="button" class="button primary" style="padding: 4px 12px; font-size: 12px;" @click="saveEdit">Save</button>
-                  </div>
-                </div>
-              </template>
-              <template v-else>
               <div class="cu-card-top">
                 <span class="cu-priority" :class="priorityTone(t.priority)">
                   <Icon name="Flag" :size="13" />
                   {{ t.priority }}
                 </span>
                 <div class="cu-card-menu">
-                  <button type="button" title="Edit task" @click.stop="startEdit(t)">Edit</button>
-                  <button type="button" title="Delete task" class="danger" @click.stop="removeTask(t)">×</button>
+                  <button type="button" title="Edit task" @click.stop="openTaskEditModal(t)">Edit</button>
+                  <button type="button" title="Delete task" class="danger" @click.stop="requestDeleteTask(t)">×</button>
                 </div>
               </div>
 
               <h3 class="cu-card-title" :class="{ done: t.status === 'Done' }">
                 <span class="cu-task-code">{{ getTaskCode(t) }}</span>
-                {{ t.title }}
+                <span class="cu-card-title-text">{{ t.title }}</span>
               </h3>
 
               <div v-if="taskEvidence(t)?.hasEvidence" class="cu-gh-evidence-strip">
@@ -1114,60 +1540,10 @@ function resetForm() {
                   <span class="cu-owner-name">{{ t.owner }}</span>
                 </div>
               </div>
-              </template>
             </article>
 
             <!-- Rich Inline Task Card Creator -->
-            <div v-if="inlineCol === col.id" class="cu-card cu-inline-form" @keyup.esc="inlineCol = null">
-              <input
-                v-model="inlineTitle"
-                class="cu-inline-input"
-                placeholder="Task name..."
-                @keyup.enter="submitInlineAdd(col.id)"
-              />
-
-              <div class="cu-inline-grid">
-                <label class="cu-inline-field">
-                  <span>Due date</span>
-                  <input type="date" v-model="inlineDue" class="cu-inline-control" />
-                </label>
-
-                <label class="cu-inline-field">
-                  <span>Priority</span>
-                  <select v-model="inlinePriority" class="cu-inline-control">
-                    <option>Low</option>
-                    <option>Medium</option>
-                    <option>High</option>
-                  </select>
-                </label>
-              </div>
-
-              <div class="cu-inline-grid">
-                <label class="cu-inline-field">
-                  <span>Owner</span>
-                  <select v-model="inlineOwner" class="cu-inline-control">
-                    <option v-for="m in s.teamWithInvites" :key="m.email || m.name" :value="m.name">{{ m.name }}</option>
-                  </select>
-                </label>
-
-                <label class="cu-inline-field">
-                  <span>Tags</span>
-                  <input
-                    v-model="inlineTags"
-                    class="cu-inline-control"
-                    placeholder="Design, Report"
-                    @keyup.enter="submitInlineAdd(col.id)"
-                  />
-                </label>
-              </div>
-
-              <div class="cu-inline-actions">
-                <button type="button" class="button secondary" style="padding: 4px 10px; font-size: 12px;" @click="inlineCol = null">Cancel</button>
-                <button type="button" class="button primary" style="padding: 4px 12px; font-size: 12px;" @click="submitInlineAdd(col.id)">Add</button>
-              </div>
-            </div>
-
-            <button v-else type="button" class="cu-add-card-btn" @click="startInlineAdd(col.id)">
+            <button type="button" class="cu-add-card-btn" @click="openCreateTask(col.id)">
               + Add Task
             </button>
           </div>
@@ -1188,11 +1564,11 @@ function resetForm() {
             </tr>
           </thead>
           <tbody>
-            <tr v-for="t in activeListTasks" :key="t.id" class="cu-list-row" :class="statusPillClass(t.status)">
-              <td>
-                <strong>
+            <tr v-for="t in activeListTasks" :key="t.id" class="cu-list-row" :class="[statusPillClass(t.status), { 'is-menu-open': statusMenuTaskId === t.id }]" @click="openDetail(t)" style="cursor: pointer;">
+              <td @click.stop>
+                <strong class="cu-list-task-line">
                   <span class="cu-task-code">{{ getTaskCode(t) }}</span>
-                  {{ t.title }}
+                  <span class="cu-list-task-title">{{ t.title }}</span>
                 </strong>
                 <div v-if="taskEvidence(t)?.hasEvidence" class="cu-gh-evidence-strip" style="margin-top: 5px; margin-bottom: 0;">
                   <span v-for="pr in taskEvidence(t).pullRequests" :key="pr.number" class="cu-gh-badge pr">
@@ -1231,19 +1607,44 @@ function resetForm() {
                   <i class="cu-priority-dot" aria-hidden="true"></i> {{ t.priority }}
                 </span>
               </td>
-              <td style="position: relative;">
-                <span class="cu-status-pill" :class="statusPillClass(t.status)">{{ statusLabel(t.status) }}</span>
-                <select v-model="t.status" class="status-select" :aria-label="`Status for ${t.title}`">
-                  <option value="To do">To Do</option>
-                  <option value="In progress">In Progress</option>
-                  <option value="Review">Review</option>
-                  <option value="Done">Complete</option>
-                </select>
+              <td class="status-cell" :class="{ 'menu-open': statusMenuTaskId === t.id }" @click.stop>
+                <div :ref="(el) => setStatusMenuRef(t.id, el)" class="status-menu-wrap">
+                  <button
+                    type="button"
+                    class="cu-status-pill status-pill-clickable"
+                    :class="statusPillClass(t.status)"
+                    aria-haspopup="listbox"
+                    :aria-expanded="statusMenuTaskId === t.id"
+                    :aria-label="`Change status for ${t.title}`"
+                    @click.stop="toggleStatusMenu(t.id)"
+                  >
+                    {{ statusLabel(t.status) }}
+                    <Icon name="ChevronDown" :size="12" class="status-pill-chevron" />
+                  </button>
+                  <div v-if="statusMenuTaskId === t.id" class="status-menu" role="listbox" :aria-label="`Status for ${t.title}`">
+                    <button
+                      v-for="opt in STATUS_OPTIONS"
+                      :key="opt.value"
+                      type="button"
+                      role="option"
+                      class="status-menu-item"
+                      :class="{ selected: t.status === opt.value }"
+                      :aria-selected="t.status === opt.value"
+                      @click.stop="setTaskStatus(t, opt.value)"
+                    >
+                      <span class="status-menu-item-main">
+                        <i class="status-menu-dot" :style="{ background: opt.dot }" aria-hidden="true"></i>
+                        {{ opt.label }}
+                      </span>
+                      <Icon v-if="t.status === opt.value" name="Check" :size="13" class="status-menu-check" />
+                    </button>
+                  </div>
+                </div>
               </td>
-              <td>
+              <td @click.stop>
                 <div class="cu-row-actions">
-                  <button type="button" class="cu-row-btn" @click="viewMode = 'board'; startEdit(t)">Edit</button>
-                  <button type="button" class="cu-row-btn danger" @click="removeTask(t)">Delete</button>
+                  <button type="button" class="cu-row-btn" title="Edit task" @click.stop="openTaskEditModal(t)">Edit</button>
+                  <button type="button" class="cu-row-btn danger" @click.stop="requestDeleteTask(t)">Delete</button>
                 </div>
               </td>
             </tr>
@@ -1255,11 +1656,11 @@ function resetForm() {
                 </button>
               </td>
             </tr>
-            <tr v-for="t in (showCompletedGroup ? doneListTasks : [])" :key="'done-'+t.id" class="cu-list-row cu-row-done" :class="statusPillClass(t.status)">
-              <td>
-                <strong style="text-decoration: line-through; opacity: 0.65;">
+            <tr v-for="t in (showCompletedGroup ? doneListTasks : [])" :key="'done-'+t.id" class="cu-list-row cu-row-done" :class="[statusPillClass(t.status), { 'is-menu-open': statusMenuTaskId === t.id }]" @click="openDetail(t)" style="cursor: pointer;">
+              <td @click.stop>
+                <strong class="cu-list-task-line cu-row-done">
                   <span class="cu-task-code">{{ getTaskCode(t) }}</span>
-                  {{ t.title }}
+                  <span class="cu-list-task-title">{{ t.title }}</span>
                 </strong>
                 <div v-if="taskEvidence(t)?.hasEvidence" class="cu-gh-evidence-strip" style="margin-top: 5px; margin-bottom: 0;">
                   <span v-for="pr in taskEvidence(t).pullRequests" :key="pr.number" class="cu-gh-badge pr">
@@ -1298,19 +1699,44 @@ function resetForm() {
                   <i class="cu-priority-dot" aria-hidden="true"></i> {{ t.priority }}
                 </span>
               </td>
-              <td style="position: relative;">
-                <span class="cu-status-pill" :class="statusPillClass(t.status)">{{ statusLabel(t.status) }}</span>
-                <select v-model="t.status" class="status-select" :aria-label="`Status for ${t.title}`">
-                  <option value="To do">To Do</option>
-                  <option value="In progress">In Progress</option>
-                  <option value="Review">Review</option>
-                  <option value="Done">Complete</option>
-                </select>
+              <td class="status-cell" :class="{ 'menu-open': statusMenuTaskId === t.id }" @click.stop>
+                <div :ref="(el) => setStatusMenuRef(t.id, el)" class="status-menu-wrap">
+                  <button
+                    type="button"
+                    class="cu-status-pill status-pill-clickable"
+                    :class="statusPillClass(t.status)"
+                    aria-haspopup="listbox"
+                    :aria-expanded="statusMenuTaskId === t.id"
+                    :aria-label="`Change status for ${t.title}`"
+                    @click.stop="toggleStatusMenu(t.id)"
+                  >
+                    {{ statusLabel(t.status) }}
+                    <Icon name="ChevronDown" :size="12" class="status-pill-chevron" />
+                  </button>
+                  <div v-if="statusMenuTaskId === t.id" class="status-menu" role="listbox" :aria-label="`Status for ${t.title}`">
+                    <button
+                      v-for="opt in STATUS_OPTIONS"
+                      :key="opt.value"
+                      type="button"
+                      role="option"
+                      class="status-menu-item"
+                      :class="{ selected: t.status === opt.value }"
+                      :aria-selected="t.status === opt.value"
+                      @click.stop="setTaskStatus(t, opt.value)"
+                    >
+                      <span class="status-menu-item-main">
+                        <i class="status-menu-dot" :style="{ background: opt.dot }" aria-hidden="true"></i>
+                        {{ opt.label }}
+                      </span>
+                      <Icon v-if="t.status === opt.value" name="Check" :size="13" class="status-menu-check" />
+                    </button>
+                  </div>
+                </div>
               </td>
-              <td>
+              <td @click.stop>
                 <div class="cu-row-actions">
-                  <button type="button" class="cu-row-btn" @click="viewMode = 'board'; startEdit(t)">Edit</button>
-                  <button type="button" class="cu-row-btn danger" @click="removeTask(t)">Delete</button>
+                  <button type="button" class="cu-row-btn" title="Edit task" @click.stop="openTaskEditModal(t)">Edit</button>
+                  <button type="button" class="cu-row-btn danger" @click.stop="requestDeleteTask(t)">Delete</button>
                 </div>
               </td>
             </tr>
@@ -1318,17 +1744,455 @@ function resetForm() {
         </table>
       </section>
     </template>
+
+    <!-- Read-only task detail modal (opened by single-clicking a card or row) -->
+    <Teleport to="body">
+      <Transition name="detail-fade">
+        <div v-if="detailTask" class="task-detail-overlay" @click.self="requestCloseForm">
+          <div class="task-detail-modal" role="dialog" aria-modal="true" :aria-label="isCreatingInModal ? 'Create task' : isEditingInModal ? `Edit task: ${detailTask.title}` : `Task details: ${detailTask.title}`">
+            <header class="task-detail-header">
+              <div class="task-detail-heading">
+                <span v-if="isCreatingInModal" class="task-detail-mode-tag">NEW TASK</span>
+                <span v-else class="cu-task-code">{{ getTaskCode(detailTask) }}</span>
+                <span v-if="isCreatingInModal || isEditingInModal" class="cu-status-pill" :class="statusPillClass(isCreatingInModal ? createStatus : detailTask.status)">{{ statusLabel(isCreatingInModal ? createStatus : detailTask.status) }}</span>
+                <span v-if="!isCreatingInModal && !isEditingInModal" class="cu-priority" :style="{ color: priorityColor(detailTask.priority) }">
+                  <i class="cu-priority-dot" :style="{ background: priorityColor(detailTask.priority) }" aria-hidden="true"></i>
+                  {{ detailTask.priority }} priority
+                </span>
+                <span v-if="isEditingInModal" class="task-detail-mode-tag">Editing</span>
+              </div>
+              <button type="button" class="icon-button task-detail-close" aria-label="Close task details" @click.stop="attemptCloseModal()">
+                <Icon name="X" :size="16" />
+              </button>
+            </header>
+
+            <div v-if="isCreatingInModal" class="task-detail-body task-detail-edit" @click.stop>
+              <input
+                v-model="editDraft.title"
+                class="cu-inline-input task-detail-title-input"
+                maxlength="160"
+                placeholder="Task name..."
+                aria-label="New task title"
+                @keyup.enter="submitCreateTask"
+                @keyup.esc="cancelCreateTask"
+              />
+
+              <div class="task-detail-edit-grid">
+                <label class="cu-inline-field modal-dd-field">
+                  <span>Priority</span>
+                  <div ref="modalPriorityRef" class="modal-dd" :class="{ open: openModalMenu === 'priority' }">
+                    <button
+                      type="button"
+                      class="modal-dd-trigger"
+                      aria-haspopup="listbox"
+                      :aria-expanded="openModalMenu === 'priority'"
+                      aria-label="Priority"
+                      @click.stop="toggleModalMenu('priority')"
+                    >
+                      <span class="modal-dd-value modal-dd-value-dot">
+                        <i class="status-menu-dot" :style="{ background: (PRIORITY_OPTIONS.find(o => o.value === editDraft.priority) || PRIORITY_OPTIONS[1]).dot }" aria-hidden="true"></i>
+                        {{ editDraft.priority || 'Select priority...' }}
+                      </span>
+                      <Icon name="ChevronDown" :size="15" class="modal-dd-chevron" />
+                    </button>
+                    <div v-if="openModalMenu === 'priority'" class="modal-dd-menu" role="listbox" aria-label="Priority options">
+                      <button
+                        v-for="opt in PRIORITY_OPTIONS"
+                        :key="opt.value"
+                        type="button"
+                        role="option"
+                        class="modal-dd-item"
+                        :class="{ selected: editDraft.priority === opt.value }"
+                        :aria-selected="editDraft.priority === opt.value"
+                        @click.stop="editDraft.priority = opt.value; closeModalMenus()"
+                      >
+                        <span class="modal-dd-item-main">
+                          <i class="status-menu-dot" :style="{ background: opt.dot }" aria-hidden="true"></i>
+                          {{ opt.label }}
+                        </span>
+                        <Icon v-if="editDraft.priority === opt.value" name="Check" :size="14" class="modal-dd-check" />
+                      </button>
+                    </div>
+                  </div>
+                </label>
+
+                <label class="cu-inline-field">
+                  <span>Due date</span>
+                  <input type="date" v-model="editDraft.due" class="cu-inline-control" />
+                </label>
+
+                <div class="cu-inline-field">
+                  <span>Time slot</span>
+                  <div class="task-detail-timeslot">
+                    <input type="time" v-model="editDraft.slotStart" class="cu-inline-control" aria-label="Slot start time" />
+                    <span class="task-detail-timeslot-sep">–</span>
+                    <input type="time" v-model="editDraft.slotEnd" class="cu-inline-control" aria-label="Slot end time" />
+                  </div>
+                </div>
+              </div>
+
+              <div v-if="slotWarning" class="slot-warning" role="alert">
+                <div class="slot-warning-head">
+                  <Icon name="AlertTriangle" :size="15" />
+                  <strong>Time slot conflict</strong>
+                </div>
+                <p>{{ slotWarning.message }}</p>
+                <div v-if="slotWarning.suggestions.length" class="slot-warning-suggestions">
+                  <span>Open slots:</span>
+                  <button
+                    v-for="sug in slotWarning.suggestions"
+                    :key="sug"
+                    type="button"
+                    class="slot-suggestion-chip"
+                    @click="applySlotSuggestion(sug)"
+                  >{{ sug }}</button>
+                </div>
+              </div>
+
+              <div class="task-detail-edit-grid">
+                <label class="cu-inline-field modal-dd-field">
+                  <span>Assignee</span>
+                  <div ref="modalAssigneeRef" class="modal-dd" :class="{ open: openModalMenu === 'assignee' }">
+                    <button
+                      type="button"
+                      class="modal-dd-trigger"
+                      aria-haspopup="listbox"
+                      :aria-expanded="openModalMenu === 'assignee'"
+                      aria-label="Assignee"
+                      @click.stop="toggleModalMenu('assignee')"
+                    >
+                      <span v-if="editDraft.owner" class="modal-dd-value modal-dd-value-member">
+                        <span class="modal-dd-avatar" :style="{ background: getMember(editDraft.owner).color }">{{ getMember(editDraft.owner).initials }}</span>
+                        {{ editDraft.owner }}<em v-if="editDraft.owner === myMemberName" class="modal-dd-me-badge">(Me)</em>
+                      </span>
+                      <span v-else class="modal-dd-placeholder">Select assignee...</span>
+                      <Icon name="ChevronDown" :size="15" class="modal-dd-chevron" />
+                    </button>
+                    <div v-if="openModalMenu === 'assignee'" class="modal-dd-menu" role="listbox" aria-label="Assignee options">
+                      <button
+                        type="button"
+                        role="option"
+                        class="modal-dd-item"
+                        :class="{ selected: !editDraft.owner }"
+                        :aria-selected="!editDraft.owner"
+                        @click.stop="editDraft.owner = ''; closeModalMenus()"
+                      >
+                        <span class="modal-dd-item-main">
+                          <Icon name="User" :size="14" class="modal-dd-option-icon" />
+                          Unassigned
+                        </span>
+                        <Icon v-if="!editDraft.owner" name="Check" :size="14" class="modal-dd-check" />
+                      </button>
+                      <button
+                        v-for="m in s.teamWithInvites"
+                        :key="m.email || m.name"
+                        type="button"
+                        role="option"
+                        class="modal-dd-item"
+                        :class="{ selected: editDraft.owner === m.name }"
+                        :aria-selected="editDraft.owner === m.name"
+                        @click.stop="editDraft.owner = m.name; closeModalMenus()"
+                      >
+                        <span class="modal-dd-item-main">
+                          <span class="modal-dd-avatar" :style="{ background: m.color }">{{ m.initials }}</span>
+                          {{ m.name }}<em v-if="m.name === myMemberName" class="modal-dd-me-badge">(Me)</em>
+                        </span>
+                        <Icon v-if="editDraft.owner === m.name" name="Check" :size="14" class="modal-dd-check" />
+                      </button>
+                    </div>
+                  </div>
+                </label>
+
+                <label class="cu-inline-field">
+                  <span>Tag</span>
+                  <input
+                    v-model="editDraft.tags"
+                    class="cu-inline-control"
+                    placeholder="Design, Report"
+                    @keyup.enter="submitCreateTask"
+                    @keyup.esc="cancelCreateTask"
+                  />
+                </label>
+              </div>
+            </div>
+
+            <div v-else-if="!isEditingInModal" class="task-detail-body">
+              <h3 class="task-detail-title" :class="{ done: detailTask.status === 'Done' }">{{ detailTask.title }}</h3>
+              <p class="task-detail-desc">{{ detailTask.description || 'No description or notes for this task yet.' }}</p>
+
+              <dl class="task-detail-grid">
+                <div class="task-detail-field">
+                  <dt>Due date &amp; time slot</dt>
+                  <dd>
+                    <span class="cu-tag cu-due-pill" :style="{ background: dueBadgeWithTime(detailTask).bg, color: dueBadgeWithTime(detailTask).color }">
+                      {{ dueBadgeWithTime(detailTask).text }}
+                    </span>
+                  </dd>
+                </div>
+                <div class="task-detail-field">
+                  <dt>Tag(s)</dt>
+                  <dd class="task-detail-tags">
+                    <span
+                      v-for="tag in getTaskTags(detailTask)"
+                      :key="tag.label"
+                      class="cu-tag"
+                      :style="{ background: tag.bg, color: tag.color }"
+                    >{{ tag.label }}</span>
+                  </dd>
+                </div>
+                <div class="task-detail-field">
+                  <dt>Assigned to</dt>
+                  <dd>
+                    <span class="cu-owner-cell">
+                      <span class="avatar" :style="{ background: getMember(detailTask.owner).color }">{{ getMember(detailTask.owner).initials }}</span>
+                      {{ detailTask.owner }}
+                    </span>
+                  </dd>
+                </div>
+                <div v-if="scheduledTimeFor(detailTask) || slotLabel(detailTask)" class="task-detail-field">
+                  <dt>Allocated slot</dt>
+                  <dd>{{ scheduledTimeFor(detailTask) || slotLabel(detailTask) }}</dd>
+                </div>
+              </dl>
+            </div>
+
+            <!-- In-modal edit form (same fields as the Board inline editor) -->
+            <div v-else class="task-detail-body task-detail-edit" @click.stop>
+              <input
+                v-model="editDraft.title"
+                class="cu-inline-input task-detail-title-input"
+                maxlength="160"
+                placeholder="Task name"
+                aria-label="Task title"
+                @keyup.enter="saveModalEdit"
+                @keyup.esc="cancelModalEdit"
+              />
+
+              <div class="task-detail-edit-grid">
+                <label class="cu-inline-field modal-dd-field">
+                  <span>Priority</span>
+                  <div ref="modalPriorityRef" class="modal-dd" :class="{ open: openModalMenu === 'priority' }">
+                    <button
+                      type="button"
+                      class="modal-dd-trigger"
+                      aria-haspopup="listbox"
+                      :aria-expanded="openModalMenu === 'priority'"
+                      aria-label="Priority"
+                      @click.stop="toggleModalMenu('priority')"
+                    >
+                      <span class="modal-dd-value modal-dd-value-dot">
+                        <i class="status-menu-dot" :style="{ background: (PRIORITY_OPTIONS.find(o => o.value === editDraft.priority) || PRIORITY_OPTIONS[1]).dot }" aria-hidden="true"></i>
+                        {{ editDraft.priority || 'Select priority...' }}
+                      </span>
+                      <Icon name="ChevronDown" :size="15" class="modal-dd-chevron" />
+                    </button>
+                    <div v-if="openModalMenu === 'priority'" class="modal-dd-menu" role="listbox" aria-label="Priority options">
+                      <button
+                        v-for="opt in PRIORITY_OPTIONS"
+                        :key="opt.value"
+                        type="button"
+                        role="option"
+                        class="modal-dd-item"
+                        :class="{ selected: editDraft.priority === opt.value }"
+                        :aria-selected="editDraft.priority === opt.value"
+                        @click.stop="editDraft.priority = opt.value; closeModalMenus()"
+                      >
+                        <span class="modal-dd-item-main">
+                          <i class="status-menu-dot" :style="{ background: opt.dot }" aria-hidden="true"></i>
+                          {{ opt.label }}
+                        </span>
+                        <Icon v-if="editDraft.priority === opt.value" name="Check" :size="14" class="modal-dd-check" />
+                      </button>
+                    </div>
+                  </div>
+                </label>
+
+                <label class="cu-inline-field">
+                  <span>Due date</span>
+                  <input type="date" v-model="editDraft.due" class="cu-inline-control" />
+                </label>
+
+                <div class="cu-inline-field">
+                  <span>Time slot</span>
+                  <div class="task-detail-timeslot">
+                    <input type="time" v-model="editDraft.slotStart" class="cu-inline-control" aria-label="Slot start time" />
+                    <span class="task-detail-timeslot-sep">–</span>
+                    <input type="time" v-model="editDraft.slotEnd" class="cu-inline-control" aria-label="Slot end time" />
+                  </div>
+                </div>
+              </div>
+
+              <div v-if="slotWarning" class="slot-warning" role="alert">
+                <div class="slot-warning-head">
+                  <Icon name="AlertTriangle" :size="15" />
+                  <strong>Time slot conflict</strong>
+                </div>
+                <p>{{ slotWarning.message }}</p>
+                <div v-if="slotWarning.suggestions.length" class="slot-warning-suggestions">
+                  <span>Open slots:</span>
+                  <button
+                    v-for="sug in slotWarning.suggestions"
+                    :key="sug"
+                    type="button"
+                    class="slot-suggestion-chip"
+                    @click="applySlotSuggestion(sug)"
+                  >{{ sug }}</button>
+                </div>
+              </div>
+
+              <div class="task-detail-edit-grid">
+                <label class="cu-inline-field modal-dd-field">
+                  <span>Assignee</span>
+                  <div ref="modalAssigneeRef" class="modal-dd" :class="{ open: openModalMenu === 'assignee' }">
+                    <button
+                      type="button"
+                      class="modal-dd-trigger"
+                      aria-haspopup="listbox"
+                      :aria-expanded="openModalMenu === 'assignee'"
+                      aria-label="Assignee"
+                      @click.stop="toggleModalMenu('assignee')"
+                    >
+                      <span v-if="editDraft.owner" class="modal-dd-value modal-dd-value-member">
+                        <span class="modal-dd-avatar" :style="{ background: getMember(editDraft.owner).color }">{{ getMember(editDraft.owner).initials }}</span>
+                        {{ editDraft.owner }}<em v-if="editDraft.owner === myMemberName" class="modal-dd-me-badge">(Me)</em>
+                      </span>
+                      <span v-else class="modal-dd-placeholder">Select assignee...</span>
+                      <Icon name="ChevronDown" :size="15" class="modal-dd-chevron" />
+                    </button>
+                    <div v-if="openModalMenu === 'assignee'" class="modal-dd-menu" role="listbox" aria-label="Assignee options">
+                      <button
+                        type="button"
+                        role="option"
+                        class="modal-dd-item"
+                        :class="{ selected: !editDraft.owner }"
+                        :aria-selected="!editDraft.owner"
+                        @click.stop="editDraft.owner = ''; closeModalMenus()"
+                      >
+                        <span class="modal-dd-item-main">
+                          <Icon name="User" :size="14" class="modal-dd-option-icon" />
+                          Unassigned
+                        </span>
+                        <Icon v-if="!editDraft.owner" name="Check" :size="14" class="modal-dd-check" />
+                      </button>
+                      <button
+                        v-for="m in s.teamWithInvites"
+                        :key="m.email || m.name"
+                        type="button"
+                        role="option"
+                        class="modal-dd-item"
+                        :class="{ selected: editDraft.owner === m.name }"
+                        :aria-selected="editDraft.owner === m.name"
+                        @click.stop="editDraft.owner = m.name; closeModalMenus()"
+                      >
+                        <span class="modal-dd-item-main">
+                          <span class="modal-dd-avatar" :style="{ background: m.color }">{{ m.initials }}</span>
+                          {{ m.name }}<em v-if="m.name === myMemberName" class="modal-dd-me-badge">(Me)</em>
+                        </span>
+                        <Icon v-if="editDraft.owner === m.name" name="Check" :size="14" class="modal-dd-check" />
+                      </button>
+                    </div>
+                  </div>
+                </label>
+
+                <label class="cu-inline-field">
+                  <span>Tag</span>
+                  <input
+                    v-model="editDraft.tags"
+                    class="cu-inline-control"
+                    placeholder="Design, Report"
+                    @keyup.enter="saveModalEdit"
+                    @keyup.esc="cancelModalEdit"
+                  />
+                </label>
+              </div>
+            </div>
+
+            <!-- Unsaved-changes confirmation bar (Create/Edit modes) -->
+            <div v-if="showCloseConfirm" class="close-confirm-bar" role="alertdialog" aria-label="Unsaved changes confirmation">
+              <div class="close-confirm-text">
+                <Icon name="AlertTriangle" :size="15" />
+                <span><strong>You have unsaved changes.</strong> Do you want to save before closing?</span>
+              </div>
+              <div class="close-confirm-actions">
+                <button type="button" class="cu-row-btn danger" @click="discardFormChanges">Discard</button>
+                <button type="button" class="button secondary" @click="keepEditing">Keep editing</button>
+                <button type="button" class="button primary new-task-cta" @click="saveAndClose">
+                  Save
+                </button>
+              </div>
+            </div>
+
+            <footer class="task-detail-footer">
+              <template v-if="isCreatingInModal">
+                <span class="task-detail-spacer"></span>
+                <button type="button" class="button secondary" @click="cancelCreateTask">Cancel</button>
+                <button type="button" class="button primary new-task-cta" @click="submitCreateTask">
+                  Create task
+                </button>
+              </template>
+              <template v-else-if="!isEditingInModal">
+                <button type="button" class="cu-row-btn danger" @click="requestDeleteTask(detailFromId() || detailTask)">Delete</button>
+                <span class="task-detail-spacer"></span>
+                <button type="button" class="button secondary" @click="closeDetail">Close</button>
+                <button type="button" class="button primary new-task-cta" @click="editFromDetail">
+                  <Icon name="Pencil" :size="14" />
+                  Edit task
+                </button>
+              </template>
+              <template v-else>
+                <button type="button" class="cu-row-btn danger" @click="requestDeleteTask(detailFromId() || detailTask)">Delete</button>
+                <span class="task-detail-spacer"></span>
+                <button type="button" class="button secondary" @click="cancelModalEdit">Cancel</button>
+                <button type="button" class="button primary new-task-cta" @click="saveModalEdit">
+                  Save
+                </button>
+              </template>
+            </footer>
+          </div>
+        </div>
+      </Transition>
+    </Teleport>
+
+    <!-- Delete task confirmation modal -->
+    <Teleport to="body">
+      <Transition name="detail-fade">
+        <div v-if="taskPendingDelete" class="delete-confirm-overlay" @click.self="cancelDeleteTask">
+          <div class="delete-confirm-modal" role="alertdialog" aria-modal="true" aria-label="Delete task confirmation">
+            <div class="delete-confirm-icon" aria-hidden="true">
+              <Icon name="Trash2" :size="22" />
+            </div>
+            <h3 class="delete-confirm-title">Delete task?</h3>
+            <p class="delete-confirm-body">
+              Are you sure you want to delete
+              <strong>{{ taskPendingDelete.code }}: {{ taskPendingDelete.title }}</strong>?
+              This will remove it for everyone in the workspace.
+            </p>
+            <div class="delete-confirm-actions">
+              <button type="button" class="button secondary" @click="cancelDeleteTask">Cancel</button>
+              <button type="button" class="delete-confirm-btn" @click="confirmDeleteTask">
+                <Icon name="Trash2" :size="14" />
+                Delete task
+              </button>
+            </div>
+          </div>
+        </div>
+      </Transition>
+    </Teleport>
   </div>
 </template>
 
 <style scoped>
 .tasks-board-wrapper { display: flex; flex-direction: column; gap: 12px; }
 .compact-heading { margin-bottom: 0; }
-.compact-heading-row { display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap; }
-.compact-heading-row h1 { margin: 0; }
-.compact-heading-row .group-switcher-bar { margin-top: 0; }
-.new-task-cta { background: #25316d; border-color: #25316d; box-shadow: 0 4px 12px rgba(37, 49, 109, 0.25); transition: background 0.15s ease, box-shadow 0.15s ease; white-space: nowrap; }
-.new-task-cta:hover { background: #1e2859; box-shadow: 0 6px 16px rgba(37, 49, 109, 0.3); }
+.compact-heading-row { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.compact-heading-left { display: flex; align-items: center; gap: 14px; flex: 1; min-width: 0; flex-wrap: wrap; }
+.compact-heading-row h1 { margin: 0; flex-shrink: 0; }
+.compact-heading-row .group-switcher-bar { margin-top: 0; min-width: 0; }
+.compact-heading-actions { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.compact-heading-row .new-task-cta { flex-shrink: 0; }
+.cu-actions .new-task-cta { margin-left: 4px; flex-shrink: 0; }
+.new-task-cta { height: 36px; min-height: 36px; padding: 0 14px; border-radius: 10px; font-size: 13px; display: inline-flex; align-items: center; gap: 6px; background: #25316d; border-color: #25316d; box-shadow: 0 2px 6px rgba(15, 23, 42, 0.08); transition: background 0.15s ease, box-shadow 0.15s ease; white-space: nowrap; }
+.new-task-cta:hover { background: #1e2859; box-shadow: 0 2px 6px rgba(15, 23, 42, 0.04); transform: none; }
 
 /* List view polish — floating pastel card rows in a glass container (mirrors TasksPage) */
 .tasks-board-wrapper .table-wrap { background: rgba(255, 255, 255, 0.85); border: 1px solid rgba(199, 210, 240, 0.8); border-radius: 16px; box-shadow: 0 8px 30px rgba(37, 49, 109, 0.04); overflow: hidden; }
@@ -1368,15 +2232,16 @@ function resetForm() {
 .cu-status-pill.pill-review { background: #fffbeb; color: #b45309; }
 .cu-status-pill.pill-progress { background: #eef2ff; color: #4338ca; }
 .cu-status-pill.pill-todo { background: #fff1f2; color: #be123c; }
-.status-select { opacity: 0; width: 1px; position: absolute; border: 0; padding: 0; pointer-events: auto; }
+
 .cu-completed-divider td { padding-top: 18px; padding-bottom: 8px; border-top: none; background: transparent; box-shadow: none; }
 .cu-completed-divider td:first-child { padding-left: 24px; }
 .cu-completed-divider:hover { box-shadow: none; transform: none; }
 .cu-completed-toggle { display: inline-flex; align-items: center; gap: 6px; border: none; background: transparent; color: #64748b; font-size: 13px; font-weight: 600; cursor: pointer; padding: 4px 2px; }
 .cu-completed-toggle:hover { color: #25316d; }
-.cu-row-actions { display: flex; gap: 6px; opacity: 0; transition: opacity 0.15s ease; }
-.cu-list-row:hover .cu-row-actions { opacity: 1; }
-.cu-row-btn { border: 1px solid rgba(203, 213, 225, 0.8); background: #ffffff; color: #374151; font-size: 12.5px; padding: 4px 10px; border-radius: 8px; cursor: pointer; transition: all 0.15s ease; }
+.cu-row-actions { display: flex; gap: 6px; opacity: 1; }
+.cu-row-btn { height: 28px; padding: 0 10px; border-radius: 8px; font-size: 12px; font-weight: 500; border: 1px solid #e2e8f0; background: #ffffff; color: #374151; cursor: pointer; transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease; }
+.cu-row-btn:hover { background: #f8fafc; border-color: #cbd5e1; color: #25316d; }
+.cu-row-btn.danger:hover { background: #fef2f2; border-color: #fecaca; color: #dc2626; }
 .cu-row-btn:hover { background: rgba(238, 241, 251, 0.3); border-color: #b9c2e2; color: #25316d; }
 .cu-row-btn.danger:hover { color: #b91c1c; border-color: #fecaca; background: #fef2f2; }
 .distribution-grid {
@@ -1440,12 +2305,28 @@ function resetForm() {
 .cu-search-bar { display: flex; align-items: center; gap: 10px; background: #f3f4f6; border: 1px solid #e5e7eb; border-radius: 10px; padding: 9px 14px; color: #6b7280; }
 .cu-search-bar input { border: none; background: transparent; width: 100%; font-size: 14px; color: #1f2937; outline: none; }
 .clear-btn { border: none; background: transparent; font-size: 18px; color: #6b7280; cursor: pointer; }
-.cu-subbar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; border-bottom: 1px solid #e5e7eb; padding-bottom: 10px; }
+.cu-subbar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; margin: 16px 0 12px 0; border-bottom: 1px solid #e5e7eb; padding-bottom: 10px; }
 .cu-views { display: flex; align-items: center; gap: 18px; }
 .cu-view-tab { display: inline-flex; align-items: center; gap: 6px; background: transparent; border: none; border-bottom: 2px solid transparent; padding: 6px 2px 10px; margin-bottom: -11px; font-size: 14px; font-weight: 500; color: #6b7280; text-decoration: none; cursor: pointer; }
 .cu-view-tab.active { color: #4f46e5; border-bottom-color: #4f46e5; font-weight: 600; }
-.cu-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.cu-pill-select, .cu-pill-btn { display: inline-flex; align-items: center; gap: 6px; background: #ffffff; border: 1px solid #e5e7eb; border-radius: 8px; padding: 6px 11px; font-size: 13px; color: #374151; cursor: pointer; }
+.cu-actions { display: flex; align-items: center; gap: 8px; flex-wrap: nowrap; }
+.cu-pill-select, .cu-pill-btn { display: inline-flex; align-items: center; gap: 6px; background: #ffffff; border: 1px solid #e2e8f0; border-radius: 10px; padding: 0 12px; height: 36px; font-size: 13px; font-weight: 500; color: #334155; cursor: pointer; white-space: nowrap; transition: background 0.18s ease, border-color 0.18s ease, color 0.18s ease, box-shadow 0.18s ease; }
+.cu-dropdown { position: relative; display: inline-flex; }
+.cu-dropdown-trigger { gap: 8px; }
+.cu-dropdown-trigger:hover, .cu-dropdown.open .cu-dropdown-trigger { background: #f8fafc; border-color: #cbd5e1; box-shadow: 0 2px 6px rgba(15, 23, 42, 0.04); }
+.cu-dropdown-trigger .cu-pill-chevron { transition: transform 0.18s ease; }
+.cu-dropdown.open .cu-pill-chevron { transform: rotate(180deg); }
+.cu-dropdown-menu { position: absolute; top: calc(100% + 6px); right: 0; min-width: 210px; background: #ffffff; border: 1px solid #e2e8f0; border-radius: 14px; padding: 6px; box-shadow: 0 12px 32px rgba(15, 23, 42, 0.12), 0 2px 6px rgba(15, 23, 42, 0.04); z-index: 50; display: grid; gap: 2px; animation: cuDropdownIn 0.16s ease; transform-origin: top right; }
+@keyframes cuDropdownIn { from { opacity: 0; transform: scale(0.96) translateY(-4px); } to { opacity: 1; transform: scale(1) translateY(0); } }
+.cu-dropdown-item { display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%; padding: 8px 10px; border: none; background: transparent; border-radius: 9px; font-size: 13px; font-weight: 500; color: #334155; cursor: pointer; text-align: left; transition: background 0.15s ease, color 0.15s ease; }
+.cu-dropdown-item:hover { background: #f1f5f9; color: #0f172a; }
+.cu-dropdown-item.selected { background: #eef2ff; color: #4338ca; font-weight: 600; }
+.cu-dropdown-item-main { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
+.cu-dropdown-avatar { width: 20px; height: 20px; border-radius: 50%; display: inline-grid; place-items: center; font-size: 8.5px; font-weight: 700; color: #ffffff; flex-shrink: 0; }
+.cu-dropdown-option-icon { color: #64748b; flex-shrink: 0; }
+.cu-dropdown-check { color: #4338ca; flex-shrink: 0; }
+.cu-pill-chevron { color: #94a3b8; flex-shrink: 0; }
+.cu-pill-filter > .lucide-icon, .cu-pill-filter > svg:first-child { color: #64748b; }
 .cu-pill-btn.active { background: #eef2ff; border-color: #6366f1; color: #4338ca; font-weight: 600; }
 .cu-board { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 16px; align-items: start; padding-bottom: 12px; }
 
@@ -1480,20 +2361,22 @@ function resetForm() {
 .cu-card:hover { box-shadow: 0 4px 10px rgba(15, 23, 42, 0.08); transform: translateY(-1px); }
 .cu-card:active { cursor: grabbing; }
 .cu-card.is-dragging { opacity: 0.9; box-shadow: 0 6px 14px rgba(15, 23, 42, 0.14); transform: scale(1.01); }
-.cu-card.is-editing { cursor: default; border-color: #4285F4; box-shadow: 0 6px 18px rgba(66, 133, 244, 0.18); }
-/* Compact inline editor inside a card — must fit the ~230px column width */
-.cu-card-edit { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
-.cu-card-edit .cu-inline-grid { grid-template-columns: 1fr 1fr; gap: 6px; }
 .cu-inline-spacer { flex: 1; }
 .cu-drop-slot { min-height: 76px; border-radius: 12px; background: rgba(241, 245, 249, 0.8); border: 1px dashed #cbd5e1; }
 .cu-card-top { display: flex; align-items: center; justify-content: space-between; margin-bottom: 3px; }
 .cu-priority { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 600; }
-.cu-card-menu { display: flex; gap: 6px; opacity: 0; transition: opacity 0.15s ease; }
-.cu-card:hover .cu-card-menu { opacity: 1; }
+.cu-card-menu { display: flex; gap: 6px; opacity: 1; }
 .cu-card-menu button { border: none; background: #f1f5f9; color: #475569; font-size: 11px; padding: 2px 6px; border-radius: 4px; cursor: pointer; }
 .cu-card-menu button.danger:hover { background: #fee2e2; color: #b91c1c; }
-.cu-card-title { font-size: 14px; font-weight: 600; color: #0f172a; line-height: 1.35; margin: 0 0 12px; }
-.cu-card-title.done { text-decoration: line-through; color: #64748b; }
+.cu-card-title { display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 600; color: #0f172a; line-height: 1.35; margin: 0 0 12px; min-width: 0; }
+.cu-card-title-text { min-width: 0; overflow: hidden; }
+.cu-card-title.done .cu-card-title-text { text-decoration: line-through; text-decoration-thickness: 1.5px; color: #64748b; }
+.cu-card-title.done .cu-task-code { opacity: 0.6; }
+.cu-list-task-line { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.cu-list-task-title { min-width: 0; overflow: hidden; }
+.cu-row-done .cu-list-task-title { text-decoration: line-through; text-decoration-thickness: 1.5px; opacity: 0.65; }
+.cu-row-done .cu-task-code { opacity: 0.6; }
+.cu-task-code { display: inline-flex; align-items: center; justify-content: center; height: 22px; padding: 0 8px; line-height: 1; vertical-align: middle; flex-shrink: 0; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; font-weight: 600; color: #475569; background: #f1f5f9; border-radius: 4px; }
 .cu-tags { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
 .cu-tag { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; font-weight: 600; padding: 3px 9px; border-radius: 6px; }
 .cu-due-pill { font-weight: 700; }
@@ -1521,7 +2404,6 @@ function resetForm() {
 .group-switcher-pill { appearance: none; border: 1px solid #d5dcdf; background: #ffffff; color: #2b3438; border-radius: 6px; padding: 6px 12px; font-size: 12px; font-weight: 500; line-height: 1.2; cursor: pointer; transition: all 0.15s ease; }
 .group-switcher-pill:hover { background: #f3f6f7; border-color: #b8c2c7; }
 .group-switcher-pill.active { background: #2b3438; color: #ffffff; border-color: #2b3438; font-weight: 600; }
-.cu-task-code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; font-weight: 600; color: #475569; background: #f1f5f9; padding: 1px 5px; border-radius: 4px; margin-right: 5px; }
 .cu-gh-evidence-strip { display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 10px; }
 .cu-gh-badge { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; font-weight: 600; padding: 2px 7px; border-radius: 5px; background: #eef3f8; color: #334e6f; }
 .cu-gh-badge.pr { background: #e8f1ff; color: #2259a2; }
@@ -1530,4 +2412,112 @@ function resetForm() {
 .cu-github-evidence-detail { display: grid; gap: 5px; }
 .cu-github-manual-row { display: grid; grid-template-columns: 1fr 1fr 1fr auto; gap: 8px; }
 @media (max-width: 760px) { .cu-github-manual-row { grid-template-columns: 1fr; } }
+
+/* ===== Task detail modal (read-only, opened by single-click) ===== */
+.task-detail-overlay { position: fixed; inset: 0; background: rgba(15, 23, 42, 0.45); backdrop-filter: blur(2px); z-index: 200; display: grid; place-items: center; padding: 20px; }
+.task-detail-modal { width: 100%; max-width: 640px; background: #ffffff; border: 1px solid #e2e8f0; border-radius: 20px; box-shadow: 0 24px 64px rgba(15, 23, 42, 0.18); display: flex; flex-direction: column; max-height: calc(100dvh - 40px); overflow: visible; }
+.task-detail-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 28px 32px 0; position: relative; }
+.task-detail-close { position: relative; z-index: 10; cursor: pointer; }
+.task-detail-heading { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; min-width: 0; }
+.task-detail-body { padding: 18px 32px 4px; }
+.task-detail-title { margin: 0 0 8px; font-size: 18px; font-weight: 700; color: #0f172a; letter-spacing: -0.2px; line-height: 1.35; }
+.task-detail-title.done { text-decoration: line-through; text-decoration-thickness: 1.5px; color: #64748b; }
+.task-detail-desc { margin: 0 0 16px; font-size: 13.5px; line-height: 1.65; color: #475569; }
+.task-detail-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px 18px; margin: 0; padding: 14px 0; border-top: 1px solid #f1f5f9; }
+.task-detail-field dt { font-size: 11px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: #94a3b8; margin-bottom: 6px; }
+.task-detail-field dd { margin: 0; font-size: 13.5px; color: #334155; display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.task-detail-tags { display: flex; gap: 6px; flex-wrap: wrap; }
+.task-detail-footer { display: flex; align-items: center; gap: 8px; padding: 14px 32px 32px; border-top: 1px solid #f1f5f9; margin-top: 12px; }
+.task-detail-spacer { flex: 1; }
+.task-detail-footer .new-task-cta { padding: 0 14px; }
+.detail-fade-enter-active, .detail-fade-leave-active { transition: opacity 0.18s ease; }
+.detail-fade-enter-active .task-detail-modal, .detail-fade-leave-active .task-detail-modal { transition: transform 0.18s ease; }
+.detail-fade-enter-from, .detail-fade-leave-to { opacity: 0; }
+.detail-fade-enter-from .task-detail-modal, .detail-fade-leave-to .task-detail-modal { transform: scale(0.97) translateY(6px); }
+@media (max-width: 640px) { .task-detail-grid { grid-template-columns: 1fr; } }
+
+/* ===== List-view status popover (opens under Edit button) ===== */
+.cu-row-btn.menu-open { background: #f8fafc; border-color: #cbd5e1; color: #25316d; }
+.cu-list-row.is-menu-open { position: relative; z-index: 50; }
+.status-cell { position: relative; }
+.status-cell.menu-open { position: relative; z-index: 30; }
+.status-pill-clickable { cursor: pointer; border: none; }
+.status-pill-clickable:hover { filter: brightness(0.96); }
+.status-pill-clickable .status-pill-chevron { color: currentColor; opacity: 0.7; margin-left: 4px; transition: transform 0.18s ease; }
+.status-cell.menu-open .status-pill-chevron { transform: rotate(180deg); opacity: 1; }
+.status-menu-wrap { position: relative; display: inline-flex; }
+.status-menu { position: absolute; top: calc(100% + 6px); left: 0; min-width: 165px; background: #ffffff; border: 1px solid #e2e8f0; border-radius: 12px; padding: 6px; box-shadow: 0 12px 28px rgba(15, 23, 42, 0.12), 0 2px 6px rgba(15, 23, 42, 0.04); z-index: 100; background: #ffffff; display: grid; gap: 2px; animation: statusMenuIn 0.16s ease; transform-origin: top right; }
+@keyframes statusMenuIn { from { opacity: 0; transform: scale(0.96) translateY(-4px); } to { opacity: 1; transform: scale(1) translateY(0); } }
+.status-menu-item { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; padding: 8px 10px; border: none; background: transparent; border-radius: 8px; font-size: 13px; font-weight: 500; color: #334155; cursor: pointer; text-align: left; transition: background 0.15s ease, color 0.15s ease; }
+.status-menu-item:hover { background: #f1f5f9; }
+.status-menu-item.selected { background: #eef2ff; color: #4338ca; font-weight: 600; }
+.status-menu-item-main { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
+.status-menu-dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
+.status-menu-check { color: #4338ca; flex-shrink: 0; }
+
+/* ===== In-modal edit form (Task Detail modal edit mode) ===== */
+.task-detail-edit { display: grid; gap: 12px; padding-bottom: 24px; }
+.task-detail-edit-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.task-detail-edit .cu-inline-field > span { display: block; font-size: 11px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: #94a3b8; margin-bottom: 6px; }
+.task-detail-edit .cu-inline-input { width: 100%; font-size: 14px; font-weight: 600; padding: 9px 12px; border-radius: 10px; border: 1px solid #e2e8f0; color: #0f172a; outline: none; }
+.task-detail-edit .cu-inline-input:focus, .task-detail-edit .cu-inline-control:focus { border-color: #8f82ee; box-shadow: 0 0 0 3px rgba(143, 130, 238, 0.16); }
+.task-detail-edit .cu-inline-control { width: 100%; height: 36px; padding: 0 12px; border-radius: 10px; border: 1px solid #e2e8f0; background: #ffffff; font-size: 13px; color: #334155; outline: none; }
+.task-detail-title-input { margin-bottom: 2px; }
+.task-detail-mode-tag { display: inline-flex; align-items: center; font-size: 11px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: #4338ca; background: #eef2ff; border: 1px solid #c7d2fe; border-radius: 999px; padding: 3px 10px; }
+
+/* ===== Time slot picker & conflict warning (Edit Task modal) ===== */
+.task-detail-timeslot { display: flex; align-items: center; gap: 6px; }
+.task-detail-timeslot .cu-inline-control { flex: 1; min-width: 0; }
+.task-detail-timeslot-sep { color: #94a3b8; font-size: 13px; flex-shrink: 0; }
+.slot-warning { background: #fef2f2; border: 1px solid #fecaca; border-radius: 10px; padding: 10px 12px; display: grid; gap: 6px; }
+.slot-warning-head { display: flex; align-items: center; gap: 6px; color: #dc2626; font-size: 13px; }
+.slot-warning-head strong { font-size: 13px; }
+.slot-warning p { margin: 0; font-size: 12.5px; line-height: 1.5; color: #7f1d1d; }
+.slot-warning-suggestions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 12px; color: #7f1d1d; }
+.slot-suggestion-chip { border: 1px solid #fecaca; background: #ffffff; color: #b91c1c; font-size: 12px; font-weight: 600; padding: 3px 9px; border-radius: 999px; cursor: pointer; transition: background 0.15s ease; }
+.slot-suggestion-chip:hover { background: #fee2e2; }
+
+/* ===== Custom rounded dropdowns inside the Create/Edit Task modal ===== */
+.modal-dd-field { position: relative; min-width: 0; }
+.modal-dd-field > span { display: block; font-size: 11px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: #94a3b8; margin-bottom: 6px; }
+.modal-dd { position: relative; width: 100%; }
+.modal-dd-trigger { height: 42px; width: 100%; border-radius: 12px; border: 1px solid #e2e8f0; background: #ffffff; padding: 0 12px; display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 14px; font-weight: 500; color: #1e293b; text-transform: none; letter-spacing: normal; cursor: pointer; transition: background 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease; }
+.modal-dd-trigger:hover, .modal-dd.open .modal-dd-trigger { background: #f8fafc; border-color: #cbd5e1; box-shadow: 0 2px 6px rgba(15, 23, 42, 0.04); }
+.modal-dd-value { display: inline-flex; align-items: center; gap: 8px; min-width: 0; text-transform: none; letter-spacing: normal; font-size: 14px; font-weight: 500; white-space: nowrap; overflow: hidden; }
+.modal-dd-placeholder { color: #94a3b8; }
+.modal-dd-chevron { color: #94a3b8; flex-shrink: 0; transition: transform 0.18s ease; }
+.modal-dd.open .modal-dd-chevron { transform: rotate(180deg); }
+.modal-dd-menu { position: absolute; top: calc(100% + 6px); bottom: auto; left: 0; width: 100%; background: #ffffff; border: 1px solid #e2e8f0; border-radius: 12px; padding: 5px; box-shadow: 0 14px 32px rgba(15, 23, 42, 0.14), 0 2px 6px rgba(15, 23, 42, 0.05); z-index: 200; max-height: 185px; overflow-y: auto; display: grid; gap: 2px; animation: modalDdIn 0.16s ease; transform-origin: top left; scrollbar-width: thin; scrollbar-color: #cbd5e1 transparent; }
+@keyframes modalDdIn { from { opacity: 0; transform: scale(0.96) translateY(-4px); } to { opacity: 1; transform: scale(1) translateY(0); } }
+.modal-dd-item { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; padding: 8px 10px; border: none; background: transparent; border-radius: 8px; font-size: 13.5px; font-weight: 500; color: #334155; text-transform: none; letter-spacing: normal; cursor: pointer; text-align: left; transition: background 0.15s ease, color 0.15s ease; }
+.modal-dd-item:hover { background: #f1f5f9; }
+.modal-dd-item.selected { background: #eef2ff; color: #4338ca; font-weight: 600; }
+.modal-dd-item-main { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
+.modal-dd-item-main .modal-dd-avatar, .modal-dd-value .modal-dd-avatar { flex-shrink: 0; }
+.modal-dd-avatar { width: 20px; height: 20px; border-radius: 50%; display: inline-grid; place-items: center; font-size: 8.5px; font-weight: 700; color: #ffffff; flex-shrink: 0; }
+.modal-dd-option-icon { color: #64748b; flex-shrink: 0; }
+.modal-dd-me-badge { font-style: normal; font-size: 10.5px; font-weight: 700; color: #4338ca; background: #eef2ff; border-radius: 999px; padding: 1px 6px; flex-shrink: 0; }
+.modal-dd-check { color: #4338ca; flex-shrink: 0; }
+.modal-dd-value-dot .status-menu-dot { width: 9px; height: 9px; }
+
+/* ===== Unsaved-changes confirmation bar (Create/Edit modal) ===== */
+.close-confirm-bar { margin: 12px 32px 0; background: #fffbeb; border: 1px solid #fde68a; border-radius: 12px; padding: 10px 14px; display: grid; gap: 8px; animation: modalDdIn 0.16s ease; }
+.close-confirm-text { display: flex; align-items: center; gap: 8px; font-size: 13px; color: #713f12; }
+.close-confirm-text strong { font-weight: 650; color: #713f12; }
+.close-confirm-text svg { color: #b45309; flex-shrink: 0; }
+.close-confirm-actions { display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
+.close-confirm-actions .new-task-cta { height: 32px; min-height: 32px; padding: 0 14px; font-size: 12.5px; }
+.close-confirm-actions .button.secondary { min-height: 32px; padding: 4px 12px; font-size: 12.5px; }
+
+/* ===== Delete task confirmation modal ===== */
+.delete-confirm-overlay { position: fixed; inset: 0; background: rgba(15, 23, 42, 0.45); backdrop-filter: blur(2px); z-index: 300; display: grid; place-items: center; padding: 20px; }
+.delete-confirm-modal { width: 100%; max-width: 420px; background: #ffffff; border-radius: 20px; padding: 24px 28px; box-shadow: 0 20px 45px rgba(15, 23, 42, 0.18); text-align: center; }
+.delete-confirm-icon { width: 48px; height: 48px; margin: 0 auto 14px; border-radius: 50%; background: #fef2f2; display: grid; place-items: center; color: #dc2626; }
+.delete-confirm-title { margin: 0 0 8px; font-size: 18px; font-weight: 700; color: #0f172a; letter-spacing: -0.2px; }
+.delete-confirm-body { margin: 0 0 20px; font-size: 13.5px; line-height: 1.6; color: #475569; }
+.delete-confirm-body strong { color: #0f172a; font-weight: 600; }
+.delete-confirm-actions { display: flex; align-items: center; justify-content: center; gap: 10px; }
+.delete-confirm-btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 42px; padding: 11px 17px; border: none; border-radius: 10px; background: #dc2626; color: #ffffff; font-size: 13px; font-weight: 600; cursor: pointer; transition: background 0.15s ease; }
+.delete-confirm-btn:hover { background: #b91c1c; }
+
 </style>

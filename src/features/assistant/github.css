@@ -630,6 +630,72 @@
   font-weight: 500;
 }
 
+.gh-pr-work-summary {
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid #ebf0f5;
+  display: grid;
+  gap: 10px;
+}
+
+.gh-pr-work-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.gh-pr-work-heading h3 {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: #172d50;
+}
+
+.gh-pr-work-heading small {
+  font-size: 11.5px;
+  color: #64748b;
+}
+
+.gh-work-row {
+  padding: 9px 11px;
+  border: 1px solid #ebf0f5;
+  border-radius: 8px;
+  background: #fafcfe;
+  display: grid;
+  gap: 6px;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.gh-work-row:hover {
+  border-color: #cbd5e1;
+  background: #f4f8fc;
+}
+
+.gh-work-person {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 13px;
+  font-weight: 600;
+  color: #172d50;
+}
+
+.gh-work-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 999px;
+  flex: none;
+}
+
+.gh-work-items {
+  margin: 0;
+  font-size: 12px;
+  color: #475569;
+  line-height: 1.5;
+}
+
 .gh-timeline {
   list-style: none;
   padding: 0;

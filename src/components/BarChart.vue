@@ -1,11 +1,12 @@
 <script setup>
 import {computed, ref} from 'vue'
-const props=defineProps({
+ const props=defineProps({
  title:{type:String,default:'Spending by Person'},
  // items: [{label, value, color?}]
  items:{type:Array,default:()=>[]},
  unit:{type:String,default:'RM'},
  maxHint:{type:Number,default:0},
+ equalShare:{type:Number,default:0},
  // currently selected member (highlighted), or ''
  activeLabel:{type:String,default:''}
 })

@@ -946,13 +946,24 @@ export const useProjectStore = defineStore('project', {
         this.notify('Expense recorded in this demo.')
         return
       }
+      const fallbackPaidBy = useAuthStore().user?.id || this.members.find((m) => m.id)?.id || null
+      const payload = expenseToDb(expense, this.memberByName, fallbackPaidBy)
+      if (!payload.paid_by) {
+        this.notify('Could not record the expense because no project payer account was found.')
+        return
+      }
       const { data, error } = await supabase
         .from('expenses')
-        .insert({ project_id: this.selected, ...expenseToDb(expense, this.memberByName) })
+        .insert({ project_id: this.selected, ...payload })
         .select('*')
         .single()
       if (error) { this.notify(dbError('record the expense')); return }
-      this.expenses.push(expenseFromDb(data, this.memberById))
+      this.expenses.push({
+        ...expenseFromDb(data, this.memberById),
+        ...(expense.category ? { category: expense.category } : {}),
+        ...(expense.receiptName ? { receiptName: expense.receiptName } : {}),
+        ...(expense.receiptData ? { receiptData: expense.receiptData } : {})
+      })
       this.invalidateProjectCache(this.selected)
       this.notify('Expense recorded for the whole team.')
     },
@@ -971,7 +982,8 @@ export const useProjectStore = defineStore('project', {
         return
       }
       const merged = { ...this.expenses[index], ...changes }
-      const { error } = await supabase.from('expenses').update(expenseToDb(merged, this.memberByName)).eq('id', id)
+      const fallbackPaidBy = useAuthStore().user?.id || this.members.find((m) => m.id)?.id || null
+      const { error } = await supabase.from('expenses').update(expenseToDb(merged, this.memberByName, fallbackPaidBy)).eq('id', id)
       if (error) { this.notify(dbError('update the expense')); return }
       this.expenses[index] = {
         ...this.expenses[index],

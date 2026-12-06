@@ -4,6 +4,35 @@
   gap: 18px;
 }
 
+/* Back arrow + title row */
+.analysis-title-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  min-width: 0;
+}
+
+.analysis-back-btn {
+  display: inline-grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  margin-top: 4px;
+  flex-shrink: 0;
+  border: 1px solid #e2e8ec;
+  border-radius: 9px;
+  background: #fff;
+  color: #4a5b64;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.analysis-back-btn:hover {
+  background: #f2f6f8;
+  border-color: #cbd5db;
+  color: #23343d;
+}
+
 .analysis-heading > div > p > span {
   color: #bec5c9;
   margin: 0 5px;

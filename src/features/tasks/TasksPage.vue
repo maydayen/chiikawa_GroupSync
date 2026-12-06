@@ -365,6 +365,20 @@ function resetForm() {
         <AppSelect v-model="ownerFilter" aria-label="Filter by owner" compact :options="[{ value: 'All', label: 'Filter: All owners' }, { value: 'You', label: 'Owner: You (Me)' }, ...s.members.map((m) => ({ value: m.name, label: 'Owner: ' + m.name }))]" />
 
         <AppSelect v-model="sortBy" aria-label="Sort tasks" compact :options="[{ value: 'due', label: 'Sort: Due date' }, { value: 'priority', label: 'Sort: Priority' }, { value: 'tag', label: 'Sort: Tag' }]" />
+
+        <button
+          type="button"
+          class="cu-pill-btn cu-me-toggle"
+          :class="{ active: ownerFilter === 'You' }"
+          @click="ownerFilter = ownerFilter === 'You' ? 'All' : 'You'"
+        >
+          Me
+        </button>
+
+        <button class="button primary cu-new-task-inline" @click="showForm ? resetForm() : openCreate('To do')">
+          <Icon :name="showForm ? 'X' : 'Plus'" :size="15" />
+          {{ showForm ? 'Close' : 'New task' }}
+        </button>
       </div>
     </div>
 
@@ -790,12 +804,17 @@ function resetForm() {
 .cu-search-bar { display: flex; align-items: center; gap: 10px; background: rgba(255, 255, 255, 0.85); border: 1px solid rgba(226, 232, 240, 0.7); border-radius: 999px; padding: 9px 16px; color: #6b7280; box-shadow: 0 1px 3px rgba(37, 49, 109, 0.04); }
 .cu-search-bar input { border: none; background: transparent; width: 100%; font-size: 14px; color: #1f2937; outline: none; }
 .clear-btn { border: none; background: transparent; font-size: 18px; color: #6b7280; cursor: pointer; }
-.cu-subbar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; border-bottom: 1px solid rgba(226, 232, 240, 0.6); padding-bottom: 10px; }
+.cu-subbar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; margin: 14px 0; border-bottom: 1px solid rgba(226, 232, 240, 0.6); padding-bottom: 10px; }
 .cu-views { display: flex; align-items: center; gap: 6px; background: rgba(241, 245, 249, 0.6); border: 1px solid rgba(226, 232, 240, 0.6); border-radius: 999px; padding: 3px; }
 .cu-view-tab { display: inline-flex; align-items: center; gap: 6px; background: transparent; border: none; border-radius: 999px; padding: 6px 14px; font-size: 13.5px; font-weight: 500; color: #6b7280; text-decoration: none; cursor: pointer; transition: all 0.15s ease; }
 .cu-view-tab:hover { color: #25316d; }
 .cu-view-tab.active { background: #ffffff; color: #25316d; border-bottom: none; font-weight: 600; box-shadow: 0 1px 3px rgba(37, 49, 109, 0.12); }
 .cu-actions { display: flex; align-items: center; justify-content: flex-end; gap: 8px; flex-wrap: nowrap; }
+.cu-actions .app-select { width: auto; flex: 0 0 auto; }
+.cu-actions .as-trigger { width: auto; display: inline-flex; align-items: center; height: 34px; min-height: 34px; padding: 0 12px; border-radius: 10px; font-size: 13px; white-space: nowrap; }
+.cu-me-toggle { height: 34px; padding: 0 12px; border-radius: 10px; font-size: 13px; white-space: nowrap; }
+.cu-new-task-inline { min-height: 34px; height: 34px; padding: 0 12px; border-radius: 10px; font-size: 13px; white-space: nowrap; }
+.cu-new-task-inline:hover { transform: none; }
 .cu-pill-select, .cu-pill-btn { display: inline-flex; align-items: center; gap: 6px; background: #ffffff; border: 1px solid rgba(226, 232, 240, 0.8); border-radius: 999px; padding: 7px 14px; font-size: 13px; color: #374151; cursor: pointer; transition: all 0.15s ease; box-shadow: 0 1px 2px rgba(37, 49, 109, 0.04); }
 .cu-pill-select:hover, .cu-pill-btn:hover { border-color: #c7d0e8; }
 .cu-pill-btn.active { background: #eef1fb; border-color: #b9c2e2; color: #25316d; font-weight: 600; }

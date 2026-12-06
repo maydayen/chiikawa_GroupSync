@@ -185,7 +185,7 @@ export function aggregateModuleContributions(fileRecords = []) {
   })).sort((a, b) => b.commitCount - a.commitCount)
 }
 
-export function buildMemberStats(members = [], commits = [], fileRecords = [], pullRequests = [], reviews = [], tasks = [], aliases = {}) {
+export function buildMemberStats(members = [], commits = [], fileRecords = [], pullRequests = [], reviews = [], tasks = [], aliases = {}, contributors = []) {
   const statsMap = new Map()
 
   const ensureMember = (memberName, defaults = {}) => {
@@ -252,6 +252,25 @@ export function buildMemberStats(members = [], commits = [], fileRecords = [], p
     if (!row.githubUsername && r.reviewer) row.githubUsername = r.reviewer
     row.reviews += 1
     if (r.submittedAt && (!row.lastActive || r.submittedAt > row.lastActive)) row.lastActive = r.submittedAt
+  }
+
+  const contributorCommitsByMember = new Map()
+  for (const contrib of contributors) {
+    const login = String(contrib?.username || '').trim()
+    const display = String(contrib?.memberName || login).trim()
+    if (!login && !display) continue
+    const memberName = matchGithubUserToMember(login, display, members, aliases)
+    const row = ensureMember(memberName)
+    if (!row.githubUsername && login) row.githubUsername = login
+    const prev = contributorCommitsByMember.get(memberName) || 0
+    contributorCommitsByMember.set(memberName, prev + Number(contrib?.contributions || 0))
+  }
+
+  for (const [memberName, contribTotal] of contributorCommitsByMember.entries()) {
+    const row = ensureMember(memberName)
+    if (contribTotal > row.commits) {
+      row.commits = contribTotal
+    }
   }
 
   for (const t of tasks) {
@@ -487,4 +506,141 @@ export function computeGithubCompletionPercent({ repository, uploadedLinks = [],
   if (taskAvg !== null) return Math.max(uploadedLinks.length && !repository ? 10 : 0, Math.round(taskAvg))
   if (commits.length) return Math.min(100, commits.length * 10)
   return uploadedLinks.length ? 10 : 0
+}
+
+const COMMIT_THEME_RULES = [
+  { label: 'AI & analysis features', re: /\b(ai|ilmu|gemini|rag|syncy|prompt|assistant|analysis|report)\b/i },
+  { label: 'backend & API logic', re: /\b(api|server|endpoint|route|backend|webhook|oauth|auth|login|session|token)\b/i },
+  { label: 'UI & layout updates', re: /\b(ui|page|view|css|style|layout|design|component|chart|card|dashboard|theme)\b/i },
+  { label: 'database & state management', re: /\b(db|sql|supabase|migration|schema|store|state|pinia)\b/i },
+  { label: 'automated tests', re: /\b(test|spec|assert|coverage)\b/i },
+  { label: 'bug fixes', re: /\b(fix|bug|debug|resolve|patch|hotfix|error)\b/i },
+  { label: 'documentation', re: /\b(doc|readme|guide|comment|markdown)\b/i },
+  { label: 'build & deployment config', re: /\b(deploy|railway|netlify|env|config|build|package)\b/i }
+]
+
+function cleanCommitHeadline(message) {
+  const firstLine = String(message || '').split(/\r?\n/)[0].trim()
+  if (!firstLine) return ''
+  return firstLine
+    .replace(/^\[?[A-Z]{1,5}-\d+\]?\s*[:\-]\s*/i, '')
+    .replace(/^(feat|fix|chore|docs|style|refactor|test|build|ci)(\([^)]*\))?:\s*/i, '')
+    .trim()
+}
+
+function joinNaturalList(items) {
+  if (!items.length) return ''
+  if (items.length === 1) return items[0]
+  if (items.length === 2) return `${items[0]} and ${items[1]}`
+  return `${items.slice(0, -1).join(', ')}, and ${items[items.length - 1]}`
+}
+
+function summarizeMemberCommits({ totalCommits, modules = [], commitMessages = [] }) {
+  const countLabel = `${totalCommits} ${totalCommits === 1 ? 'commit' : 'commits'}`
+  const modNames = modules.map(m => m.module).filter(Boolean)
+  const modPhrase = modNames.length ? ` across ${joinNaturalList(modNames)}` : ''
+
+  const nonMerge = commitMessages.filter(m => !/^Merge\b/i.test(m))
+  const source = nonMerge.length ? nonMerge : commitMessages
+
+  if (!source.length) {
+    return totalCommits > 0
+      ? `Contributed ${countLabel}${modPhrase} in earlier repository history.`
+      : ''
+  }
+
+  const themeCounts = new Map()
+  for (const msg of source) {
+    for (const rule of COMMIT_THEME_RULES) {
+      if (rule.re.test(msg)) {
+        themeCounts.set(rule.label, (themeCounts.get(rule.label) || 0) + 1)
+      }
+    }
+  }
+  const topThemes = [...themeCounts.entries()]
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 3)
+    .map(([label]) => label)
+
+  const seen = new Set()
+  const highlights = []
+  for (const raw of source) {
+    const cleaned = cleanCommitHeadline(raw)
+    if (!cleaned) continue
+    const key = cleaned.toLowerCase()
+    if (seen.has(key)) continue
+    seen.add(key)
+    const clipped = cleaned.length > 52 ? `${cleaned.slice(0, 49).trim()}…` : cleaned
+    highlights.push(`"${clipped}"`)
+    if (highlights.length >= 2) break
+  }
+
+  if (topThemes.length && highlights.length) {
+    return `Made ${countLabel}${modPhrase}, focusing on ${joinNaturalList(topThemes)} (e.g. ${joinNaturalList(highlights)}).`
+  }
+  if (topThemes.length) {
+    return `Made ${countLabel}${modPhrase}, focusing on ${joinNaturalList(topThemes)}.`
+  }
+  if (highlights.length) {
+    return `Made ${countLabel}${modPhrase}, including ${joinNaturalList(highlights)}.`
+  }
+  return `Made ${countLabel}${modPhrase}.`
+}
+
+/**
+ * Summarises which person worked on what modules and commit changes
+ * strictly from GitHub commit activity.
+ */
+export function buildMemberWorkSummary({
+  memberStats = [],
+  moduleRecords = [],
+  commits = [],
+  members = [],
+  aliases = {}
+} = {}) {
+  const active = memberStats.filter(m => m.commits > 0 || m.filesModified > 0)
+
+  return active
+    .map(m => {
+      const topModules = moduleRecords
+        .map(mod => {
+          const hit = mod.contributors.find(c => c.memberName === m.memberName)
+          return hit ? { module: mod.module, filesTouched: hit.filesTouched } : null
+        })
+        .filter(Boolean)
+        .sort((a, b) => b.filesTouched - a.filesTouched)
+        .slice(0, 3)
+
+      const allCommitMessages = []
+      const seenCommit = new Set()
+      const workItems = []
+      for (const c of commits) {
+        if (matchGithubUserToMember(c.authorUsername, c.author, members, aliases) !== m.memberName) continue
+        const line = String(c.message || '').split(/\r?\n/)[0].trim()
+        if (!line) continue
+        allCommitMessages.push(line)
+        if (workItems.length < 3 && !seenCommit.has(line.toLowerCase())) {
+          seenCommit.add(line.toLowerCase())
+          workItems.push(line)
+        }
+      }
+
+      const summary = summarizeMemberCommits({
+        totalCommits: m.commits,
+        modules: topModules,
+        commitMessages: allCommitMessages
+      })
+
+      return {
+        memberName: m.memberName,
+        initials: m.initials,
+        color: m.color,
+        commits: m.commits,
+        filesModified: m.filesModified,
+        modules: topModules,
+        workItems,
+        summary
+      }
+    })
+    .sort((a, b) => b.commits - a.commits || b.filesModified - a.filesModified)
 }

@@ -82,7 +82,8 @@ function formatCookie(name, value, { maxAge = 60 * 60 * 24 * 7, secure = false }
 }
 
 function isSecureRequest(req) {
-  return req?.headers?.['x-forwarded-proto'] === 'https'
+  const proto = String(req?.headers?.['x-forwarded-proto'] || '').split(',')[0].trim().toLowerCase()
+  return proto === 'https'
 }
 
 async function googleFetch(url, { token = '', method = 'GET', body = null, fetchImpl = fetch } = {}) {
@@ -270,8 +271,8 @@ function getQuery(req) {
 }
 
 function getOrigin(req) {
-  const proto = req.headers?.['x-forwarded-proto'] || 'http'
-  const host = req.headers?.['x-forwarded-host'] || req.headers?.host || '127.0.0.1:5173'
+  const proto = String(req.headers?.['x-forwarded-proto'] || 'http').split(',')[0].trim()
+  const host = String(req.headers?.['x-forwarded-host'] || req.headers?.host || '127.0.0.1:5173').split(',')[0].trim()
   return `${proto}://${host}`
 }
 
