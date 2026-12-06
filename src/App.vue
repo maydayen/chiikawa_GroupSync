@@ -729,7 +729,7 @@ async function leave() {
             :aria-expanded="showAllWorkspaces"
             @click="showAllWorkspaces = !showAllWorkspaces"
           >
-            <Icon :name="showAllWorkspaces ? 'ChevronUp' : 'ChevronDown'" :size="14" />
+            <Icon name="ChevronDown" :size="14" :class="{ 'rotate-180': showAllWorkspaces }" />
             <span class="sidebar-label">{{ showAllWorkspaces ? 'Show less' : `Show more (${hiddenWorkspaceCount})` }}</span>
           </button>
           <button type="button" class="sidebar-help" @click="openWorkspaceManager()">

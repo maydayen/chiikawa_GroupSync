@@ -359,8 +359,10 @@ body:has(.workspace-shell) {
 .team-manage{margin-top:8px;display:grid;gap:6px}
 .sidebar-team-section-label{font-size:11px;font-weight:700;letter-spacing:0.06em;text-transform:uppercase;color:#64748b;margin:22px 0 8px 0;padding-top:16px;border-top:1px solid rgba(148,163,184,0.22)}
 .sidebar-team-list{display:grid;gap:4px;padding:0 0 2px}
-.sidebar-show-more{justify-content:flex-start;font-size:.72rem;color:#64748b;border:0;background:transparent;cursor:pointer}
-.sidebar-show-more:hover{color:#2d4069}
+.sidebar-show-more{justify-content:flex-start;font-size:13.5px;color:#475569;border:none;background:transparent;padding:8px 10px;border-radius:10px;cursor:pointer}
+.sidebar-show-more:hover{color:#2d4069;background:rgba(148,163,184,0.1);border-radius:10px}
+.sidebar-show-more svg{transition:transform .15s ease}
+.sidebar-show-more svg.rotate-180{transform:rotate(180deg)}
 .sidebar-team-item{display:flex;align-items:center;gap:8px;width:100%;max-width:100%;box-sizing:border-box;overflow:hidden;padding:6px 10px;border:1px solid rgba(203,215,234,0.72);border-radius:10px;background:rgba(255,255,255,0.56);color:#2d4069;font-size:12px;font-weight:500;text-align:left;cursor:pointer;transition:background .15s ease,border-color .15s ease,color .15s ease}
 .sidebar-team-item:hover{background:rgba(255,255,255,0.92);border-color:#b7caee;color:#172650}
 .sidebar-team-item.active{background:#ffffff;border-color:#9cb8eb;color:#172650;font-weight:600;box-shadow:0 2px 6px rgba(23,38,80,0.06)}
