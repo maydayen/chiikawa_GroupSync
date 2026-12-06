@@ -1,7 +1,9 @@
 <script setup>
 import { computed, reactive, ref, watch } from 'vue'
+import { Check } from 'lucide-vue-next'
 import { useAuthStore } from '../../stores/auth'
 import { useProjectStore } from '../../stores/project'
+import { useThemeStore, readStoredPreferences, writeStoredPreferences } from '../../stores/theme'
 import { isDemoMode } from '../../services/supabase'
 import AppSelect from '../../components/AppSelect.vue'
 import './profile.css'
@@ -9,8 +11,7 @@ import Icon from '../../components/Icon.vue'
 
 const auth = useAuthStore()
 const store = useProjectStore()
-
-const PREF_KEY = 'synkita-profile-preferences'
+const themeStore = useThemeStore()
 
 const email = computed(() => auth.user?.email || '')
 const displayName = computed(() => auth.displayName || store.displayName || 'Your workspace')
@@ -27,17 +28,37 @@ const accountMeta = computed(() => {
 // Preferences persist locally per browser; they shape the workspace experience
 // without touching shared project data.
 const defaults = { timezone: 'Asia/Kuala_Lumpur', startOfWeek: 'Monday', notifications: 'all', density: 'comfortable' }
-let saved = {}
-try { saved = JSON.parse(localStorage.getItem(PREF_KEY) || '{}') } catch { saved = {} }
-const prefs = reactive({ ...defaults, ...saved })
+const saved = readStoredPreferences()
+const prefs = reactive({
+  timezone: saved.timezone || defaults.timezone,
+  startOfWeek: saved.startOfWeek || defaults.startOfWeek,
+  notifications: saved.notifications || defaults.notifications,
+  density: saved.density || defaults.density
+})
 const savedFlash = ref(false)
+const themeFlash = ref('')
+let themeFlashTimer = null
+
+function selectTheme(id) {
+  themeStore.setTheme(id)
+  themeFlash.value = `Applied ${themeStore.currentTheme.name}`
+  if (themeFlashTimer) clearTimeout(themeFlashTimer)
+  themeFlashTimer = setTimeout(() => { themeFlash.value = '' }, 2000)
+}
+
+function resetAppearanceTheme() {
+  themeStore.resetTheme()
+  themeFlash.value = 'Restored default'
+  if (themeFlashTimer) clearTimeout(themeFlashTimer)
+  themeFlashTimer = setTimeout(() => { themeFlash.value = '' }, 2000)
+}
 
 function savePreferences() {
-  try { localStorage.setItem(PREF_KEY, JSON.stringify(prefs)) } catch { /* storage optional */ }
+  writeStoredPreferences({ ...prefs, theme: themeStore.themeId })
   savedFlash.value = true
   setTimeout(() => { savedFlash.value = false }, 2200)
 }
-watch(() => ({ ...prefs }), () => { try { localStorage.setItem(PREF_KEY, JSON.stringify(prefs)) } catch { /* storage optional */ } })
+watch(() => ({ ...prefs }), () => { writeStoredPreferences({ ...prefs }) })
 
 const timezoneOptions = [
   { value: 'Asia/Kuala_Lumpur', label: 'Kuala Lumpur (MYT · UTC+8)' },
@@ -114,6 +135,159 @@ function savePassword() {
           <div class="profile-field">
             <label for="profile-workspace">Active workspace</label>
             <input id="profile-workspace" type="text" :value="store.project?.name || '—'" readonly />
+          </div>
+        </div>
+      </section>
+
+      <section class="profile-section appearance-section" aria-labelledby="profile-appearance-heading">
+        <header class="profile-section-head appearance-section-head">
+          <div>
+            <h2 id="profile-appearance-heading">Appearance</h2>
+            <p>Choose a workspace theme for this browser. Public sign-in pages keep Synkita’s original branding.</p>
+          </div>
+          <div class="appearance-head-actions">
+            <Transition name="profile-flash">
+              <span v-if="themeFlash" class="profile-saved" role="status">{{ themeFlash }}</span>
+            </Transition>
+            <button
+              type="button"
+              class="appearance-reset-btn"
+              :disabled="themeStore.isDefault"
+              @click="resetAppearanceTheme"
+            >
+              <Icon name="RotateCcw" :size="13" />
+              <span>Reset to Original Aurora</span>
+            </button>
+          </div>
+        </header>
+
+        <!-- Live workspace preview reflecting active theme CSS variables immediately -->
+        <div class="appearance-live-preview" aria-label="Live workspace theme preview">
+          <div class="live-mini-shell" aria-hidden="true">
+            <div class="live-mini-sidebar">
+              <div class="live-mini-brand">
+                <span class="live-mini-logo"></span>
+                <span class="live-mini-dot"></span>
+              </div>
+              <div class="live-mini-nav active">
+                <i></i>
+                <span></span>
+              </div>
+              <div class="live-mini-nav">
+                <i></i>
+                <span></span>
+              </div>
+              <div class="live-mini-nav">
+                <i></i>
+                <span></span>
+              </div>
+            </div>
+            <div class="live-mini-canvas">
+              <div class="live-mini-topbar">
+                <span class="live-mini-crumb"></span>
+                <span class="live-mini-cta"></span>
+              </div>
+              <div class="live-mini-cards">
+                <div class="live-mini-card primary">
+                  <span></span>
+                  <div class="live-mini-bar">
+                    <i style="width: 48%; background: #7FC9A1;"></i>
+                    <i style="width: 24%; background: #7C97C9;"></i>
+                    <i style="width: 14%; background: #D8B268;"></i>
+                  </div>
+                </div>
+                <div class="live-mini-card accent">
+                  <span></span>
+                  <b></b>
+                </div>
+              </div>
+              <div class="live-mini-rows">
+                <span></span>
+                <span></span>
+              </div>
+            </div>
+          </div>
+
+          <div class="live-preview-meta">
+            <div class="live-preview-badges">
+              <span class="live-collection-pill" :class="themeStore.currentTheme.collection">
+                {{ themeStore.currentTheme.collection === 'special' ? 'Special Edition' : 'Classic' }}
+              </span>
+              <span v-if="themeStore.isDefault" class="live-default-pill">Default</span>
+            </div>
+            <strong>{{ themeStore.currentTheme.name }}</strong>
+            <p>{{ themeStore.currentTheme.subtitle }}</p>
+            <div class="live-swatches" aria-hidden="true">
+              <i
+                v-for="(hex, idx) in themeStore.currentTheme.swatches"
+                :key="idx"
+                :style="{ background: hex }"
+              ></i>
+            </div>
+          </div>
+        </div>
+
+        <!-- Collection 1: Classic -->
+        <div class="theme-collection-group">
+          <div class="theme-collection-head">
+            <h3>Classic</h3>
+            <span>Timeless soft workspace palettes</span>
+          </div>
+          <div class="theme-grid" role="radiogroup" aria-label="Classic themes">
+            <button
+              v-for="theme in themeStore.classicThemes"
+              :key="theme.id"
+              type="button"
+              role="radio"
+              class="theme-card"
+              :class="{ selected: themeStore.themeId === theme.id }"
+              :aria-checked="themeStore.themeId === theme.id"
+              @click="selectTheme(theme.id)"
+            >
+              <span class="theme-swatch" :style="{ background: theme.previewBg }" aria-hidden="true">
+                <span v-if="theme.isDefault" class="theme-badge-default">Default</span>
+                <span v-if="themeStore.themeId === theme.id" class="theme-check-badge">
+                  <Check :size="12" :stroke-width="2.6" />
+                </span>
+              </span>
+              <span class="theme-card-copy">
+                <strong>{{ theme.name }}</strong>
+                <small>{{ theme.subtitle }}</small>
+              </span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Collection 2: Special Edition -->
+        <div class="theme-collection-group">
+          <div class="theme-collection-head">
+            <div class="theme-collection-title-row">
+              <h3>Special Edition</h3>
+              <span class="special-edition-tag">Mesh collection</span>
+            </div>
+            <span>Luminous three-tone organic mesh gradients</span>
+          </div>
+          <div class="theme-grid" role="radiogroup" aria-label="Special Edition themes">
+            <button
+              v-for="theme in themeStore.specialThemes"
+              :key="theme.id"
+              type="button"
+              role="radio"
+              class="theme-card is-special"
+              :class="{ selected: themeStore.themeId === theme.id }"
+              :aria-checked="themeStore.themeId === theme.id"
+              @click="selectTheme(theme.id)"
+            >
+              <span class="theme-swatch" :style="{ background: theme.previewBg }" aria-hidden="true">
+                <span v-if="themeStore.themeId === theme.id" class="theme-check-badge">
+                  <Check :size="12" :stroke-width="2.6" />
+                </span>
+              </span>
+              <span class="theme-card-copy">
+                <strong>{{ theme.name }}</strong>
+                <small>{{ theme.subtitle }}</small>
+              </span>
+            </button>
           </div>
         </div>
       </section>
