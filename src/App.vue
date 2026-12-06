@@ -461,6 +461,15 @@ function switchProjectById(id) {
   menu.value = false
 }
 
+// Clicking the Task distribution tab while already on /distribution must still
+// land on the Task Progress board — RouterLink skips same-route navigation, so
+// explicitly clear any analysis deep-link and reset the page stage.
+function onNavClick(path, event) {
+  if (path !== '/distribution' || route.path !== '/distribution') return
+  if (route.query.stage) router.replace({ path: '/distribution' })
+  store.distributionStage = ''
+}
+
 function goNewProject() {
   menu.value = false
   router.push('/setup?create=1')
@@ -663,7 +672,7 @@ async function leave() {
           :to="path"
           :aria-label="sidebarCollapsed ? label : undefined"
           :title="sidebarCollapsed ? label : undefined"
-          @click="menu = false"
+          @click="menu = false; onNavClick(path, $event)"
           @mouseenter="showTooltip($event, path === '/distribution' && store.late.length ? `${label} (${store.late.length})` : label)"
           @mouseleave="hideTooltip"
           @focus="showTooltip($event, path === '/distribution' && store.late.length ? `${label} (${store.late.length})` : label)"
