@@ -52,15 +52,9 @@ function pastelTint(hex){
  return '#'+[mix(r),mix(g),mix(b)].map(v=>v.toString(16).padStart(2,'0')).join('')
 }
 function blockColor(e){
- // Always render as a light pastel tint so dark block text stays readable
- return pastelTint(e.color||memberForEvent(e).color||'#7DA6F0')
-}
-function blockInk(hex){
- const clean=String(hex||'').replace('#','')
- if(clean.length!==6)return '#FFFFFF'
- const r=parseInt(clean.slice(0,2),16),g=parseInt(clean.slice(2,4),16),b=parseInt(clean.slice(4,6),16)
- const lum=(0.2126*r+0.7152*g+0.0722*b)/255
- return lum>0.58?'#162038':'#FFFFFF'
+ if(e.color)return e.color
+ const m=memberForEvent(e)
+ return pastelTint(m.color||'#7DA6F0')
 }
 
 /* ===== Task blocks on the calendar come only from Task Distribution AI blocks ===== */
@@ -179,7 +173,7 @@ function busyReason(member){const d=slotDetails.value;if(!d)return 'Unavailable'
 function closeSlotDetails(){slotDetails.value=null;slotDialog.value.close()}
 function proposeFromSlot(){const d=slotDetails.value;closeSlotDetails();openEvent(null,d.day,d.start,d.end);eventMode.value='propose'}
 function initialsFor(userId){const m=team.memberById.value[userId]||project.members.find(mm=>(mm.id||mm.name)===userId);return m?m.initials:'?'}
-function eventStyle(e){const bg=blockColor(e);return {top:(gridTop.value(minutes(e.start)))+'px',height:Math.max(24,(minutes(e.end)-minutes(e.start))/60*GRID_ROW-3)+'px',left:`calc(${e.lane/e.columns*100}% + 3px)`,width:`calc(${100/e.columns}% - 6px)`,background:bg,color:blockInk(bg)}}
+function eventStyle(e){return {top:(gridTop.value(minutes(e.start)))+'px',height:Math.max(24,(minutes(e.end)-minutes(e.start))/60*GRID_ROW-3)+'px',left:`calc(${e.lane/e.columns*100}% + 3px)`,width:`calc(${100/e.columns}% - 6px)`,background:blockColor(e),color:'#283E4D'}}
 // ---- Drag-to-reschedule & bottom-edge resize (Events grid) ----
 const drag=ref(null) // {event,mode:'move'|'resize',pointerId,originX,originY,startTop,dateIndex,startStart,startEnd,date,deltaMin,endDate,endEnd,ghost}
 const slotDetails=ref(null)
