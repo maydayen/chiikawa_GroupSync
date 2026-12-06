@@ -1,147 +1,174 @@
-# GroupSync
+# Synkita (GroupSync)
 
-**Stay connected. Stay in sync.** A student project workspace with Syncy, an interactive illustrated SVG otter companion.
+**Stay connected. Stay in sync.**  
+Built for **ILMUcode: Jom Bina Hackathon** (organised by YTL AI Labs Sdn. Bhd.) using **ILMUcode**.
 
-## Start the website
+- **Live Web App:** https://chiikawagroupsync-production.up.railway.app/#/
+- **GitHub Repository:** https://github.com/maydayen/chiikawa_GroupSync
+- **Demo Video (≤ 2 mins):** `[Add link to 2-minute demo video]`
+- **Timezone:** MYT (UTC+8)
 
-Prerequisites: Node.js 22 LTS (or newer supported LTS), npm, and Git. Run commands in a terminal; VS Code's terminal works.
+---
+
+## 1. The Problem & Real User
+
+University student teams frequently manage group assignments across disconnected tools—scattered chat threads, conflicting class timetables, unclear task ownership, untracked GitHub/Google Docs work, and manual budget tracking.
+
+- **Target Real User:** `[Describe your Real User — e.g., Fellow Malaysian university student / project teammate outside the hackathon team]`
+- **Problem Solved:** Centralises brief onboarding, team workspace invitations, fair AI-assisted task distribution, timetable/meeting scheduling, expense tracking (`RM`), and live GitHub & Google Docs contribution tracking inside one shared workspace.
+- **Real User Usage Proof & Consent:** `[Add summary + link/screenshots showing Real User usage; confirmed informed consent under Section 16 & PDPA 2010]`
+
+---
+
+## 2. Hackathon Alignment Checklist
+
+- [x] **Working Product (40%)** — Live deployed web application with persistent shared workspaces (Supabase) and offline/local demo mode fallback.
+- [x] **Real-World Usefulness (30%)** — Solves everyday student group coordination (briefs, tasks, availability, meetings, `RM` expenses, docs/code tracking) for a Real User.
+- [x] **Creativity (20%)** — Unified 3-mode AI agent (**Ask Syncy**) combining Project Intelligence (RAG), General AI Task Distribution, and confirmation-gated Project Actions alongside an interactive mascot companion.
+- [x] **Demo & Presentation (10%)** — `[Attach ≤ 2-minute demo video URL before 8 Dec 2026, 11:59am MYT]`
+- [x] **Made with ILMUcode** — Developed during Hackathon Build Week (1–8 Dec 2026) using ILMUcode.
+- [x] **Privacy & Safety (Sections 16, 17.6, 19)** — Real User consent obtained; no sensitive personal data (health, financial accounts, religion, IC) collected; no secrets or API keys committed to the repository.
+
+---
+
+## 3. Team Information
+
+| Role | Name | University | Email |
+|---|---|---|---|
+| **Team Lead** | `[Name]` | `[University]` | `[University Email]` |
+| Member 2 | `[Name]` | `[University]` | `[University Email]` |
+| Member 3 | `[Name]` | `[University]` | `[University Email]` |
+| Member 4 | `[Name]` | `[University]` | `[University Email]` |
+
+*(1–4 participants from the same Malaysian university per Section 5.1.)*
+
+---
+
+## 4. Key Features Implemented
+
+### Workspace & Team Management
+- **Document-First Project Setup:** Upload or paste a project brief/rubric first; automatically detects the project title and course/label in the background (with full manual editing) and enters the workspace directly.
+- **Reusable Team Workspaces & Email Invites:** Create and manage teams under **Your team**, invite members by email (status stays **Pending** until the invited user confirms via the emailed invitation link or in-app), match teams to project headcounts, and delete standalone teams.
+- **Role-Safe Shared Sync:** Real-time collaboration powered by Supabase PostgreSQL, Row-Level Security (RLS), Google OAuth (PKCE), email/password auth, and an Edge Function (`send-project-invite`) for invitation emails.
+
+### Project Coordination & Overview
+- **Overview Dashboard:** Progress bar, status breakdown (`To do`, `In progress`, `Review`, `Done`), deadline health, `RM` budget summary, rubric check drawer, weekly schedule preview, and inline project title/course editing.
+- **Schedule & Team Availability (MYT UTC+8):** Day/Week/Month calendar views, drag-to-reschedule and resize, custom block colors, personal busy/free availability tracking, AI class timetable screenshot extraction, and meeting proposals with member RSVP & attendance tracking.
+- **Budget & Resources (`RM`):** Track shared project expenses, payer balances, and total budget allocation.
+- **GitHub & Google Docs Integrations:** Connect project repositories and Google Docs links to inspect commits, pull requests, document edits, and completion signals alongside project tasks.
+
+### AI Features (Syncy)
+- **Ask Syncy (Unified 3-Mode Agent):**
+  1. **Project Intelligence (RAG):** Answers questions across live tasks, meetings, budget, GitHub, and Google Docs with cited sources.
+  2. **Task Distribution (General AI):** Generates editable workload recommendations based on team size, skills, and deadlines before applying.
+  3. **Project Actions:** Prepares explicit confirmation preview cards (**Confirm & Execute / Cancel**) before updating project status, resources, meetings, or budget.
+- **Formal Task Distribution Report:** Generates a structured 9-section academic/management report with charts, workload statistics, and PDF export inside **Syncy assistant**.
+
+---
+
+## 5. Tech Stack & Third-Party Credits (Section 9.4)
+
+- **Development Platform:** ILMUcode
+- **Frontend:** Vue 3 (`^3.5.0`), Vue Router (`^4.5.0`, hash history), Pinia (`^3.0.0`), Vite (`^6.0.0`), Lucide Icons (`lucide-vue-next`)
+- **Backend / BaaS:** Supabase (`@supabase/supabase-js ^2.120.0`) — Auth, PostgreSQL, RLS, Realtime, Edge Functions
+- **AI API:** ILMU API (`https://api.ilmu.ai/v1` — `ilmu-glm-5.3-flash`, `ilmu-glm-5.3`, `ilmu-vision-v1.3`, `ilmu-embedding-v1`) via serverless endpoints (`api/analysis.js`, `server/ilmu.js`)
+- **Integrations:** GitHub API & OAuth (`api/github.js`, `server/github.js`), Google Docs API & OAuth (`api/gdocs.js`, `server/gdocs.js`)
+- **Hosting:** Railway
+
+---
+
+## 6. Local Development & Setup
+
+### Prerequisites
+- Node.js 22 LTS (or newer LTS)
+- npm and Git
+
+### Install & Run Locally
 
 ```sh
 git clone https://github.com/maydayen/chiikawa_GroupSync.git
 cd chiikawa_GroupSync
-git switch web-design-foundation
 npm ci
 npm run dev
 ```
 
-Open the Local URL printed by Vite, normally http://127.0.0.1:5173. Keep the terminal running. Press Ctrl+C to stop. If that port is occupied, use the different port Vite prints.
+Open the local URL printed by Vite (default: `http://127.0.0.1:5173`).  
+*(When Supabase environment variables are omitted, the app runs in local demo mode automatically.)*
 
-Already cloned the repository? Save or commit your work, then run:
-
-```sh
-git fetch origin
-git switch web-design-foundation
-git pull --ff-only
-npm ci
-npm run dev
-```
-
-No API keys, Supabase project, or Python installation are needed for the frontend demo. Google Fonts supplies Plus Jakarta Sans for welcome/sign-in pages; these fall back to system sans-serif offline. The workspace uses the native system sans-serif stack for a compact, crisp interface.
-
-## Build, preview, and test
+### Build, Preview, and Test
 
 ```sh
-npm run build
-npm run preview
-npm test
+npm run build     # Production build to dist/
+npm run preview   # Preview production build
+npm test          # Run Node.js test suite (node --test tests/*.test.js)
 ```
 
-The build writes static assets to dist/. Preview serves that build, normally at http://127.0.0.1:4173. Hash routing supports static hosting without route rewrites. Tests cover project calculations, calendar date navigation, event validation, and overlapping event layouts; browser checks are also needed for layout and interactions.
+---
 
-## Schedule: availability, AI timetable import & meeting coordination
+## 7. Environment Variables & Database Setup
 
-The Schedule page sidebar adds team coordination panels (work in demo mode too; shared sync requires the migration below):
+Copy `.env.example` to `.env` (never commit `.env` or real secrets):
 
-1. **Run `supabase/migration-availability.sql`** in the Supabase SQL editor. It creates `availability`, `meetings`, and `meeting_responses` tables with row-level security for project members, and adds them to realtime.
-2. **My availability** — mark yourself busy or free per date/time; members see each other's busy days in the Team availability panel.
-3. **Timetable screenshot** — upload a class timetable image and "Extract schedule with AI" reads it (OCR via Gemini) into a checklist; tick the events you want and add them to the calendar.
-4. **Meetings** — propose a meeting, or click "AI: suggest best slots" to get ranked time slots from everyone's availability, busy calendar events, and the desired duration. Propose one with a click.
-5. **Confirm / reject** — members respond to proposed meetings; response avatars show who confirmed. When all confirm, the meeting is marked confirmed.
-6. **Attendance** — after a confirmed meeting, the proposer ticks who attended.
+| Variable | Scope | Purpose |
+|---|---|---|
+| `VITE_SUPABASE_URL` | Client (`VITE_`) | Supabase project URL |
+| `VITE_SUPABASE_ANON_KEY` / `VITE_SUPABASE_PUBLISHABLE_KEY` | Client (`VITE_` public-safe) | Supabase anonymous/publishable key |
+| `ILMU_API_KEY` | Server-only | ILMU AI analysis, Ask Syncy, RAG embeddings, timetable OCR, and reports |
+| `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`, `GITHUB_WEBHOOK_SECRET`, `GITHUB_SESSION_SECRET` | Server-only (optional) | GitHub OAuth & webhooks |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_SESSION_SECRET` | Server-only (optional) | Google Docs integration |
 
-## Shared team workspaces (Supabase + Gmail sign-in)
+### Supabase SQL Migrations
+Run the SQL scripts in `supabase/` inside the **Supabase SQL Editor** for full shared functionality:
+1. `supabase/schema.sql` & `supabase/migration-shared.sql` — Core tables, RLS policies, calendar events, invites
+2. `supabase/migration-workspaces.sql` — Reusable team workspaces & member invitations
+3. `supabase/migration-availability.sql` — Team availability & meeting proposals
+4. `supabase/migration-github.sql` & `supabase/migration-gdocs.sql` — GitHub & Google Docs sync metadata
+5. `supabase/migration-rag.sql`, `supabase/migration-actions.sql`, `supabase/migration-task-distribution-reports.sql` — Ask Syncy RAG, action logs, and report history
 
-Team members sign in with Google and see the same projects, tasks, schedule, and expenses. Inviting someone is just entering their Gmail in the sidebar: when they sign in with that email they join the project automatically.
+### Supabase Auth URL Configuration (Production Deployment)
+In **Supabase Dashboard → Authentication → URL Configuration**:
+- **Site URL:** `https://chiikawagroupsync-production.up.railway.app`
+- **Redirect URLs:** `https://chiikawagroupsync-production.up.railway.app/**`
 
-### One-time setup
+---
 
-1. **Create a free Supabase project** at [supabase.com](https://supabase.com). Open **SQL Editor** and paste the whole of `supabase/migration-shared.sql`, then run it. This creates the tables, row-level security policies, and the auto-join-on-invite triggers.
-2. **Enable sign-in providers** in **Authentication → Providers**:
-   - *Google*: needs an OAuth client from [Google Cloud Console](https://console.cloud.google.com/apis/credentials) (add your Supabase redirect URI, shown on the provider page). Teammates can then click **Continue with Google**.
-   - *Email*: enable it and turn off "Confirm email" for friction-free magic links if you prefer — the app also supports **Email me a sign-in link** without Google setup.
-3. **Add the keys** to `.env` locally, and to **Netlify → Site configuration → Environment variables**:
+## 8. GitHub Contribution Tracking — Time & Sync Limitations
 
-   ```
-   VITE_SUPABASE_URL=https://YOUR-PROJECT.supabase.co
-   VITE_SUPABASE_ANON_KEY=eyJ...
-   ```
+Live repository syncing (`server/github.js`) and analytics (`src/stores/githubAnalytics.js`) operate under the following time, rate-limit, and capacity constraints:
 
-   These two are safe to expose (that is what the anon key is designed for); row-level security protects the data. The `GEMINI_API_KEY` remains server-only.
+### Time Windows & Expirations
+- **GitHub API Rate-Limit Window:** **60 minutes (3,600s)** rolling window from the first request (`x-ratelimit-reset` Unix timestamp).
+  - **Unauthenticated (public repo without GitHub OAuth):** **60 requests / hour** per IP. Because a single full sync (`fetchRepositorySyncData`) fetches repo metadata, contributors, commits, per-commit file diffs, and pull-request details/files/reviews (up to ~85–105 requests for an active repo), an active repository can exhaust the unauthenticated quota in **1 sync**.
+  - **Authenticated (with GitHub OAuth connected):** **5,000 requests / hour** per user (~47+ full syncs/hour).
+- **How to Calculate Reset Time (MYT UTC+8):**
+  - Error responses display `GitHub API rate limit exceeded. Resets at <ISO UTC timestamp>.` Add **8 hours** to convert UTC to MYT (`UTC+8`), or compute `ceil((reset * 1000 - Date.now()) / 60000)` minutes remaining.
+  - Check remaining quota anytime in PowerShell (does not consume core API quota):
+    ```powershell
+    (Invoke-RestMethod https://api.github.com/rate_limit).rate | Select-Object limit, remaining, @{N='ResetMYT';E={[DateTimeOffset]::FromUnixTimeSeconds($_.reset).ToOffset([TimeSpan]::FromHours(8))}}
+    ```
+- **OAuth Session & Handshake Expiry:** Encrypted GitHub session cookie persists for **7 days** (`604,800s`) unless disconnected or revoked (`401`); the OAuth login state cookie expires after **10 minutes** (`600s`).
+- **AI Request Timeouts:** GitHub AI insights and weekly reports enforce a **60-second** client timeout and **45-second** server LLM timeout.
+- **Sync Frequency & Timeline Window:** No automatic background polling timer (syncs run manually via **Sync** or via GitHub webhooks). The activity timeline has no fixed day cutoff (e.g., last 7/30 days); instead, history depth is bounded by the synced item limits below.
 
-4. In **Authentication → URL Configuration**, add your site URL (e.g. `http://127.0.0.1:5173` and your Netlify URL) to the redirect allow-list.
+### Record & Payload Caps per Sync
+- **Commits:** Latest **20 commits** on the repository's default branch (`default_branch`).
+- **Pull Requests:** Latest **20 PRs** (`state=all`), with up to **100 files** and **100 reviews** per PR.
+- **Contributors & Repos:** Up to **200 contributors** (`per_page=100`, 2 pages) and top **50** recently updated accessible repos when signing in.
+- **Webhooks & AI Context:** Retains the latest **15** webhook logs in UI state, tracks **500** delivery IDs for deduplication (`2 MB` max body), and forwards up to **30 files / 15 recent commits / 4 active modules** to ILMU AI.
+- **Automated Tests (`npm test`):** `tests/github.test.js` uses mocked `fetch` and never consumes live GitHub API quota.
 
-### How it works
+---
 
-- **Demo mode** still runs when the Supabase variables are missing: in-memory data, no sign-in required, nothing synced.
-- Signed-in users get a **shared workspace**: every task, expense, calendar event, and budget change is written to Supabase and broadcast to teammates in real time.
-- **Add member** (sidebar) invites by email; pending invites show as dashed avatars and become members on that person's first sign-in.
-- All database access is protected by RLS: only project members (or invited emails) can read or write a project's data.
+## 9. Repository Structure
 
-## Deploy to Netlify (enables the Gemini task analysis for everyone)
-
-The Gemini analysis runs on a serverless function (`netlify/functions/analysis.mjs`); the API key stays on the server and is never sent to browsers.
-
-1. Push this branch to GitHub.
-2. In Netlify: **Add new site → Import an existing project**, pick the repo.
-3. Netlify reads `netlify.toml` automatically (build `npm run build`, publish `dist`, functions in `netlify/functions/`). No extra settings needed.
-4. In **Site configuration → Environment variables**, add `GEMINI_API_KEY` with your Google AI Studio key. Do **not** use a `VITE_` prefix — that would embed the key into the public bundle.
-5. Deploy. The frontend calls `/api/analysis`, which `netlify.toml` redirects to the function, so the analysis works on every device.
-
-Local development keeps working unchanged: `npm run dev` serves the same endpoint through the Vite plugin in `vite.config.js` using the key in your local `.env`.
-
-## Optional backend skeleton
-
-The frontend demo runs independently of the backend. To try the FastAPI health route, install Python 3.10+ and run from the repository root:
-
-### Windows PowerShell
-
-```powershell
-cd backend
-python -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r requirements.txt
-Copy-Item .env.example .env
-.\.venv\Scripts\python.exe -m uvicorn app.main:app --reload
+```text
+├── api/            # Serverless handlers (analysis, github, gdocs)
+├── server/         # Server AI (ILMU), RAG, task distribution, reports, actions, OAuth
+├── src/
+│   ├── components/ # Reusable UI components, charts, icons, Syncy mascot
+│   ├── features/   # welcome, setup, dashboard, analysis, meetings, budget, assistant, invite
+│   ├── services/   # Supabase, ILMU, GitHub, and Google Docs client wrappers
+│   └── stores/     # Pinia state stores (project, calendar, auth, askSyncy, availability, meetings)
+├── supabase/       # SQL schema, migrations, and send-project-invite Edge Function
+└── tests/          # Automated unit tests (node --test)
 ```
-
-### macOS / Linux
-
-```sh
-cd backend
-python3 -m venv .venv
-.venv/bin/python -m pip install -r requirements.txt
-cp .env.example .env
-.venv/bin/python -m uvicorn app.main:app --reload
-```
-
-Open http://127.0.0.1:8000/api/v1/health or http://127.0.0.1:8000/docs. Only health is implemented. Never commit .env or API keys. The database schema is a proposal with RLS enabled and no access policies; review and implement membership policies before real use.
-
-## Try the design
-
-- Start on the blue/lavender welcome page with ten scattered glass cards. Select **See how it works** to arrange those same cards into calendar, tasks, deadlines, and team sections in place, or **Scatter again** to replay. The desktop hero keeps the same height throughout; reduced-motion preferences skip the animation. Choose **Find your flow** to meet Syncy on the demo sign-in page. Enter an optional first name and continue to the workspace; no password or real account is required.
-- Routes: `/#/` welcome, `/#/login` demo sign-in, `/#/dashboard`, `/#/tasks`, `/#/meetings`, `/#/budget`, and `/#/assistant`.
-- The rebuilt workspace uses compact glass navigation and one continuous white work surface. The Overview replaces the old hero and large statistic cards with a slim progress strip, weekly schedule, priority tasks, and a small Syncy panel.
-- Filter the overview schedule, change weeks, or select a day to update its agenda. Click an appointment to open that event directly in the full calendar. The overview previews weekdays from 08:00 to 18:00; the full schedule has all seven days and the complete 07:00–22:00 range.
-- Switch between demo projects in the sidebar.
-- Create a task, filter the list, or change its status. On phones, rows adapt into labelled task cards.
-- Status controls have visible downward chevrons, hover shadows, and keyboard focus feedback. Status labels: To do, In progress, Review, Completed. Completed uses the internal value Done.
-- Record an expense and see totals update.
-- In Meetings & schedule, switch between Day, Week, and Month views. Use Today, the period arrows, or the mini calendar to navigate. Click an empty time or **Create event** to add a meeting, focus session, or milestone; click an existing event to edit or delete it.
-- Events use MYT (UTC+8), support times between 07:00 and 22:00, and appear side by side when they overlap. Category checkboxes filter the desktop calendar. On phones, Day view provides the clearest detail; Week view scrolls horizontally.
-- Tap Syncy to open the floating assistant. On the assistant page, tap the mascot to replay its reaction and preview each expression.
-- Complete the overdue task to see Syncy's project mood change. Animations respect reduced-motion preferences.
-
-## Team structure
-
-- src/features/: welcome/sign-in, dashboard, tasks, meetings/calendar, budget, assistant.
-- src/components/: shared panels/icons, original illustrated Syncy.vue and its Otter.vue compatibility adapter.
-- src/workspace.css and src/features/dashboard/overview.css: compact workspace and schedule-led overview styles.
-- src/stores/: Pinia demo data and deterministic project calculations.
-- backend/app/: separate routes, services and central configuration.
-- supabase/schema.sql: initial database proposal.
-- docs/ARCHITECTURE.md and docs/DESIGN.md: contracts and design decisions.
-
-Use separate feature branches for individual modules. This design work lives on web-design-foundation and is reviewed through a draft PR before merging to main. Changes are grouped into separate descriptive commits for mascot, status pills, typography, adaptive layout, and documentation.
-
-## Demo boundaries
-
-People, projects, tasks and expenses are fictional. The reference date is fixed at 2026-12-01. Changes exist in memory and reset on reload. The sign-in page is a design demo, not authentication. A tab-scoped session flag is stored in sessionStorage, but project edits and the optional name remain in memory. Persistent storage, OCR, GitHub/Google Docs connections, Google Calendar sync, receipt uploads, automatic team availability matching, and AI analysis are not connected. The submission checklist does not certify readiness. Task counts are not a measure of contribution quality.

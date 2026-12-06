@@ -7,7 +7,7 @@ import {
   syncGoogleDocument,
   getGoogleOAuthStartUrl
 } from '../services/gdocs.js'
-import { requestDocsInsights, requestWeeklyDocsReport } from '../services/gemini.js'
+import { requestDocsInsights, requestWeeklyDocsReport } from '../services/ilmuService.js'
 import {
   STANDARD_SECTIONS,
   diffSnapshots,

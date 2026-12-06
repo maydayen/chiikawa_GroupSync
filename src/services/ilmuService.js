@@ -2,8 +2,9 @@ import { supabase, isDemoMode } from './supabase.js'
 
 const API_BASE = String(import.meta.env?.VITE_API_BASE_URL || '').replace(/\/$/, '')
 const ANALYSIS_ENDPOINT = `${API_BASE}/api/analysis`
+const DEFAULT_CLIENT_TIMEOUT_MS = 60000
 
-async function postAnalysis(payload) {
+async function buildAuthHeaders() {
   const headers = { 'Content-Type': 'application/json' }
   if (!isDemoMode && supabase) {
     try {
@@ -12,16 +13,33 @@ async function postAnalysis(payload) {
       if (token) headers.Authorization = `Bearer ${token}`
     } catch { /* Fall back without bearer token if session lookup fails */ }
   }
+  return headers
+}
+
+/**
+ * Centralised frontend client boundary for all ILMU-powered analysis endpoints.
+ * Keeps ILMU_API_KEY strictly on the server and enforces timeouts and error parsing.
+ */
+async function postAnalysis(payload, { timeoutMs = DEFAULT_CLIENT_TIMEOUT_MS } = {}) {
+  const headers = await buildAuthHeaders()
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), timeoutMs)
 
   let response
   try {
     response = await fetch(ANALYSIS_ENDPOINT, {
       method: 'POST',
       headers,
-      body: JSON.stringify(payload)
+      body: JSON.stringify(payload),
+      signal: controller.signal
     })
-  } catch {
-    throw new Error('Could not reach the analysis server. Please check your connection and try again.')
+  } catch (err) {
+    if (err?.name === 'AbortError') {
+      throw new Error('The AI request timed out. Please try again.')
+    }
+    throw new Error('Could not reach the ILMU analysis server. Please check your connection and try again.')
+  } finally {
+    clearTimeout(timer)
   }
 
   let data = null
