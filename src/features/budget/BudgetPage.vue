@@ -58,7 +58,15 @@ const memberItems=computed(()=>{
  const spent=new Map()
  for(const e of filteredExpenses.value){spent.set(e.owner,(spent.get(e.owner)||0)+e.amount)}
  const PALETTE={Sarah:'#FCA5A5',You:'#818CF8',Marcus:'#FCD34D',Amelia:'#6EE7B7'}
- return s.members.map((m)=>({label:m.name,value:spent.get(m.name)||0,color:PALETTE[m.name]||m.color||'#64748B'})).sort((a,b)=>b.value-a.value)
+ // Distinct fallback palette so two members never render identical bar colors
+ const FALLBACK=['#818CF8','#34D399','#FBBF24','#F87171','#A78BFA','#22D3EE','#FB923C','#F472B6']
+ const usedColors=new Set()
+ return s.members.map((m)=>{
+  let color=PALETTE[m.name]||m.color||''
+  if(!color||usedColors.has(color))color=FALLBACK.find(c=>!usedColors.has(c))||FALLBACK[usedColors.size%FALLBACK.length]
+  usedColors.add(color)
+  return {label:m.name,value:spent.get(m.name)||0,color}
+ }).sort((a,b)=>b.value-a.value)
 })
 
 /* ===== Equal split settlement ===== */const equalShare=computed(()=>s.members.length?s.spent/s.members.length:0)
