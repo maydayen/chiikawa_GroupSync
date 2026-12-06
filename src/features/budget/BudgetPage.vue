@@ -58,7 +58,15 @@ const memberItems=computed(()=>{
  const spent=new Map()
  for(const e of filteredExpenses.value){spent.set(e.owner,(spent.get(e.owner)||0)+e.amount)}
  const PALETTE={Sarah:'#FCA5A5',You:'#818CF8',Marcus:'#FCD34D',Amelia:'#6EE7B7'}
- return s.members.map((m)=>({label:m.name,value:spent.get(m.name)||0,color:PALETTE[m.name]||m.color||'#64748B'})).sort((a,b)=>b.value-a.value)
+ // Distinct fallback palette so two members never render identical bar colors
+ const FALLBACK=['#818CF8','#34D399','#FBBF24','#F87171','#A78BFA','#22D3EE','#FB923C','#F472B6']
+ const usedColors=new Set()
+ return s.members.map((m)=>{
+  let color=PALETTE[m.name]||m.color||''
+  if(!color||usedColors.has(color))color=FALLBACK.find(c=>!usedColors.has(c))||FALLBACK[usedColors.size%FALLBACK.length]
+  usedColors.add(color)
+  return {label:m.name,value:spent.get(m.name)||0,color}
+ }).sort((a,b)=>b.value-a.value)
 })
 
 /* ===== Equal split settlement ===== */const equalShare=computed(()=>s.members.length?s.spent/s.members.length:0)
@@ -87,10 +95,19 @@ const filterOptions=computed(()=>{
 
 /* ===== Expense log ===== */
 const quickCategory=ref('')
+const sortOrder=ref('date') // 'date' | 'price' | 'name'
+const sortOptions=[
+ { value: 'date', label: 'Newest first' },
+ { value: 'price', label: 'Price: high → low' },
+ { value: 'name', label: 'Name: A → Z' }
+]
 const logExpenses=computed(()=>{
  let list=filteredExpenses.value
  if(quickCategory.value)list=list.filter(e=>categoryOf(e)===quickCategory.value)
- return [...list].sort((a,b)=>b.date.localeCompare(a.date))
+ if(sortOrder.value==='price')list=[...list].sort((a,b)=>b.amount-a.amount)
+ else if(sortOrder.value==='name')list=[...list].sort((a,b)=>a.name.localeCompare(b.name,undefined,{sensitivity:'base'}))
+ else list=[...list].sort((a,b)=>b.date.localeCompare(a.date))
+ return list
 })
 function remove(expense){if(editingId.value===expense.id)cancel();s.removeExpense(expense.id)}
 
@@ -197,6 +214,7 @@ function openReceipt(expense){if(expense.receiptData)window.open(expense.receipt
  <header class="log-header">
   <h2>Recorded expenses</h2>
   <span v-if="hasFilter||quickCategory" class="filter-pill"><Icon name="ListTodo" :size="13"/>{{[activeCategory,activeOwner,quickCategory].filter(Boolean).join(' + ')}}<button class="filter-clear" @click="clearFilters();quickCategory=''">Clear filter</button></span>
+  <AppSelect v-model="sortOrder" aria-label="Sort expenses" compact :options="sortOptions" />
   <AppSelect v-model="quickCategory" aria-label="Quick category filter" compact :options="[{ value: '', label: 'All categories' }, ...filterOptions.map((c) => ({ value: c, label: c }))]" />
  </header>
  <div class="table-wrap"><table>
