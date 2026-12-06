@@ -14,7 +14,7 @@ import {
   handleGithubPayload,
   handleNodeGithubRequest
 } from '../server/github.js'
-import { handleAnalysisPayload } from '../server/gemini.js'
+import { handleAnalysisPayload } from '../server/ilmu.js'
 import {
   extractTaskCodes,
   matchGithubUserToMember,
@@ -156,6 +156,7 @@ test('fetchRepositorySyncData retrieves paginated commits, files, PRs, reviews, 
   })
 
   assert.equal(synced.repository.fullName, 'org/app')
+  assert.equal(synced.repository.totalCommits, 4)
   assert.equal(synced.commits.length, 2)
   assert.equal(synced.fileChanges.length, 2)
   assert.equal(synced.pullRequests.length, 1)
@@ -184,9 +185,11 @@ test('multi-contributor file tracking, member matching, PR statuses, and non-aut
   assert.equal(homeJs.contributors.length, 3)
   assert.deepEqual(homeJs.contributors.map(c => c.memberName).sort(), ['Amelia', 'Sarah', 'You'])
 
-  const stats = buildMemberStats(members, demo.commits, files, demo.pullRequests, demo.reviews, [], aliases)
+  const stats = buildMemberStats(members, demo.commits, files, demo.pullRequests, demo.reviews, [], aliases, demo.contributors)
   const sarah = stats.find(m => m.memberName === 'Sarah')
   assert.equal(sarah.reviews, 2)
+  assert.equal(sarah.commits, 2)
+  assert.equal(stats.find(m => m.memberName === 'Amelia').commits, 6)
 
   assert.equal(mapPullRequestStatus({ state: 'open', merged_at: '2026-12-03T00:00:00Z' }), 'Merged')
   assert.equal(mapPullRequestStatus({ state: 'closed' }), 'Closed')
@@ -284,18 +287,18 @@ test('webhook signature verification, deduplication, normalization, and unauthor
 })
 
 test('AI GitHub insights and weekly report require server API key and validate payload', async () => {
-  const prevKey = process.env.GEMINI_API_KEY
-  delete process.env.GEMINI_API_KEY
+  const prevKey = process.env.ILMU_API_KEY
+  delete process.env.ILMU_API_KEY
   try {
     await assert.rejects(
       () => handleAnalysisPayload({ action: 'github-insights', question: 'Who worked on auth?' }),
-      err => err.status === 500 && /GEMINI_API_KEY/.test(err.message)
+      err => err.status === 500 && /ILMU_API_KEY/.test(err.message)
     )
     await assert.rejects(
       () => handleAnalysisPayload({ action: 'github-report', githubContext: {} }),
-      err => err.status === 500 && /GEMINI_API_KEY/.test(err.message)
+      err => err.status === 500 && /ILMU_API_KEY/.test(err.message)
     )
   } finally {
-    if (prevKey !== undefined) process.env.GEMINI_API_KEY = prevKey
+    if (prevKey !== undefined) process.env.ILMU_API_KEY = prevKey
   }
 })

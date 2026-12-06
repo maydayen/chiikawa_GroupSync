@@ -285,7 +285,15 @@ async function githubFetch(url, { token = '', fetchImpl = fetch } = {}) {
 
   const link = res.headers.get('link') || ''
   const nextMatch = link.match(/<([^>]+)>;\s*rel="next"/)
-  return { data, nextUrl: nextMatch ? nextMatch[1] : null, rateLimit }
+  const lastMatch = link.match(/<([^>]+)>;\s*rel="last"/)
+  let lastPage = null
+  if (lastMatch) {
+    try {
+      const pageNum = Number(new URL(lastMatch[1]).searchParams.get('page'))
+      if (Number.isFinite(pageNum) && pageNum > 0) lastPage = pageNum
+    } catch { /* ignore invalid Link URL */ }
+  }
+  return { data, nextUrl: nextMatch ? nextMatch[1] : null, lastPage, rateLimit }
 }
 
 async function githubFetchPaginated(initialUrl, { token = '', maxPages = 3, fetchImpl = fetch } = {}) {
@@ -293,14 +301,16 @@ async function githubFetchPaginated(initialUrl, { token = '', maxPages = 3, fetc
   let url = initialUrl
   let page = 0
   let rateLimit = null
+  let lastPage = null
   while (url && page < maxPages) {
     const res = await githubFetch(url, { token, fetchImpl })
     rateLimit = res.rateLimit
+    if (res.lastPage) lastPage = res.lastPage
     if (Array.isArray(res.data)) items.push(...res.data)
     url = res.nextUrl
     page += 1
   }
-  return { items, rateLimit }
+  return { items, lastPage, rateLimit }
 }
 
 export async function fetchRepositorySyncData(repoInput, { token = '', fetchImpl = fetch } = {}) {
@@ -436,6 +446,13 @@ export async function fetchRepositorySyncData(repoInput, { token = '', fetchImpl
     }
   }
 
+  const contributorCommitsTotal = contribRes.items.reduce(
+    (sum, c) => sum + Number(c?.contributions || 0),
+    0
+  )
+  const estimatedMinCommitCount = commitsRes.lastPage > 2 ? (commitsRes.lastPage - 1) * 20 + 1 : 0
+  const totalCommits = Math.max(commits.length, contributorCommitsTotal, estimatedMinCommitCount)
+
   return {
     repository: {
       owner: repoMeta.owner?.login || owner,
@@ -444,6 +461,7 @@ export async function fetchRepositorySyncData(repoInput, { token = '', fetchImpl
       visibility: repoMeta.private ? 'private' : (repoMeta.visibility || 'public'),
       defaultBranch,
       contributorCount: contribRes.items.length,
+      totalCommits,
       updatedAt: repoMeta.updated_at || repoMeta.pushed_at || new Date().toISOString(),
       htmlUrl: repoMeta.html_url || `https://github.com/${owner}/${repo}`
     },

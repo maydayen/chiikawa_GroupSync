@@ -184,7 +184,7 @@ export function aggregateModuleContributions(fileRecords = []) {
   })).sort((a, b) => b.commitCount - a.commitCount)
 }
 
-export function buildMemberStats(members = [], commits = [], fileRecords = [], pullRequests = [], reviews = [], tasks = [], aliases = {}) {
+export function buildMemberStats(members = [], commits = [], fileRecords = [], pullRequests = [], reviews = [], tasks = [], aliases = {}, contributors = []) {
   const statsMap = new Map()
 
   const ensureMember = (memberName, defaults = {}) => {
@@ -251,6 +251,25 @@ export function buildMemberStats(members = [], commits = [], fileRecords = [], p
     if (!row.githubUsername && r.reviewer) row.githubUsername = r.reviewer
     row.reviews += 1
     if (r.submittedAt && (!row.lastActive || r.submittedAt > row.lastActive)) row.lastActive = r.submittedAt
+  }
+
+  const contributorCommitsByMember = new Map()
+  for (const contrib of contributors) {
+    const login = String(contrib?.username || '').trim()
+    const display = String(contrib?.memberName || login).trim()
+    if (!login && !display) continue
+    const memberName = matchGithubUserToMember(login, display, members, aliases)
+    const row = ensureMember(memberName)
+    if (!row.githubUsername && login) row.githubUsername = login
+    const prev = contributorCommitsByMember.get(memberName) || 0
+    contributorCommitsByMember.set(memberName, prev + Number(contrib?.contributions || 0))
+  }
+
+  for (const [memberName, contribTotal] of contributorCommitsByMember.entries()) {
+    const row = ensureMember(memberName)
+    if (contribTotal > row.commits) {
+      row.commits = contribTotal
+    }
   }
 
   for (const t of tasks) {

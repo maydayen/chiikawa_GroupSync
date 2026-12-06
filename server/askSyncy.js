@@ -1,5 +1,4 @@
-import { GoogleGenAI } from '@google/genai'
-import { createWithFallback, getServerApiKey, HttpError, parseJsonResponse } from './gemini.js'
+import { createChatCompletionWithFallback, HttpError, parseJsonResponse } from './ilmu.js'
 import { createUserSupabaseClient, runRagAssistant, SYNCKITA_PLATFORM_GUIDE } from './rag.js'
 import { runTaskDistributionAssistant } from './taskDistribution.js'
 import { prepareProjectAction } from './actions.js'
@@ -139,14 +138,14 @@ export async function classifyAskSyncyIntent(message, { history = [], apiKey } =
   const fast = classifyIntentDeterministic(message)
   if (fast) return fast
 
-  const ai = new GoogleGenAI({ apiKey: getServerApiKey(apiKey), apiVersion: 'v1beta' })
   const recent = (Array.isArray(history) ? history : [])
     .slice(-4)
     .map(m => `${m.role === 'user' ? 'User' : 'Syncy'}: ${String(m.text || m.content || '').slice(0, 220)}`)
     .join('\n')
 
-  const interaction = await createWithFallback(ai, {
-    system_instruction: [
+  const completion = await createChatCompletionWithFallback({
+    apiKey,
+    systemInstruction: [
       'Classify the user request for Ask Syncy into one intent:',
       '- PROJECT_INFORMATION: Asking factual questions about project details, existing assignees, task counts, overdue items, deadlines, budget, meetings, GitHub, or Google Docs.',
       '- TASK_DISTRIBUTION: Asking to distribute, allocate, assign, reassign, rebalance, divide tasks across members, or generate a task allocation plan.',
@@ -156,11 +155,12 @@ export async function classifyAskSyncyIntent(message, { history = [], apiKey } =
       '- AMBIGUOUS: Request is too vague to determine safely.',
       'CRITICAL: Reading data (e.g. "How much is our budget?", "Who is assigned to Task X?", "What links are connected?") is PROJECT_INFORMATION, NOT PROJECT_ACTION.'
     ].join('\n'),
-    input: `${recent ? `Recent context:\n${recent}\n\n` : ''}User message: ${String(message || '').trim()}`,
-    response_format: INTENT_SCHEMA
+    prompt: `${recent ? `Recent context:\n${recent}\n\n` : ''}User message: ${String(message || '').trim()}`,
+    responseFormat: INTENT_SCHEMA,
+    temperature: 0.1
   })
 
-  const parsed = parseJsonResponse(interaction.output_text)
+  const parsed = parseJsonResponse(completion.outputText)
   const intent = INTENTS[parsed.intent] || INTENTS.PROJECT_INFORMATION
   return {
     intent,
@@ -171,26 +171,27 @@ export async function classifyAskSyncyIntent(message, { history = [], apiKey } =
 }
 
 export async function runGeneralConversation({ message, history = [], apiKey }) {
-  const ai = new GoogleGenAI({ apiKey: getServerApiKey(apiKey), apiVersion: 'v1beta' })
   const platformSummary = SYNCKITA_PLATFORM_GUIDE.map(d => `${d.title}:\n${d.content}`).join('\n\n')
   const recent = (Array.isArray(history) ? history : [])
     .slice(-6)
     .map(m => `${m.role === 'user' ? 'User' : 'Ask Syncy'}: ${String(m.text || m.content || '').slice(0, 350)}`)
     .join('\n')
 
-  const interaction = await createWithFallback(ai, {
-    system_instruction: [
+  const completion = await createChatCompletionWithFallback({
+    apiKey,
+    systemInstruction: [
       'You are Ask Syncy, the friendly and concise AI project companion in SyncKita.',
       'Answer greetings warmly or explain SyncKita platform features accurately using the platform reference below.',
       'Do not invent live project numbers in general conversation mode; if the user wants live project numbers, offer to look up their project data.',
       '',
       platformSummary
     ].join('\n'),
-    input: `${recent ? `Recent messages:\n${recent}\n\n` : ''}User: ${String(message || '').trim()}`
+    prompt: `${recent ? `Recent messages:\n${recent}\n\n` : ''}User: ${String(message || '').trim()}`,
+    temperature: 0.6
   })
 
   return {
-    reply: String(interaction.output_text || 'Hi! I am Syncy. Ask me about your project status, GitHub/Google Docs activity, or ask me to propose a fair task distribution.').trim(),
+    reply: String(completion.outputText || 'Hi! I am Syncy. Ask me about your project status, GitHub/Google Docs activity, or ask me to propose a fair task distribution.').trim(),
     sources: [
       {
         id: 'platform-guide',

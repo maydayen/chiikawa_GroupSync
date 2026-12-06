@@ -1,5 +1,4 @@
-import { GoogleGenAI } from '@google/genai'
-import { createWithFallback, getServerApiKey, HttpError, parseJsonResponse } from './gemini.js'
+import { createChatCompletionWithFallback, getServerApiKey, HttpError, parseJsonResponse } from './ilmu.js'
 import { fetchLiveProjectSnapshot } from './rag.js'
 
 const REPORT_NARRATIVE_SCHEMA = {
@@ -632,21 +631,24 @@ export async function generateTaskDistributionReport({
 
   if (resolvedKey) {
     try {
-      const ai = aiOverride || new GoogleGenAI({ apiKey: resolvedKey, apiVersion: 'v1beta' })
-      const interaction = await createWithFallback(ai, {
-        system_instruction: [
-          'You are writing a formal academic and business Task Distribution Report for SyncKita.',
-          'Use clear, objective, third-person professional prose suitable for university coursework documentation and formal progress reviews.',
-          'STRICT DATA INTEGRITY RULES:',
-          '1. Quote ONLY names, counts, hours, dates, and statuses present in the provided AUDITED_REPORT_CONTEXT JSON.',
-          '2. NEVER fabricate or assume member skills, availability, or task durations when they are listed as "Not recorded" or in `missingInformation`.',
-          '3. Clearly distinguish pending AI recommendations and user-modified items from confirmed board assignments.',
-          '4. Explicitly reference `missingInformation` items in your overview, skill, timeline, and risk narratives.'
-        ].join('\n'),
-        input: `AUDITED_REPORT_CONTEXT:\n${JSON.stringify(ctx, null, 2)}`,
-        response_format: REPORT_NARRATIVE_SCHEMA
-      })
-      const parsed = parseJsonResponse(interaction.output_text)
+      const completion = typeof aiOverride === 'function'
+        ? await aiOverride({ context: ctx, schema: REPORT_NARRATIVE_SCHEMA })
+        : await createChatCompletionWithFallback({
+            apiKey: resolvedKey,
+            systemInstruction: [
+              'You are writing a formal academic and business Task Distribution Report for SyncKita.',
+              'Use clear, objective, third-person professional prose suitable for university coursework documentation and formal progress reviews.',
+              'STRICT DATA INTEGRITY RULES:',
+              '1. Quote ONLY names, counts, hours, dates, and statuses present in the provided AUDITED_REPORT_CONTEXT JSON.',
+              '2. NEVER fabricate or assume member skills, availability, or task durations when they are listed as "Not recorded" or in `missingInformation`.',
+              '3. Clearly distinguish pending AI recommendations and user-modified items from confirmed board assignments.',
+              '4. Explicitly reference `missingInformation` items in your overview, skill, timeline, and risk narratives.'
+            ].join('\n'),
+            prompt: `AUDITED_REPORT_CONTEXT:\n${JSON.stringify(ctx, null, 2)}`,
+            responseFormat: REPORT_NARRATIVE_SCHEMA,
+            temperature: 0.3
+          })
+      const parsed = parseJsonResponse(completion?.outputText || completion?.output_text)
       if (parsed && parsed.executiveSummary) {
         narratives = parsed
         aiEnhanced = true

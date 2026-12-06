@@ -129,14 +129,11 @@ const events = computed(() => calendar.events.filter((e) => e.project === s.sele
 const filteredEvents = computed(() =>
   events.value.filter((e) => category.value === 'all' || e.kind === category.value)
 )
-const AGENDA_CAP = 5
 const dayAgenda = computed(() =>
   filteredEvents.value
     .filter((e) => e.date === selected.value)
     .sort((a, b) => a.start.localeCompare(b.start) || a.end.localeCompare(b.end))
 )
-const visibleAgenda = computed(() => dayAgenda.value.slice(0, AGENDA_CAP))
-const agendaOverflow = computed(() => dayAgenda.value.length - visibleAgenda.value.length)
 
 function dayKinds(day) {
   const seen = []
@@ -307,9 +304,6 @@ const filteredTasksAll = computed(() => {
   return sortTasks(s.projectTasks.filter((t) => showCompleted.value || t.status !== 'Done'))
 })
 
-const TASK_CAP = 5
-const visibleTasks = computed(() => filteredTasksAll.value.slice(0, TASK_CAP))
-const taskOverflow = computed(() => filteredTasksAll.value.length - visibleTasks.value.length)
 
 const statusFilterLabel = computed(() => {
   const match = statusDist.value.items.find((i) => i.key === statusFilter.value)
@@ -508,6 +502,8 @@ const priorityClass = (p) =>
       </div>
     </section>
 
+    <!-- Dashboard rows: uniform 20px vertical rhythm -->
+    <div class="overview-stack">
     <!-- THREE ASYMMETRIC SUMMARY CARDS (2:1:1 desktop, interactive mesh gradient cards) -->
     <div class="overview-metrics" aria-label="Project summary">
       <!-- Card 1: Project Progress (~50%, sky blue / cyan / periwinkle mesh gradient) -->
@@ -632,6 +628,14 @@ const priorityClass = (p) =>
               <em v-if="deadlineInfo.deadlineType" class="deadline-type-chip">{{ deadlineInfo.deadlineType }}</em>
               {{ deadlineInfo.fullDate }}
             </p>
+            <RouterLink
+              v-if="!deadlineInfo.hasDue"
+              to="/meetings"
+              class="deadline-set-link"
+              @click.stop
+            >
+              Set deadline
+            </RouterLink>
           </div>
         </div>
       </div>
@@ -798,15 +802,6 @@ const priorityClass = (p) =>
               >
                 Sort: {{ taskSort === 'due' ? 'Upcoming' : 'Priority' }}
               </button>
-              <button
-                v-if="!statusFilter && taskFilter !== 'overdue'"
-                type="button"
-                class="subtle-action-btn"
-                :aria-pressed="showCompleted"
-                @click="showCompleted = !showCompleted"
-              >
-                {{ showCompleted ? 'Hide done' : 'Show done' }}
-              </button>
             </div>
           </div>
 
@@ -843,7 +838,7 @@ const priorityClass = (p) =>
             aria-label="Visible project tasks"
           >
             <article
-              v-for="task in visibleTasks"
+              v-for="task in filteredTasksAll"
               :key="task.id"
               class="task-row-card"
               :class="[
@@ -979,7 +974,7 @@ const priorityClass = (p) =>
               </RouterLink>
             </div>
             <RouterLink
-              v-for="event in visibleAgenda"
+              v-for="event in dayAgenda"
               :key="event.id"
               :to="{ path: '/meetings', query: { date: event.date, event: event.id } }"
               class="overview-agenda-item"
@@ -993,13 +988,6 @@ const priorityClass = (p) =>
                 <small v-if="event.location" class="agenda-location">{{ event.location }}</small>
               </div>
               <span class="agenda-time-pill">{{ prettyTime(event.start) }} – {{ prettyTime(event.end) }}</span>
-            </RouterLink>
-            <RouterLink
-              v-if="agendaOverflow > 0"
-              :to="{ path: '/meetings', query: { date: selected } }"
-              class="agenda-view-all"
-            >
-              View all {{ dayAgenda.length }} events
             </RouterLink>
           </div>
 
@@ -1024,7 +1012,46 @@ const priorityClass = (p) =>
       </aside>
     </div>
 
-    <!-- Project resources: full-width strip below the 3-column row -->
+    <!-- Team contributions: directly below the 3-column row -->
+    <section class="desk-contributions" aria-label="Team contributions">
+      <header class="contrib-head">
+        <div class="contrib-head-left">
+          <h2>Team contributions</h2>
+          <span class="team-count-meta">{{ roster.length }} {{ roster.length === 1 ? 'member' : 'members' }}</span>
+          <span
+            class="team-info-tip"
+            tabindex="0"
+            title="Completed task counts don't measure contribution quality."
+            aria-label="Completed task counts don't measure contribution quality."
+          >
+            <Icon name="Info" :size="13" />
+          </span>
+          <span class="contrib-note">Task counts don’t measure contribution quality.</span>
+        </div>
+        <RouterLink to="/assistant" class="text-link">Contribution report</RouterLink>
+      </header>
+
+      <div class="contrib-members-row">
+        <div v-for="member in teamLoad" :key="member.name" class="overview-member">
+          <span class="avatar" :style="{ background: member.color }">{{ member.initials }}</span>
+          <span class="member-name" :title="member.name">{{ member.name }}</span>
+          <div class="member-progress" :title="member.assigned ? `${member.done} of ${member.assigned} tasks completed` : 'No tasks assigned yet'">
+            <i :style="{ width: (member.assigned ? (member.done / member.assigned) * 100 : 0) + '%', background: member.color }"></i>
+          </div>
+          <small v-if="member.assigned">{{ member.done }}/{{ member.assigned }}</small>
+          <small v-else class="member-no-tasks">No tasks yet</small>
+
+          <span v-if="member.linkedCommits" class="member-verified" :title="member.linkedCommits + ' linked GitHub commit(s)'">
+            <Icon name="GitBranch" :size="11" />{{ member.linkedCommits }}
+          </span>
+          <span v-if="member.linkedDocs" class="member-verified" :title="member.linkedDocs + ' linked Google Docs revision(s)'">
+            <Icon name="FileText" :size="11" />{{ member.linkedDocs }}
+          </span>
+        </div>
+      </div>
+    </section>
+
+    <!-- PROJECT RESOURCES: bottom strip of the dashboard -->
       <!-- Compact Project resources underneath the 3-column row -->
     <section class="desk-resources" aria-label="Project resources">
       <div class="resources-strip">
@@ -1071,44 +1098,8 @@ const priorityClass = (p) =>
         </div>
       </div>
     </section>
+    </div>
 
-    <!-- FULL-WIDTH BOTTOM STRIP: Team contributions -->
-    <section class="desk-contributions" aria-label="Team contributions">
-      <header class="contrib-head">
-        <div class="contrib-head-left">
-          <h2>Team contributions</h2>
-          <span class="team-count-meta">{{ roster.length }} {{ roster.length === 1 ? 'member' : 'members' }}</span>
-          <span
-            class="team-info-tip"
-            tabindex="0"
-            title="Completed task counts don't measure contribution quality."
-            aria-label="Completed task counts don't measure contribution quality."
-          >
-            <Icon name="Info" :size="13" />
-          </span>
-          <span class="contrib-note">Task counts don’t measure contribution quality.</span>
-        </div>
-        <RouterLink to="/assistant" class="text-link">Contribution report</RouterLink>
-      </header>
 
-      <div class="contrib-members-row">
-        <div v-for="member in teamLoad" :key="member.name" class="overview-member">
-          <span class="avatar" :style="{ background: member.color }">{{ member.initials }}</span>
-          <span class="member-name" :title="member.name">{{ member.name }}</span>
-          <div class="member-progress" :title="member.assigned ? `${member.done} of ${member.assigned} tasks completed` : 'No tasks assigned yet'">
-            <i :style="{ width: (member.assigned ? (member.done / member.assigned) * 100 : 0) + '%', background: member.color }"></i>
-          </div>
-          <small v-if="member.assigned">{{ member.done }}/{{ member.assigned }}</small>
-          <small v-else class="member-no-tasks">No tasks yet</small>
-
-          <span v-if="member.linkedCommits" class="member-verified" :title="member.linkedCommits + ' linked GitHub commit(s)'">
-            <Icon name="GitBranch" :size="11" />{{ member.linkedCommits }}
-          </span>
-          <span v-if="member.linkedDocs" class="member-verified" :title="member.linkedDocs + ' linked Google Docs revision(s)'">
-            <Icon name="FileText" :size="11" />{{ member.linkedDocs }}
-          </span>
-        </div>
-      </div>
-    </section>
   </div>
 </template>

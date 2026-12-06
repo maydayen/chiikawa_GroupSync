@@ -1,10 +1,8 @@
 import crypto from 'node:crypto'
-import { GoogleGenAI } from '@google/genai'
 import { createClient } from '@supabase/supabase-js'
-import { createWithFallback, getServerApiKey, parseJsonResponse } from './gemini.js'
+import { createChatCompletionWithFallback, createIlmuEmbedding, getServerApiKey, parseJsonResponse } from './ilmu.js'
 
-const EMBEDDING_MODEL = 'gemini-embedding-001'
-const EMBEDDING_DIMS = 768
+const PGVECTOR_DIMS = 768
 
 export const SYNCKITA_PLATFORM_GUIDE = [
   {
@@ -482,10 +480,10 @@ function cosineSimilarity(a, b) {
   return normA && normB ? dot / (Math.sqrt(normA) * Math.sqrt(normB)) : 0
 }
 
-async function embedChunkCached(ai, text) {
+async function embedChunkCached(apiKey, text) {
   const key = hashText(text)
   if (localEmbeddingCache.has(key)) return localEmbeddingCache.get(key)
-  const vec = await embedTextSafely(ai, text)
+  const vec = await embedTextSafely(apiKey, text)
   if (vec) {
     if (localEmbeddingCache.size > 400) {
       const oldest = localEmbeddingCache.keys().next().value
@@ -507,16 +505,11 @@ function keywordScore(query, text) {
   return hits / tokens.length
 }
 
-export async function embedTextSafely(ai, text) {
-  if (!ai || !String(text || '').trim()) return null
+export async function embedTextSafely(apiKeyOrClient, text) {
+  const resolvedKey = typeof apiKeyOrClient === 'string' ? apiKeyOrClient : (apiKeyOrClient?.apiKey || process.env.ILMU_API_KEY || '')
+  if (!resolvedKey || !String(text || '').trim()) return null
   try {
-    const res = await ai.models.embedContent({
-      model: EMBEDDING_MODEL,
-      contents: String(text).slice(0, 4000),
-      config: { outputDimensionality: EMBEDDING_DIMS }
-    })
-    const values = res?.embeddings?.[0]?.values || res?.embedding?.values
-    return Array.isArray(values) && values.length ? values : null
+    return await createIlmuEmbedding(text, { apiKey: resolvedKey })
   } catch {
     return null
   }
@@ -526,8 +519,10 @@ export async function syncKnowledgeDocumentsToSupabase({
   supabaseClient,
   projectId,
   documents,
-  ai
+  apiKey = '',
+  ai = null
 }) {
+  const resolvedKey = apiKey || (typeof ai === 'string' ? ai : ai?.apiKey || process.env.ILMU_API_KEY || '')
   if (!supabaseClient || !projectId || !/^[0-9a-f-]{36}$/i.test(String(projectId))) {
     return { synced: 0, skipped: documents.length }
   }
@@ -575,13 +570,13 @@ export async function syncKnowledgeDocumentsToSupabase({
       const chunks = chunkDocumentText(doc.content)
       const chunkRows = []
       for (let i = 0; i < chunks.length; i++) {
-        const vector = await embedTextSafely(ai, `${doc.title}\n${chunks[i]}`)
+        const vector = await embedTextSafely(resolvedKey, `${doc.title}\n${chunks[i]}`)
         chunkRows.push({
           document_id: savedDoc.id,
           project_id: projectId,
           chunk_index: i,
           chunk_content: chunks[i],
-          embedding: vector ? `[${vector.join(',')}]` : null,
+          embedding: vector && vector.length === PGVECTOR_DIMS ? `[${vector.join(',')}]` : null,
           metadata: { title: doc.title, sourceType: doc.sourceType }
         })
       }
@@ -601,7 +596,7 @@ export async function retrieveHybridContext({
   snapshot,
   metrics,
   supabaseClient = null,
-  ai = null,
+  apiKey = '',
   matchCount = 8
 }) {
   const documents = buildProjectKnowledgeDocuments(snapshot, metrics)
@@ -619,8 +614,8 @@ export async function retrieveHybridContext({
   }
 
   let queryEmbedding = null
-  if (ai) {
-    queryEmbedding = await embedTextSafely(ai, query)
+  if (apiKey) {
+    queryEmbedding = await embedTextSafely(apiKey, query)
   }
 
   // 1. Try pgvector hybrid RPC in Supabase when authenticated
@@ -630,12 +625,15 @@ export async function retrieveHybridContext({
       supabaseClient,
       projectId: snapshot.project.id,
       documents,
-      ai
+      apiKey
     })
     try {
+      const pgVec = queryEmbedding && queryEmbedding.length === PGVECTOR_DIMS
+        ? `[${queryEmbedding.join(',')}]`
+        : null
       const { data: rpcRows } = await supabaseClient.rpc('match_knowledge_chunks', {
         p_project_id: snapshot.project.id,
-        p_query_embedding: queryEmbedding ? `[${queryEmbedding.join(',')}]` : null,
+        p_query_embedding: pgVec,
         p_query_text: query,
         p_match_count: matchCount
       })
@@ -657,7 +655,7 @@ export async function retrieveHybridContext({
     const kw = keywordScore(query, `${ch.title}\n${ch.chunkContent}`)
     let vecSim = 0
     if (queryEmbedding && !vectorHits.length) {
-      const chunkVec = await embedChunkCached(ai, `${ch.title}\n${ch.chunkContent}`)
+      const chunkVec = await embedChunkCached(apiKey, `${ch.title}\n${ch.chunkContent}`)
       vecSim = chunkVec ? cosineSimilarity(queryEmbedding, chunkVec) : 0
     }
     // Always prioritize live tasks, team, overview, and integration docs
@@ -688,7 +686,7 @@ export async function runRagAssistant({
   supabaseClient = null,
   apiKey
 }) {
-  const ai = new GoogleGenAI({ apiKey: getServerApiKey(apiKey), apiVersion: 'v1beta' })
+  const resolvedKey = getServerApiKey(apiKey)
   const snapshot = await fetchLiveProjectSnapshot({ projectId, workspace, supabaseClient })
   const metrics = computeLiveMetrics(snapshot)
   const retrievedChunks = await retrieveHybridContext({
@@ -696,7 +694,7 @@ export async function runRagAssistant({
     snapshot,
     metrics,
     supabaseClient,
-    ai,
+    apiKey: resolvedKey,
     matchCount: 8
   })
 
@@ -726,8 +724,9 @@ export async function runRagAssistant({
     `\nUSER QUESTION:\n${message}`
   ].filter(Boolean).join('\n\n')
 
-  const interaction = await createWithFallback(ai, {
-    system_instruction: [
+  const completion = await createChatCompletionWithFallback({
+    apiKey: resolvedKey,
+    systemInstruction: [
       `You are Ask Syncy, the intelligent RAG-grounded assistant inside SyncKita for "${snapshot.project?.name || 'the workspace'}".`,
       'Answer using ONLY the live database metrics and retrieved sources provided below.',
       'Never invent tasks, members, commit counts, doc revisions, expenses, or deadlines.',
@@ -737,11 +736,12 @@ export async function runRagAssistant({
       'Clearly separate verified Facts from Recommendations.',
       'Format your reply with clean Markdown (headings, bullet lists, or compact Markdown tables where appropriate). Cite source IDs like [S1], [S2] inline when referencing specific records.'
     ].join('\n'),
-    input: prompt,
-    response_format: RAG_RESPONSE_FORMAT
+    prompt,
+    responseFormat: RAG_RESPONSE_FORMAT,
+    temperature: 0.3
   })
 
-  const parsed = parseJsonResponse(interaction.output_text)
+  const parsed = parseJsonResponse(completion.outputText)
   const citedSet = new Set(Array.isArray(parsed.citedSourceIds) ? parsed.citedSourceIds : [])
   const usedSources = citedSet.size
     ? sourceList.filter(s => citedSet.has(s.id))

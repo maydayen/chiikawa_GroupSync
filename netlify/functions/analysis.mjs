@@ -1,7 +1,7 @@
-import { errorStatus, handleAnalysisPayload } from '../../server/gemini.js'
+import { errorStatus, handleAnalysisPayload } from '../../server/ilmu.js'
 
 /**
- * Netlify Functions v2 endpoint for Gemini task analysis and refinement.
+ * Netlify Functions v2 endpoint for ILMU AI analysis and refinement.
  */
 export default async function handler(req) {
   if (req.method !== 'POST') {
@@ -16,7 +16,7 @@ export default async function handler(req) {
     const authHeader = String(req.headers.get('authorization') || '').trim()
     const tokenMatch = /^Bearer\s+(.+)$/i.exec(authHeader)
     const result = await handleAnalysisPayload(body, {
-      apiKey: process.env.GEMINI_API_KEY,
+      apiKey: process.env.ILMU_API_KEY,
       supabaseUrl: process.env.VITE_SUPABASE_URL,
       supabaseAnonKey:
         process.env.VITE_SUPABASE_ANON_KEY ||
@@ -28,7 +28,7 @@ export default async function handler(req) {
   } catch (err) {
     const status = err instanceof SyntaxError ? 400 : errorStatus(err)
     return Response.json(
-      { error: err?.message || 'Failed to run Gemini analysis on the server.' },
+      { error: err?.message || 'Failed to run ILMU AI analysis on the server.' },
       { status }
     )
   }

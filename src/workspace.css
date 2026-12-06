@@ -1,7 +1,7 @@
 /* Workspace foundation: compact navigation, a single paper-like work surface. */
 .workspace-shell {
  --workspace-ink:#25292d; --workspace-muted:#727b82; --workspace-line:#edf0f1;
- --page-gutter:clamp(20px,2.4vw,36px);
+ --page-gutter:24px;
  --title-font:'Plus Jakarta Sans','Inter',system-ui,-apple-system,sans-serif;
  --title-size:1.75rem; --title-weight:700; --title-line:1.2; --title-tracking:-0.02em; --title-color:#191D3A;
  font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;

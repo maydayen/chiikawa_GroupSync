@@ -32,6 +32,8 @@
 
   container-type: inline-size;
   container-name: overview;
+  width: 100%;
+  max-width: 100%;
   padding-bottom: 16px;
   min-width: 0;
 }
@@ -40,6 +42,14 @@
 .overview-page *::before,
 .overview-page *::after {
   box-sizing: border-box;
+}
+
+/* Dashboard rows share one uniform vertical rhythm. */
+.overview-page .overview-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  min-width: 0;
 }
 
 /* ===== 1. Compact Overview Header ===== */
@@ -338,14 +348,6 @@
   text-decoration: underline;
 }
 
-/* Inline create / edit task form */
-.overview-page .overview-quick-form {
-  margin-bottom: 14px;
-  padding: 14px 16px;
-  border-radius: 12px;
-  border: 1px solid var(--ov-border);
-  background: #F8F9FB;
-}
 
 .overview-page .quick-form-head {
   display: flex;
@@ -392,7 +394,6 @@
   display: grid;
   grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr);
   gap: 12px;
-  margin-bottom: 11px;
   align-items: stretch;
 }
 
@@ -405,8 +406,9 @@
   justify-content: space-between;
   gap: 8px;
   min-width: 0;
+  min-height: 118px;
   border-radius: 14px;
-  padding: 13px 16px;
+  padding: 18px 20px;
   border: 1px solid var(--ov-border-soft);
   transition:
     transform 200ms cubic-bezier(0.22, 1, 0.36, 1),
@@ -770,15 +772,15 @@
 .overview-page .deadline-cal-body {
   display: flex;
   align-items: center;
-  gap: 11px;
+  gap: 12px;
   min-width: 0;
-  margin-top: 2px;
+  margin: auto 0;
 }
 
 .overview-page .deadline-cal-badge {
   flex-shrink: 0;
-  width: 44px;
-  height: 46px;
+  width: 42px;
+  height: 42px;
   border-radius: 12px;
   background: rgba(255, 255, 255, 0.85);
   border: 1px solid #edd689;
@@ -815,6 +817,16 @@
   background: #4f6fb8;
   color: #ffffff;
 }
+
+.overview-page .deadline-set-link {
+  display: inline-block;
+  margin-top: 4px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #4f46e5;
+}
+
+.overview-page .deadline-set-link:hover { text-decoration: underline; }
 
 .overview-page .deadline-cal-fallback {
   align-items: center;
@@ -859,10 +871,10 @@
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 700;
   line-height: 1.3;
-  color: var(--ov-navy);
+  color: #0f172a;
 }
 
 .overview-page .deadline-focus-empty {
@@ -881,9 +893,9 @@
   margin-right: 5px;
 }
 .overview-page .deadline-date-sub {
-  margin: 3px 0 0;
-  font-size: 11.5px;
-  color: #706041;
+  margin: 2px 0 0;
+  font-size: 12px;
+  color: #64748b;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1089,7 +1101,7 @@
 /* ===== 4. Open Asymmetric Working Desk (~60% Tasks + Resources | ~40% Schedule) ===== */
 .overview-page .working-desk.desk-grid {
   display: grid;
-  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1.15fr) minmax(240px, 0.75fr);
+  grid-template-columns: minmax(340px, 1.35fr) minmax(320px, 1.2fr) minmax(240px, 0.75fr);
   gap: 18px;
   align-items: start;
   min-width: 0;
@@ -1105,6 +1117,22 @@
 }
 
 .overview-page .desk-tasks,
+/* Middle-row cards share the KPI cards' hover language: gentle lift,
+   soft shadow, border deepen. */
+.overview-page .desk-tasks,
+.overview-page .desk-schedule,
+.overview-page .desk-syncy {
+  transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.2s ease, border-color 0.2s ease;
+}
+
+.overview-page .desk-tasks:hover,
+.overview-page .desk-schedule:hover,
+.overview-page .desk-syncy:hover {
+  transform: translateY(-3px);
+  box-shadow: 0 12px 28px rgba(15, 23, 42, 0.08);
+  border-color: #cbd5e1;
+}
+
 .overview-page .desk-schedule {
   min-width: 0;
 }
@@ -1119,7 +1147,7 @@
   background: #f8faff;
   border: 1px solid #e2e8f5;
   border-radius: 14px;
-  padding: 16px;
+  padding: 16px 18px;
 }
 
 .overview-page .desk-schedule {
@@ -1130,7 +1158,7 @@
   background: linear-gradient(180deg, #f4fbf8 0%, #ffffff 65%);
   border: 1px solid #dfeee7;
   border-radius: 14px;
-  padding: 16px;
+  padding: 16px 18px;
 }
 
 /* ===== Syncy minimal centered card (column 3) ===== */
@@ -1146,7 +1174,7 @@
   background: linear-gradient(180deg, #fdf5f5 0%, #f8fafd 55%, #ffffff 100%);
   border: 1px solid #ecdcdf;
   border-radius: 14px;
-  padding: 22px 18px;
+  padding: 16px 18px;
 }
 /* Seamless mascot: no frame box — the otter floats directly on the
    card gradient, scaled so it fills the column comfortably. */
@@ -1171,6 +1199,7 @@
 }
 .overview-page .syncy-status-summary.is-alert .syncy-insight-head { color: #8A3B3B; }
 .overview-page .syncy-open-btn {
+  margin-top: auto;
   width: 100%; max-width: 220px; justify-content: center;
   background: #25316d; border-color: #25316d;
   box-shadow: 0 4px 12px rgba(37, 49, 109, 0.25);
@@ -1391,14 +1420,14 @@
   gap: 6px;
   height: auto;
   min-height: 0;
-  max-height: clamp(240px, 34vh, 320px);
+  max-height: 248px;
   overflow-y: auto;
   overflow-x: hidden;
   overscroll-behavior: contain;
   scroll-padding-block: 6px;
-  padding: 1px 2px 2px 0;
+  padding: 1px 4px 2px 0;
   scrollbar-width: thin;
-  scrollbar-color: rgba(165, 174, 187, 0.75) transparent;
+  scrollbar-color: #cbd5e1 transparent;
 }
 
 .overview-page .desk-task-list:focus-visible {
@@ -1438,11 +1467,14 @@
   min-width: 0;
   max-width: 100%;
   flex-shrink: 0;
-  transition: border-color 0.14s ease, background-color 0.14s ease;
+  cursor: pointer;
+  transition: transform 0.18s ease, box-shadow 0.18s ease, filter 0.18s ease, border-color 0.14s ease, background-color 0.14s ease;
 }
 
 .overview-page .task-row-card:hover {
-  border-color: var(--ov-border-hover);
+  transform: translateY(-1px);
+  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.06);
+  filter: brightness(0.985);
 }
 
 /* Status tint gradients + matching borders mirror the List view rows
@@ -1605,13 +1637,30 @@
 }
 
 /* Footer stays outside the scrollable task list */
+.overview-page .desk-task-list::-webkit-scrollbar,
+.overview-page .agenda-list::-webkit-scrollbar {
+  width: 5px;
+}
+
+.overview-page .desk-task-list::-webkit-scrollbar-thumb,
+.overview-page .agenda-list::-webkit-scrollbar-thumb {
+  background: #cbd5e1;
+  border-radius: 999px;
+}
+
+.overview-page .desk-task-list::-webkit-scrollbar-track,
+.overview-page .agenda-list::-webkit-scrollbar-track {
+  background: transparent;
+}
+
 .overview-page .desk-task-footer {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
   margin-top: 8px;
-}
+
+  margin-top: auto;}
 
 .overview-page .task-list-count {
   font-size: 11.5px;
@@ -1977,6 +2026,13 @@
   flex-direction: column;
   gap: 7px;
   min-height: 0;
+  max-height: 156px;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  padding-right: 4px;
+  scrollbar-width: thin;
+  scrollbar-color: #cbd5e1 transparent;
 }
 
 .overview-page .agenda-empty {
@@ -1998,7 +2054,14 @@
   border-radius: 10px;
   padding: 9px 11px;
   border: 1px solid var(--ov-border-soft);
-  transition: border-color 0.14s ease;
+  cursor: pointer;
+  transition: background-color 0.18s ease, transform 0.18s ease, border-color 0.18s ease;
+}
+
+.overview-page .overview-agenda-item:hover {
+  background-color: #eef2ff;
+  border-color: #c7d2fe;
+  transform: translateX(2px);
 }
 
 .overview-page .overview-agenda-item.team {
@@ -2086,13 +2149,23 @@
   border-top: 1px solid #ECEFF4;
   font-size: 11.5px;
   color: var(--ov-ink-soft);
-}
+
+  margin-top: auto;}
 
 /* ===== 5. Full-Width Bottom Strip: Team Contributions ===== */
 .overview-page .desk-contributions {
-  margin-top: 18px;
-  padding-top: 14px;
-  border-top: 1px solid #E6EAF0;
+  background: linear-gradient(180deg, #f8faff 0%, #ffffff 100%);
+  border: 1px solid #dce3f0;
+  border-radius: 16px;
+  padding: 20px 22px;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.03);
+  transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.2s ease, border-color 0.2s ease;
+}
+
+.overview-page .desk-contributions:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 12px 28px rgba(15, 23, 42, 0.08);
+  border-color: #cbd5e1;
 }
 
 .overview-page .contrib-head {
@@ -2150,18 +2223,18 @@
 
 .overview-page .contrib-members-row {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
-  gap: 8px;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 12px;
 }
 
 .overview-page .overview-member {
   display: flex;
   align-items: center;
   gap: 9px;
-  padding: 7px 11px;
-  border-radius: 10px;
-  background: #F6F7FA;
-  border: 1px solid #ECEFF4;
+  padding: 12px 16px;
+  border-radius: 12px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
   min-width: 0;
 }
 
@@ -2197,7 +2270,7 @@
 .overview-page .member-progress {
   flex: 1;
   min-width: 36px;
-  height: 6px;
+  height: 8px;
   border-radius: 999px;
   background: #DCE1E8;
   overflow: hidden;

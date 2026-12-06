@@ -8,7 +8,7 @@ import {
   fetchGoogleDocSyncData,
   handleGdocsPayload
 } from '../server/gdocs.js'
-import { handleAnalysisPayload } from '../server/gemini.js'
+import { handleAnalysisPayload } from '../server/ilmu.js'
 import {
   detectSections,
   diffSnapshots,
@@ -120,19 +120,19 @@ test('section detection, snapshot diffing, multi-contributor preservation, and n
   assert.ok(docPct > 0 && docPct <= 100)
 })
 
-test('AI docs insights and report require server GEMINI_API_KEY', async () => {
-  const prevKey = process.env.GEMINI_API_KEY
-  delete process.env.GEMINI_API_KEY
+test('AI docs insights and report require server ILMU_API_KEY', async () => {
+  const prevKey = process.env.ILMU_API_KEY
+  delete process.env.ILMU_API_KEY
   try {
     await assert.rejects(
       () => handleAnalysisPayload({ action: 'docs-insights', question: 'Who edited Introduction?' }),
-      err => err.status === 500 && /GEMINI_API_KEY/.test(err.message)
+      err => err.status === 500 && /ILMU_API_KEY/.test(err.message)
     )
     await assert.rejects(
       () => handleAnalysisPayload({ action: 'docs-report', docsContext: {} }),
-      err => err.status === 500 && /GEMINI_API_KEY/.test(err.message)
+      err => err.status === 500 && /ILMU_API_KEY/.test(err.message)
     )
   } finally {
-    if (prevKey !== undefined) process.env.GEMINI_API_KEY = prevKey
+    if (prevKey !== undefined) process.env.ILMU_API_KEY = prevKey
   }
 })
