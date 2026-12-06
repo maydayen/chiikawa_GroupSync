@@ -268,7 +268,10 @@ defineExpose({ sendMessage })
 
       <div v-if="loading" class="chat-bubble assistant thinking">
         <span class="chat-role">Ask Syncy</span>
-        <p>Routing request &amp; analyzing…</p>
+        <p class="syncy-thinking-line">
+          <span class="syncy-thinking-dots" aria-hidden="true"><i></i><i></i><i></i></span>
+          Routing request &amp; analyzing…
+        </p>
       </div>
     </div>
 
