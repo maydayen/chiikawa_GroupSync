@@ -188,3 +188,73 @@ input,textarea,select{transition:box-shadow .18s var(--ease),border-color .18s v
 /* Compact single-line layout for short team blocks */
 .team-block .team-block-time.compact{font-size:10px;line-height:24px}
 .team-block .team-block-time{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+
+/* ===== Team tasks calendar filter & blocks (standard CSS) ===== */
+:root {
+  --task-accent: #7DA6F0;
+  --task-soft: #DCEBFF;
+  --task-ink: #2C4A78;
+  --task-border: rgba(125, 166, 240, 0.45);
+}
+
+/* Sidebar: Team tasks checkbox with distinct pastel accent */
+.calendar-filter .team-tasks { accent-color: var(--task-accent); }
+.calendar-filter.team-tasks-label { color: var(--task-ink); font-weight: 600; }
+
+/* Team task blocks on the schedule grid — soft pastel accent */
+.calendar-event.team-tasks,
+.agenda-item.team-tasks,
+.month-event.team-tasks {
+  background: var(--task-soft);
+  color: var(--task-ink);
+  border-left: 2.5px solid var(--task-accent);
+  border: 1px solid var(--task-border);
+  box-shadow: 0 2px 6px rgba(125, 166, 240, 0.18);
+}
+
+.agenda-item.team-tasks {
+  border-left-width: 2.5px;
+}
+
+.month-event.team-tasks {
+  border-left-width: 2.5px;
+}
+
+/* Member initial pill on task blocks */
+.event-meta-row {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 0.55rem;
+  white-space: nowrap;
+}
+
+.member-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 16px;
+  height: 15px;
+  padding: 0 3px;
+  border-radius: 999px;
+  color: #FFFFFF;
+  font-size: 8px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  border: 1px solid rgba(255, 255, 255, 0.7);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12);
+  flex-shrink: 0;
+}
+
+.agenda-item .member-pill {
+  min-width: 20px;
+  height: 18px;
+  font-size: 9.5px;
+}
+
+/* Milestones filter removed — keep legacy kind rendering harmless */
+.calendar-event.deadline,
+.agenda-item.deadline,
+.month-event.deadline {
+  opacity: 0.55;
+}
