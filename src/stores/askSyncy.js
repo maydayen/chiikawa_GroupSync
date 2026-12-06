@@ -583,6 +583,21 @@ export const useAskSyncyStore = defineStore('askSyncy', {
       const approvedBy = auth.user?.user_metadata?.full_name || auth.user?.email || 'Team Member'
 
       msg.proposal.status = 'confirmed'
+      // Keep the linked Task Distribution Report in sync: confirmation flips
+      // its approval status and re-labels allocations as confirmed.
+      const linkedReportId = msg.proposal.reportId
+      const linkedReport = (this.reportsByProject[projectId] || [])
+        .find(r => r.id === linkedReportId || r.sourceMsgId === msgId)
+      if (linkedReport) {
+        linkedReport.meta = { ...linkedReport.meta, approvalStatus: 'confirmed', approvedAt, approvedBy }
+        linkedReport.allocations = (linkedReport.allocations || []).map((a, i) => ({
+          ...a,
+          assignmentState: a.assignmentState?.includes('User-Modified')
+            ? 'Confirmed (User-Modified & Applied)'
+            : `Confirmed (AI Plan Applied)${approvedBy ? ` by ${approvedBy}` : ''}`
+        }))
+        this.persistReportRecord(projectId, linkedReport, msg.proposal).catch(() => {})
+      }
       // Re-run the schedule planner so AI work blocks match the updated tasks
       const { useCalendarStore } = await import('./calendar.js')
       const { planTaskEvents } = await import('./planner.js')
