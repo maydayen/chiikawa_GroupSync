@@ -6,7 +6,7 @@ import { supabase, isDemoMode } from '../services/supabase.js'
 import { useAuthStore } from './auth.js'
 import {
   taskToDb, taskFromDb, expenseToDb, expenseFromDb,
-  colorForUser, initialsFor, normalizeEmail
+  colorForUser, initialsFor, initialsForEmail, normalizeEmail
 } from './supabaseMaps.js'
 
 const BASE_MEMBERS = [
@@ -90,6 +90,22 @@ export const useProjectStore = defineStore('project', {
     projectExpenses: (s) => s.expenses.filter((e) => e.project === s.selected),
     memberByName: (s) => Object.fromEntries(s.members.map((m) => [m.name, m.id])),
     memberById: (s) => Object.fromEntries(s.members.filter((m) => m.id).map((m) => [m.id, m])),
+    // Full roster for task distribution and previews: active members plus
+    // pending invites, so Syncy AI assigns work to invited teammates too.
+    teamWithInvites: (s) => [
+      ...s.members,
+      ...s.invites
+        .filter((i) => i.email && !s.members.some((m) => m.email === i.email))
+        .map((i) => ({
+          id: null,
+          name: i.email,
+          initials: initialsForEmail(i.email),
+          color: EXTRA_COLORS[i.email.length % EXTRA_COLORS.length],
+          email: i.email,
+          role: 'invited',
+          invited: true
+        }))
+    ],
     completion() {
       return progress(this.projectTasks)
     },
@@ -178,15 +194,24 @@ export const useProjectStore = defineStore('project', {
 
     async loadProjectData(projectId) {
       const [membersRes, tasksRes, expensesRes, invitesRes] = await Promise.all([
-        supabase.from('project_members').select('user_id,role,profiles!inner(id,display_name,email,color)').eq('project_id', projectId),
+        // Query members directly (no embedded join) so a missing FK to profiles never breaks the team load.
+        supabase.from('project_members').select('user_id,role').eq('project_id', projectId),
         supabase.from('tasks').select('*').eq('project_id', projectId).order('created_at', { ascending: true }),
         supabase.from('expenses').select('*').eq('project_id', projectId).order('spent_on'),
         supabase.from('project_invites').select('id,email').eq('project_id', projectId)
       ])
       if (membersRes.error) { this.notify(dbError('load the team', membersRes.error)); return }
+      // Fetch profile details separately and enrich by user_id; fall back to email/placeholder when no profile row exists.
+      const userIds = membersRes.data.map((m) => m.user_id).filter(Boolean)
+      let profilesById = {}
+      if (userIds.length) {
+        const { data: profiles } = await supabase.from('profiles').select('id,display_name,email,color').in('id', userIds)
+        for (const prof of profiles || []) profilesById[prof.id] = prof
+      }
+      const auth = useAuthStore()
       this.members = membersRes.data.map((m, i) => {
-        const profile = m.profiles || {}
-        const name = profile.display_name || profile.email || `Member ${i + 1}`
+        const profile = profilesById[m.user_id] || {}
+        const name = profile.display_name || profile.email || (m.user_id === auth.user?.id ? 'You' : `Member ${i + 1}`)
         return {
           id: m.user_id,
           name,
@@ -454,6 +479,28 @@ export const useProjectStore = defineStore('project', {
         return true
       }
       const auth = useAuthStore()
+      // If the invitee already has a profile (signed up before), add them as an
+      // active member right away instead of leaving the invite pending.
+      const { data: existing } = await supabase
+        .from('profiles')
+        .select('id,display_name,email')
+        .eq('email', normalized)
+        .maybeSingle()
+      if (existing?.id) {
+        const { error: memberError } = await supabase
+          .from('project_members')
+          .insert({ project_id: this.selected, user_id: existing.id, role: 'member' })
+        if (memberError) {
+          if (memberError.code !== '23505') {
+            this.notify(dbError('add the teammate', memberError))
+            return false
+          }
+          // 23505 = already a member; keep going so the roster reloads below.
+        }
+        await this.loadProjectData(this.selected)
+        this.notify(`Added ${existing.display_name || normalized} to the team.`)
+        return true
+      }
       const { error } = await supabase
         .from('project_invites')
         .insert({ project_id: this.selected, email: normalized, invited_by: auth.user.id })
@@ -491,7 +538,7 @@ export const useProjectStore = defineStore('project', {
       return true
     },
     addDistributedTask() {
-      const owner = this.members[this.distributedTasks.length % this.members.length]?.name || 'You'
+      const owner = this.teamWithInvites[this.distributedTasks.length % this.teamWithInvites.length]?.name || 'You'
       this.distributedTasks.push({
         id: `manual-${Date.now()}`,
         title: 'New task',

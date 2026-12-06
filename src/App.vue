@@ -338,8 +338,8 @@ async function leave() {
         <p class="workspace-label">Your team</p>
         <div
           class="sidebar-people"
-          :title="sidebarCollapsed ? `${store.members.length} team members` : undefined"
-          @mouseenter="showTooltip($event, `${store.members.length} ${store.members.length === 1 ? 'member' : 'members'}`)"
+          :title="sidebarCollapsed ? `${store.teamWithInvites.length} team members` : undefined"
+          @mouseenter="showTooltip($event, `${store.teamWithInvites.length} ${store.teamWithInvites.length === 1 ? 'member' : 'members'}`)"
           @mouseleave="hideTooltip"
         >
           <span v-for="m in store.members" :key="m.id || m.name" class="avatar" :style="{ background: m.color }" :title="m.name">
@@ -350,7 +350,7 @@ async function leave() {
           </span>
         </div>
         <span class="team-meta sidebar-label">
-          {{ store.members.length }} {{ store.members.length === 1 ? 'member' : 'members'
+          {{ store.teamWithInvites.length }} {{ store.teamWithInvites.length === 1 ? 'member' : 'members'
           }}<template v-if="store.invites.length"> · {{ store.invites.length }} invited</template> · Shared space
         </span>
         <div v-if="!sidebarCollapsed" class="team-manage">
