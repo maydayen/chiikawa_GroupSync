@@ -685,7 +685,7 @@ async function leave() {
           </div>
           <p v-else class="sidebar-team-empty">No created teams yet</p>
           <button
-            v-if="hiddenWorkspaceCount > 0"
+            v-if="joinedWorkspaces.length > WORKSPACE_CAP"
             type="button"
             class="sidebar-help sidebar-show-more"
             :aria-expanded="showAllWorkspaces"
