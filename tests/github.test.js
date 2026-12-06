@@ -19,10 +19,12 @@ import {
   extractTaskCodes,
   matchGithubUserToMember,
   aggregateFileContributions,
+  aggregateModuleContributions,
   buildMemberStats,
   linkGithubToTasks,
   detectWorkloadImbalances,
-  computeGithubCompletionPercent
+  computeGithubCompletionPercent,
+  buildMemberWorkSummary
 } from '../src/stores/githubAnalytics.js'
 import { createDemoGithubData } from '../src/stores/githubDemo.js'
 
@@ -212,6 +214,18 @@ test('multi-contributor file tracking, member matching, PR statuses, and non-aut
 
   const observations = detectWorkloadImbalances(stats, tasks, linked, '2026-12-01')
   assert.ok(observations.length >= 1)
+
+  const workSummary = buildMemberWorkSummary({
+    memberStats: stats,
+    moduleRecords: aggregateModuleContributions(files),
+    commits: demo.commits,
+    members,
+    aliases
+  })
+  const ameliaWork = workSummary.find(w => w.memberName === 'Amelia')
+  assert.ok(ameliaWork && ameliaWork.modules.length > 0 && ameliaWork.workItems.length > 0)
+  assert.match(ameliaWork.summary, /Made 6 commits/i)
+  assert.ok(!ameliaWork.summary.includes('Complete student survey analysis'))
 
   assert.equal(computeGithubCompletionPercent({ repository: null }), 0)
   assert.ok(computeGithubCompletionPercent({ repository: null, uploadedLinks: ['https://github.com/org/app'] }) > 0)
