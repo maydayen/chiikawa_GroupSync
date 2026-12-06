@@ -341,6 +341,24 @@ function tasksByStatus(status) {
   return filteredTasks.value.filter((t) => t.status === status)
 }
 
+/* List view grouping & badges (mirrors TasksPage design) */
+const showCompletedGroup = ref(true)
+const activeListTasks = computed(() => filteredTasks.value.filter((t) => t.status !== 'Done'))
+const doneListTasks = computed(() => filteredTasks.value.filter((t) => t.status === 'Done'))
+
+function statusPillClass(status) {
+  if (status === 'Done') return 'pill-done'
+  if (status === 'Review') return 'pill-review'
+  if (status === 'In progress') return 'pill-progress'
+  return 'pill-todo'
+}
+function statusLabel(status) {
+  if (status === 'Done') return 'Complete'
+  if (status === 'In progress') return 'In Progress'
+  if (status === 'Review') return 'Review'
+  return 'To Do'
+}
+
 function getMember(name) {
   return s.teamWithInvites.find((m) => m.name === name) || { name, initials: name.slice(0, 2).toUpperCase(), color: '#64748b' }
 }
@@ -381,7 +399,7 @@ function getTaskTags(task) {
 function priorityColor(p) {
   if (p === 'High') return '#EA4335'
   if (p === 'Medium') return '#B45309'
-  return '#4285F4'
+  return '#64748b'
 }
 
 function parseTags(raw) {
@@ -471,6 +489,14 @@ function openEdit(task) {
   statusInput.value = task.status
   tagInput.value = task.tags?.map((tg) => tg.label).join(', ') || ''
   showForm.value = true
+  // The form renders at the top of the page, but the click can come from a
+  // card deep in the board/list — bring it into view on both scrollers.
+  nextTick(() => {
+    window.scrollTo({ top: 0, behavior: 'smooth' })
+    const main = document.querySelector('.workspace-shell .app-main')
+    if (main) main.scrollTo({ top: 0, behavior: 'smooth' })
+    document.querySelector('.form-grid')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  })
 }
 
 function saveTask() {
@@ -690,12 +716,10 @@ function resetForm() {
 
     <!-- ============ STAGE 2: Tasks board (after Save to overview) ============ -->
     <template v-else>
-      <div class="page-heading" style="margin-bottom: 14px;">
-        <div>
-          <p class="eyebrow">CLEAR OWNERSHIP. SHARED PROGRESS.</p>
+      <div class="page-heading compact-heading">
+        <div class="compact-heading-row">
           <h1>Task Progress</h1>
           <div class="group-switcher-bar">
-            <span class="group-switcher-label">Active group:</span>
             <button
               v-for="p in s.projects"
               :key="p.id"
@@ -708,17 +732,6 @@ function resetForm() {
             </button>
           </div>
         </div>
-
-        <button class="button primary" @click="showForm ? resetForm() : openCreate('To do')">
-          <Icon :name="showForm ? 'X' : 'Plus'" :size="18" />
-          {{ showForm ? 'Close' : 'New task' }}
-        </button>
-      </div>
-
-      <div class="cu-search-bar">
-        <Icon name="Search" :size="16" />
-        <input v-model="query" placeholder="Search tasks..." aria-label="Search tasks" />
-        <button v-if="query" type="button" class="clear-btn" @click="query = ''">×</button>
       </div>
 
       <div class="cu-subbar">
@@ -757,7 +770,18 @@ function resetForm() {
             <Icon name="User" :size="14" />
             Me
           </button>
+
+          <button type="button" class="button primary new-task-cta" @click="showForm ? resetForm() : openCreate('To do')">
+            <Icon :name="showForm ? 'X' : 'Plus'" :size="15" />
+            {{ showForm ? 'Close' : 'New task' }}
+          </button>
         </div>
+      </div>
+
+      <div class="cu-search-bar">
+        <Icon name="Search" :size="16" />
+        <input v-model="query" placeholder="Search tasks..." aria-label="Search tasks" />
+        <button v-if="query" type="button" class="clear-btn" @click="query = ''">×</button>
       </div>
 
       <form v-if="showForm" class="panel form-grid" style="margin-bottom: 18px;" @submit.prevent="saveTask">
@@ -1002,7 +1026,7 @@ function resetForm() {
 
       <section v-else class="panel table-wrap">
         <table>
-          <thead>
+          <thead class="cu-list-head">
             <tr>
               <th>Task</th>
               <th>Owner</th>
@@ -1014,9 +1038,9 @@ function resetForm() {
             </tr>
           </thead>
           <tbody>
-            <tr v-for="t in filteredTasks" :key="t.id">
+            <tr v-for="t in activeListTasks" :key="t.id" class="cu-list-row" :class="statusPillClass(t.status)">
               <td>
-                <strong :style="t.status === 'Done' ? 'text-decoration: line-through; opacity: 0.65;' : ''">
+                <strong>
                   <span class="cu-task-code">{{ getTaskCode(t) }}</span>
                   {{ t.title }}
                 </strong>
@@ -1029,7 +1053,12 @@ function resetForm() {
                   </span>
                 </div>
               </td>
-              <td>{{ t.owner }}</td>
+              <td>
+                <span class="cu-owner-cell">
+                  <span class="avatar" :style="{ background: getMember(t.owner).color }">{{ getMember(t.owner).initials }}</span>
+                  {{ t.owner }}
+                </span>
+              </td>
               <td>
                 <div class="cu-tags" style="margin-bottom: 0;">
                   <span
@@ -1049,11 +1078,12 @@ function resetForm() {
               </td>
               <td>
                 <span class="cu-priority" :style="{ color: priorityColor(t.priority) }">
-                  <Icon name="Flag" :size="13" /> {{ t.priority }}
+                  <i class="cu-priority-dot" :style="{ background: priorityColor(t.priority) }" aria-hidden="true"></i> {{ t.priority }}
                 </span>
               </td>
-              <td>
-                <select v-model="t.status" class="status-select">
+              <td style="position: relative;">
+                <span class="cu-status-pill" :class="statusPillClass(t.status)">{{ statusLabel(t.status) }}</span>
+                <select v-model="t.status" class="status-select" :aria-label="`Status for ${t.title}`">
                   <option value="To do">To Do</option>
                   <option value="In progress">In Progress</option>
                   <option value="Review">Review</option>
@@ -1061,9 +1091,76 @@ function resetForm() {
                 </select>
               </td>
               <td>
-                <div style="display: flex; gap: 0.35rem;">
-                  <button type="button" class="button secondary" style="padding: 0.3rem 0.65rem; font-size: 0.85rem;" @click="openEdit(t)">Edit</button>
-                  <button type="button" class="button secondary" style="padding: 0.3rem 0.65rem; font-size: 0.85rem; color: #b91c1c;" @click="removeTask(t)">Delete</button>
+                <div class="cu-row-actions">
+                  <button type="button" class="cu-row-btn" @click="openEdit(t)">Edit</button>
+                  <button type="button" class="cu-row-btn danger" @click="removeTask(t)">Delete</button>
+                </div>
+              </td>
+            </tr>
+            <tr v-if="doneListTasks.length" class="cu-completed-divider">
+              <td colspan="7">
+                <button type="button" class="cu-completed-toggle" @click="showCompletedGroup = !showCompletedGroup">
+                  <Icon :name="showCompletedGroup ? 'ChevronDown' : 'ChevronRight'" :size="14" />
+                  Completed ({{ doneListTasks.length }})
+                </button>
+              </td>
+            </tr>
+            <tr v-for="t in (showCompletedGroup ? doneListTasks : [])" :key="'done-'+t.id" class="cu-list-row cu-row-done" :class="statusPillClass(t.status)">
+              <td>
+                <strong style="text-decoration: line-through; opacity: 0.65;">
+                  <span class="cu-task-code">{{ getTaskCode(t) }}</span>
+                  {{ t.title }}
+                </strong>
+                <div v-if="taskEvidence(t)?.hasEvidence" class="cu-gh-evidence-strip" style="margin-top: 5px; margin-bottom: 0;">
+                  <span v-for="pr in taskEvidence(t).pullRequests" :key="pr.number" class="cu-gh-badge pr">
+                    PR #{{ pr.number }} · {{ pr.status }}
+                  </span>
+                  <span v-if="taskEvidence(t).commits.length" class="cu-gh-badge">
+                    {{ taskEvidence(t).commits.length }} commit(s)
+                  </span>
+                </div>
+              </td>
+              <td>
+                <span class="cu-owner-cell">
+                  <span class="avatar" :style="{ background: getMember(t.owner).color }">{{ getMember(t.owner).initials }}</span>
+                  {{ t.owner }}
+                </span>
+              </td>
+              <td>
+                <div class="cu-tags" style="margin-bottom: 0;">
+                  <span
+                    v-for="tag in getTaskTags(t)"
+                    :key="tag.label"
+                    class="cu-tag"
+                    :style="{ background: tag.bg, color: tag.color }"
+                  >
+                    {{ tag.label }}
+                  </span>
+                </div>
+              </td>
+              <td>
+                <span class="cu-tag cu-due-pill" :style="{ background: getDueBadge(t).bg, color: getDueBadge(t).color }">
+                  {{ getDueBadge(t).text }}
+                </span>
+              </td>
+              <td>
+                <span class="cu-priority" :style="{ color: priorityColor(t.priority) }">
+                  <i class="cu-priority-dot" :style="{ background: priorityColor(t.priority) }" aria-hidden="true"></i> {{ t.priority }}
+                </span>
+              </td>
+              <td style="position: relative;">
+                <span class="cu-status-pill" :class="statusPillClass(t.status)">{{ statusLabel(t.status) }}</span>
+                <select v-model="t.status" class="status-select" :aria-label="`Status for ${t.title}`">
+                  <option value="To do">To Do</option>
+                  <option value="In progress">In Progress</option>
+                  <option value="Review">Review</option>
+                  <option value="Done">Complete</option>
+                </select>
+              </td>
+              <td>
+                <div class="cu-row-actions">
+                  <button type="button" class="cu-row-btn" @click="openEdit(t)">Edit</button>
+                  <button type="button" class="cu-row-btn danger" @click="removeTask(t)">Delete</button>
                 </div>
               </td>
             </tr>
@@ -1076,6 +1173,50 @@ function resetForm() {
 
 <style scoped>
 .tasks-board-wrapper { display: flex; flex-direction: column; gap: 12px; }
+.compact-heading { margin-bottom: 0; }
+.compact-heading-row { display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap; }
+.compact-heading-row h1 { margin: 0; }
+.compact-heading-row .group-switcher-bar { margin-top: 0; }
+.new-task-cta { background: #25316d; border-color: #25316d; box-shadow: 0 4px 12px rgba(37, 49, 109, 0.25); transition: background 0.15s ease, box-shadow 0.15s ease; white-space: nowrap; }
+.new-task-cta:hover { background: #1e2859; box-shadow: 0 6px 16px rgba(37, 49, 109, 0.3); }
+
+/* List view polish — floating pastel card rows in a glass container (mirrors TasksPage) */
+.tasks-board-wrapper .table-wrap { background: rgba(255, 255, 255, 0.85); border: 1px solid rgba(199, 210, 240, 0.8); border-radius: 16px; box-shadow: 0 8px 30px rgba(37, 49, 109, 0.04); overflow: hidden; }
+.tasks-board-wrapper .table-wrap table { border-collapse: separate; border-spacing: 0 10px; }
+.cu-list-head { background: linear-gradient(180deg, rgba(224, 231, 255, 0.6), rgba(250, 245, 255, 0.35) 60%, rgba(255, 255, 255, 0.8)); }
+.cu-list-head th { color: #25316d; font-weight: 600; font-size: 12.5px; letter-spacing: 0.02em; padding-top: 14px; padding-bottom: 14px; padding-left: 20px; }
+.cu-list-head th:first-child { padding-left: 24px; }
+.cu-list-row { border-collapse: separate; transition: box-shadow 0.15s ease, transform 0.15s ease; box-shadow: 0 2px 8px rgba(37, 49, 109, 0.03); }
+.cu-list-row td { border-top: none; padding-top: 14px; padding-bottom: 14px; }
+.cu-list-row td:first-child { border-radius: 12px 0 0 12px; padding-left: 20px; }
+.cu-list-row td:last-child { border-radius: 0 12px 12px 0; padding-right: 20px; }
+.cu-list-row td strong { font-size: 15px; font-weight: 500; }
+.cu-list-row.pill-todo { background: linear-gradient(90deg, rgba(255, 228, 230, 0.7), rgba(255, 255, 255, 0.9) 55%); }
+.cu-list-row.pill-progress { background: linear-gradient(90deg, rgba(224, 231, 255, 0.7), rgba(255, 255, 255, 0.9) 55%); }
+.cu-list-row.pill-review { background: linear-gradient(90deg, rgba(254, 243, 199, 0.65), rgba(255, 255, 255, 0.9) 55%); }
+.cu-list-row.pill-done { background: linear-gradient(90deg, rgba(209, 250, 229, 0.5), rgba(255, 255, 255, 0.92) 55%); opacity: 0.85; }
+.cu-list-row:hover { box-shadow: 0 6px 16px rgba(37, 49, 109, 0.08); transform: translateY(-1px); background-color: rgba(255, 255, 255, 0.55); }
+.cu-list-row.cu-row-done { opacity: 0.85; }
+.cu-owner-cell { display: inline-flex; align-items: center; gap: 8px; }
+.cu-owner-cell .avatar { width: 26px; height: 26px; border-radius: 50%; display: inline-grid; place-items: center; color: #fff; font-size: 11px; font-weight: 600; flex-shrink: 0; box-shadow: 0 1px 4px rgba(37, 49, 109, 0.15); }
+.cu-priority { display: inline-flex; align-items: center; gap: 7px; font-weight: 600; }
+.cu-priority-dot { width: 8px; height: 8px; border-radius: 999px; display: inline-block; box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.65); }
+.cu-status-pill { display: inline-flex; align-items: center; border-radius: 999px; padding: 5px 13px; font-size: 12.5px; font-weight: 600; }
+.cu-status-pill.pill-done { background: #ecfdf5; color: #047857; }
+.cu-status-pill.pill-review { background: #fffbeb; color: #b45309; }
+.cu-status-pill.pill-progress { background: #eef2ff; color: #4338ca; }
+.cu-status-pill.pill-todo { background: #fff1f2; color: #be123c; }
+.status-select { opacity: 0; width: 1px; position: absolute; border: 0; padding: 0; pointer-events: auto; }
+.cu-completed-divider td { padding-top: 18px; padding-bottom: 8px; border-top: none; background: transparent; box-shadow: none; }
+.cu-completed-divider td:first-child { padding-left: 24px; }
+.cu-completed-divider:hover { box-shadow: none; transform: none; }
+.cu-completed-toggle { display: inline-flex; align-items: center; gap: 6px; border: none; background: transparent; color: #64748b; font-size: 13px; font-weight: 600; cursor: pointer; padding: 4px 2px; }
+.cu-completed-toggle:hover { color: #25316d; }
+.cu-row-actions { display: flex; gap: 6px; opacity: 0; transition: opacity 0.15s ease; }
+.cu-list-row:hover .cu-row-actions { opacity: 1; }
+.cu-row-btn { border: 1px solid rgba(203, 213, 225, 0.8); background: #ffffff; color: #374151; font-size: 12.5px; padding: 4px 10px; border-radius: 8px; cursor: pointer; transition: all 0.15s ease; }
+.cu-row-btn:hover { background: rgba(238, 241, 251, 0.3); border-color: #b9c2e2; color: #25316d; }
+.cu-row-btn.danger:hover { color: #b91c1c; border-color: #fecaca; background: #fef2f2; }
 .distribution-wrap { display: flex; flex-direction: column; align-items: flex-start; }
 .distribution-wrap .analysis-tasks { width: 100%; max-width: 960px; margin: 0; }
 .analysis-quick-prompts button.active { background: #111827; color: #fff; border-color: #111827; }

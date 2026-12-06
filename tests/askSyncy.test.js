@@ -170,6 +170,8 @@ test('Task Distribution asks for missing details when no tasks or requirements e
   // Pinia store confirmation vs discard test (must not overwrite tasks until confirmed!)
   setActivePinia(createPinia())
   const projectStore = useProjectStore()
+  // Members start empty for created workspaces — seed one so the proposal has a valid owner
+  projectStore.members = [{ name: 'Alice' }]
   const askStore = useAskSyncyStore()
   // Seed first-generated tasks onto the project before redistributing via Ask Syncy
   projectStore.selected = 'campus'
@@ -186,6 +188,8 @@ test('Task Distribution asks for missing details when no tasks or requirements e
     proposal: {
       ...proposal,
       allocations: [
+        // Members start empty for new projects; fall back to 'You' so the
+        // confirmation flow doesn't depend on a seeded demo roster.
         { id: 'x1', title: 'New QA Verification', owner: projectStore.members[0]?.name || 'You', priority: 'High', effort: '2h', due: '2026-12-09', reason: 'Needs final check' }
       ]
     }

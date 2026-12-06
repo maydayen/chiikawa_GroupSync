@@ -1,0 +1,45 @@
+.invite-page {
+  min-height: 100dvh;
+  display: grid;
+  place-items: center;
+  background: linear-gradient(135deg, #eef2ff, #faf5ff 55%, #f8fafc);
+  padding: 24px;
+}
+
+.invite-card {
+  width: min(460px, 100%);
+  background: rgba(255, 255, 255, 0.92);
+  border: 1px solid rgba(199, 210, 240, 0.8);
+  border-radius: 20px;
+  box-shadow: 0 18px 50px rgba(37, 49, 109, 0.12);
+  padding: 40px 36px;
+  text-align: center;
+}
+
+.invite-otter { font-size: 42px; margin-bottom: 8px; }
+
+.invite-card h1 {
+  margin: 0 0 10px;
+  font-size: 22px;
+  color: #25316d;
+}
+
+.invite-card p {
+  margin: 0 0 12px;
+  font-size: 14px;
+  line-height: 1.6;
+  color: #475569;
+}
+
+.invite-cta { margin-top: 14px; min-height: 44px; width: 100%; justify-content: center; }
+
+.invite-error {
+  margin-top: 12px;
+  background: #fef2f2;
+  color: #b91c1c;
+  border-radius: 8px;
+  padding: 10px 12px;
+  font-size: 13px;
+}
+
+.invite-hint { font-size: 12.5px; color: #64748b; }

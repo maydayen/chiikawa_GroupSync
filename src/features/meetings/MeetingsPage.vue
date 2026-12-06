@@ -18,11 +18,16 @@ const selected=ref(queryDate),mode=ref('Week'),filters=ref(['team','personal','t
 const draft=ref({}),categories=[{id:'team',label:'Team meetings'},{id:'personal',label:'Personal'},{id:'team-tasks',label:'Team tasks'}]
 const hours=Array.from({length:15},(_,i)=>i+7),weekdays=['Mon','Tue','Wed','Thu','Fri','Sat','Sun']
 
-/* ===== Team tasks as schedule blocks (from open project tasks) ===== */
-const currentUserName=computed(()=>auth.isSignedIn?(auth.displayName||auth.user?.email||'Signed in'):(project.displayName||'You'))
+/* ===== Team tasks as schedule blocks (from project tasks — all statuses: to do, in progress, review) ===== */
+const currentUserName=computed(()=>{
+ if(!auth.isSignedIn)return project.displayName||'You'
+ // Resolve the signed-in user to their project member name via id or email,
+ // falling back to the auth display name (e.g. "JS Chew")
+ const me=project.members.find(m=>(m.id&&m.id===auth.user?.id)||(m.email&&m.email.toLowerCase()===(auth.user?.email||'').toLowerCase()))
+ return me?.name||auth.displayName||auth.user?.email||'Signed in'
+})
 const teamTaskBlocks=computed(()=>{
  return project.projectTasks
-  .filter(t=>t.status!=='Done')
   .map(t=>{
    const member=project.members.find(m=>m.name===t.owner)||{initials:(t.owner||'YOU').slice(0,2).toUpperCase(),color:'#7DA6F0'}
    return {
@@ -34,20 +39,30 @@ const teamTaskBlocks=computed(()=>{
     end:'10:00',
     kind:'team-tasks',
     location:'',
-    note:`Assigned to ${t.owner} · ${t.priority} priority`,
+    note:`Assigned to ${t.owner} · ${t.status} · ${t.priority} priority`,
     owner:t.owner,
+    status:t.status,
     initials:member.initials,
     memberColor:member.color
    }
   })
 })
 function isPersonalVisible(e){
- // Personal checkbox shows only the current logged-in user's personal items
+ // Regular personal events: unchanged
  const owner=String(e.owner||e.createdBy||'').toLowerCase()
  const me=currentUserName.value.toLowerCase()
  if(!owner)return true
  if(me&&(owner===me||me.includes(owner)))return true
  return owner==='you'
+}
+function isTaskVisible(e){
+ // AI-distributed team task blocks:
+ // Personal = only the CURRENT USER's tasks (all statuses: to do, in progress, review)
+ // Team tasks = ALL members' tasks regardless of who owns them
+ const mine=isPersonalVisible(e)
+ const showMine=filters.value.includes('personal')&&mine
+ const showAll=filters.value.includes('team-tasks')
+ return showMine||showAll
 }
 // Timeframe: 'day' (7AM–9PM) or 'full' (12AM–12AM); persisted in localStorage
 const TIMEFRAME_KEY='synkita-timeframe'
@@ -73,14 +88,18 @@ function toggleMemberFilter(member){const id=member.id||member.name;const i=memb
 const rangeStart=computed(()=>weekStart(selected.value))
 const days=computed(()=>mode.value==='Day'?[selected.value]:Array.from({length:7},(_,i)=>shiftDay(rangeStart.value,i)))
 const monthDays=computed(()=>{const first=selected.value.slice(0,7)+'-01',start=weekStart(first);return Array.from({length:42},(_,i)=>shiftDay(start,i))})
+function visibleTeamTaskBlocks(){
+ if(!filters.value.includes('team-tasks')&&!filters.value.includes('personal'))return []
+ return teamTaskBlocks.value.filter(b=>isTaskVisible(b))
+}
 const events=computed(()=>calendar.events.filter(e=>e.project===project.selected&&filters.value.includes(e.kind)&&isPersonalVisible(e)))
 const monthTitle=computed(()=>parseDay(selected.value).toLocaleDateString('en',{month:'long',year:'numeric',timeZone:'UTC'}))
 const rangeTitle=computed(()=>mode.value==='Month'?monthTitle.value:mode.value==='Day'?label(selected.value,{weekday:'long',month:'short',day:'numeric'}):`${label(days.value[0],{month:'short',day:'numeric'})} – ${label(days.value[6],{month:'short',day:'numeric',year:'numeric'})}`)
-const agenda=computed(()=>[...events.value,...(filters.value.includes('team-tasks')?teamTaskBlocks.value.filter(b=>isPersonalVisible(b)):[])].filter(e=>e.date===selected.value).sort((a,b)=>a.start.localeCompare(b.start)))
+const agenda=computed(()=>[...events.value,...visibleTeamTaskBlocks()].filter(e=>e.date===selected.value).sort((a,b)=>a.start.localeCompare(b.start)))
 function label(date,options){return parseDay(date).toLocaleDateString('en',{...options,timeZone:'UTC'})}
 function navigate(step){if(mode.value==='Month'){const d=parseDay(selected.value);d.setUTCDate(1);d.setUTCMonth(d.getUTCMonth()+step);selected.value=dateKey(d)}else selected.value=shiftDay(selected.value,step*(mode.value==='Day'?1:7))}
 function monthNavigate(step){const d=parseDay(selected.value);d.setUTCDate(1);d.setUTCMonth(d.getUTCMonth()+step);selected.value=dateKey(d)}
-function dayEvents(day){const all=[...events.value,...(filters.value.includes('team-tasks')?teamTaskBlocks.value:[])];return all.filter(e=>e.date===day)}
+function dayEvents(day){const all=[...events.value,...visibleTeamTaskBlocks()];return all.filter(e=>e.date===day)}
 function placed(day){return layoutEvents(dayEvents(day))}
 const team=useTeamAvailability(
   computed(()=>availabilityStore.forProject(project.selected)),

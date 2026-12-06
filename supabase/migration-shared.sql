@@ -31,6 +31,41 @@ create table if not exists public.project_invites (
   unique(project_id, email)
 );
 
+-- Email-invite acceptance: each invite carries a secret token embedded in the
+-- emailed Accept Invitation link, and a status for the pending/accepted lifecycle.
+alter table public.project_invites add column if not exists token uuid not null default gen_random_uuid();
+alter table public.project_invites add column if not exists status text not null default 'pending';
+create unique index if not exists project_invites_token_key on public.project_invites (token);
+
+-- Called by the /#/invite page after the invitee signs in: verifies the token
+-- matches the invite AND the signed-in email matches the invite's email, then
+-- adds them as a member and marks the invite accepted.
+create or replace function public.accept_invite_by_token(invite_token uuid)
+returns uuid language plpgsql security definer set search_path = public as $$
+declare
+  inv record;
+  pid uuid;
+begin
+  if auth.uid() is null or auth.email() is null then
+    raise exception 'You must be signed in to accept an invitation.';
+  end if;
+  select * into inv from public.project_invites where token = invite_token;
+  if not found then
+    raise exception 'This invitation link is invalid or has already been used.';
+  end if;
+  if lower(inv.email) <> lower(auth.email()) then
+    raise exception 'This invitation was sent to % — sign in with that email to accept it.', inv.email;
+  end if;
+  pid := inv.project_id;
+  insert into public.project_members (project_id, user_id, role)
+  values (pid, auth.uid(), 'member')
+  on conflict (project_id, user_id) do nothing;
+  update public.project_invites set status = 'accepted' where id = inv.id;
+  return pid;
+end $$;
+
+grant execute on function public.accept_invite_by_token(uuid) to authenticated;
+
 -- ===== Calendar events =====
 create table if not exists public.calendar_events (
   id uuid primary key default gen_random_uuid(),
