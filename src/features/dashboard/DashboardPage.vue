@@ -7,7 +7,7 @@ import { useCalendarStore } from '../../stores/calendar'
 import { useAuthStore } from '../../stores/auth'
 import { useGithubStore } from '../../stores/github'
 import { useGdocsStore } from '../../stores/gdocs'
-import { shiftDay, weekStart, parseDay, minutes, layoutEvents } from '../meetings/calendar'
+import { shiftDay, weekStart, parseDay } from '../meetings/calendar'
 import { syncyInsights } from './overviewInsights'
 import { computeStatusDistribution, computeBudgetSummary } from './overviewMetrics'
 import Icon from '../../components/Icon.vue'
@@ -50,7 +50,6 @@ const taskFilter = ref('mine') // 'mine' | 'team' | 'overdue'
 const statusFilter = ref(null) // null | 'Done' | 'In progress' | 'Review' | 'To do'
 const taskSort = ref('due')    // 'due' | 'priority'
 const showCompleted = ref(false)
-const weekExpanded = ref(false)
 const showRubricPanel = ref(false)
 const taskFormRef = ref(null)
 const tasksSectionRef = ref(null)
@@ -106,7 +105,6 @@ const kindLabels = {
   focus: 'Personal',
   deadline: 'Milestone'
 }
-const hours = Array.from({ length: 10 }, (_, i) => i + 8)
 
 const events = computed(() => calendar.events.filter((e) => e.project === s.selected))
 const filteredEvents = computed(() =>
@@ -355,29 +353,7 @@ function format(date, options) {
   return parseDay(date).toLocaleDateString('en', { ...options, timeZone: 'UTC' })
 }
 
-function placed(day) {
-  return layoutEvents(
-    events.value.filter(
-      (e) =>
-        e.date === day &&
-        (category.value === 'all' || e.kind === category.value) &&
-        minutes(e.start) < 1080 &&
-        minutes(e.end) > 480
-    )
-  )
-}
 
-function eventStyle(e) {
-  const start = Math.max(480, minutes(e.start))
-  const end = Math.min(1080, minutes(e.end))
-  const hourHeight = 50
-  return {
-    top: ((start - 480) / 60) * hourHeight + 'px',
-    height: Math.max(26, ((end - start) / 60) * hourHeight - 3) + 'px',
-    left: `calc(${(e.lane / e.columns) * 100}% + 3px)`,
-    width: `calc(${100 / e.columns}% - 6px)`
-  }
-}
 
 function openCreateTask() {
   if (showTaskForm.value && editingTaskId.value === null) {
@@ -958,14 +934,13 @@ const priorityClass = (p) =>
             <button type="button" class="icon-button" aria-label="Previous preview week" @click="selected = shiftDay(selected, -7)">‹</button>
             <button type="button" class="icon-button" aria-label="Next preview week" @click="selected = shiftDay(selected, 7)">›</button>
             <button type="button" class="preview-today" @click="selected = s.today">Today</button>
-            <button
-              type="button"
-              class="preview-today"
-              :aria-expanded="weekExpanded"
-              @click="weekExpanded = !weekExpanded"
+            <RouterLink
+              :to="{ path: '/meetings', query: { date: selected } }"
+              class="preview-today schedule-expand-link"
+              aria-label="Open the full weekly schedule"
             >
-              {{ weekExpanded ? 'Compact' : 'Expand' }}
-            </button>
+              Expand
+            </RouterLink>
           </div>
         </header>
 
@@ -983,7 +958,6 @@ const priorityClass = (p) =>
           <span>{{ tzLabel }}</span>
         </div>
 
-        <template v-if="!weekExpanded">
           <div class="compact-weekdays" role="group" aria-label="Select a day in this week">
             <button
               v-for="day in days"
@@ -1045,57 +1019,9 @@ const priorityClass = (p) =>
               View all {{ dayAgenda.length }} events
             </RouterLink>
           </div>
-        </template>
-
-        <!-- Preserved expanded hourly timetable (explicit toggle only) -->
-        <div v-else class="preview-scroll">
-          <div class="preview-timetable">
-            <div class="preview-weekdays">
-              <span></span>
-              <button
-                v-for="day in days"
-                :key="day"
-                type="button"
-                :class="{ selected: day === selected }"
-                :aria-pressed="day === selected"
-                @click="selected = day"
-              >
-                <span>{{ format(day, { weekday: 'short' }) }}</span>
-                <strong>{{ Number(day.slice(-2)) }}</strong>
-              </button>
-            </div>
-
-            <div class="preview-weekbody">
-              <div class="preview-times">
-                <span v-for="hour in hours" :key="hour">
-                  {{ hour > 12 ? hour - 12 : hour }}{{ hour >= 12 ? ' PM' : ' AM' }}
-                </span>
-              </div>
-              <div v-for="day in days" :key="day" class="preview-day" :class="{ selected: day === selected }">
-                <RouterLink
-                  :to="{ path: '/meetings', query: { date: day } }"
-                  class="preview-day-open"
-                  :aria-label="`Open schedule for ${format(day, { weekday: 'long', month: 'long', day: 'numeric' })}`"
-                ></RouterLink>
-                <RouterLink
-                  v-for="event in placed(day)"
-                  :key="event.id"
-                  :to="{ path: '/meetings', query: { date: event.date, event: event.id } }"
-                  class="preview-event"
-                  :class="[event.kind, { short: minutes(event.end) - minutes(event.start) < 60 }]"
-                  :style="eventStyle(event)"
-                  :title="`${event.title} · ${event.start}–${event.end}`"
-                >
-                  <strong>{{ event.title }}</strong>
-                  <span>{{ event.start }} – {{ event.end }}</span>
-                </RouterLink>
-              </div>
-            </div>
-          </div>
-        </div>
 
         <div class="schedule-footer">
-          <span>{{ weekExpanded ? 'Mon–Sun · 8 AM–6 PM' : `${dayAgenda.length} ${dayAgenda.length === 1 ? 'event' : 'events'} on selected day` }}</span>
+          <span>{{ dayAgenda.length }} {{ dayAgenda.length === 1 ? 'event' : 'events' }} on selected day</span>
           <RouterLink :to="{ path: '/meetings', query: { date: selected } }" class="text-link">View full schedule</RouterLink>
         </div>
       </section>

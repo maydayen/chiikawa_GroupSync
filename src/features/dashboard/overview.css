@@ -1644,6 +1644,9 @@
 }
 
 .overview-page .preview-today {
+  display: inline-flex;
+  align-items: center;
+  text-decoration: none;
   padding: 4px 10px;
   font-size: 11.5px;
   font-weight: 600;
@@ -1960,143 +1963,6 @@
 }
 
 /* Expanded hourly timetable (explicit Expand toggle) */
-.overview-page .preview-scroll {
-  overflow: auto;
-  max-height: 360px;
-  border: 1px solid var(--ov-border);
-  border-radius: 12px;
-  background: #ffffff;
-  scrollbar-width: thin;
-  scrollbar-color: rgba(165, 174, 187, 0.7) transparent;
-}
-
-.overview-page .preview-timetable {
-  min-width: 440px;
-}
-
-.overview-page .preview-weekdays {
-  display: grid;
-  grid-template-columns: 46px repeat(7, minmax(0, 1fr));
-  height: 44px;
-  border-bottom: 1px solid #ECEFF4;
-  padding: 4px 6px;
-  position: sticky;
-  top: 0;
-  background: #ffffff;
-  z-index: 3;
-}
-
-.overview-page .preview-weekdays button {
-  background: transparent;
-  border: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 4px;
-  font-size: 11.5px;
-  color: var(--ov-ink-soft);
-  border-radius: 999px;
-  cursor: pointer;
-}
-
-.overview-page .preview-weekdays button:hover {
-  background: var(--ov-surf-neutral);
-}
-
-.overview-page .preview-weekdays button strong {
-  font-weight: 600;
-  color: var(--ov-navy);
-}
-
-.overview-page .preview-weekdays button.selected {
-  color: #ffffff;
-  background: var(--ov-navy);
-  font-weight: 600;
-}
-
-.overview-page .preview-weekdays button.selected strong {
-  color: #ffffff;
-}
-
-.overview-page .preview-weekbody {
-  display: grid;
-  grid-template-columns: 46px repeat(7, minmax(0, 1fr));
-  height: 500px;
-}
-
-.overview-page .preview-times > span {
-  height: 50px;
-  display: block;
-  font-size: 10px;
-  color: var(--ov-ink-soft);
-  padding: 3px 7px 0 0;
-  text-align: right;
-  white-space: nowrap;
-}
-
-.overview-page .preview-day {
-  border-left: 1px dashed #ECEFF4;
-  position: relative;
-  min-width: 0;
-  background: repeating-linear-gradient(to bottom, transparent 0, transparent 49px, #F2F4F7 49px, #F2F4F7 50px);
-}
-
-.overview-page .preview-day.selected {
-  background-color: #F7F9FB;
-}
-
-.overview-page .preview-day-open {
-  position: absolute;
-  inset: 0;
-}
-
-.overview-page .preview-event {
-  position: absolute;
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  gap: 2px;
-  padding: 4px 7px;
-  border-radius: 8px;
-  border: 1px solid rgba(36, 53, 82, 0.08);
-  overflow: hidden;
-  z-index: 2;
-}
-
-.overview-page .preview-event.team {
-  background: var(--ov-surf-lavender);
-  color: var(--ov-lavender-text);
-}
-
-.overview-page .preview-event.personal,
-.overview-page .preview-event.focus {
-  background: var(--ov-surf-blue);
-  color: var(--ov-navy);
-}
-
-.overview-page .preview-event.deadline {
-  background: var(--ov-surf-amber);
-  color: var(--ov-amber-text);
-}
-
-.overview-page .preview-event strong {
-  font-size: 11px;
-  line-height: 1.25;
-  font-weight: 650;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  overflow: hidden;
-}
-
-.overview-page .preview-event > span {
-  font-size: 9.5px;
-  white-space: nowrap;
-}
-
-.overview-page .preview-event.short > span {
-  display: none;
-}
-
 .overview-page .schedule-footer {
   display: flex;
   align-items: center;
