@@ -1,4 +1,5 @@
 <script setup>
+import { formatDate, isDateOnly } from '../../utils/dateTime.js'
 import { ref, computed, nextTick } from 'vue'
 import { useProjectStore } from '../../stores/project'
 import AppSelect from '../../components/AppSelect.vue'
@@ -25,14 +26,14 @@ const dragOverCol = ref(null)
 const inlineCol = ref(null)
 const inlineTitle = ref('')
 const inlineOwner = ref('You')
-const inlineDue = ref('2026-12-04')
+const inlineDue = ref(s.today)
 const inlinePriority = ref('Medium')
 const inlineTags = ref('')
 
 // Top form state (for "+ New task" button & editing existing cards)
 const title = ref('')
 const owner = ref('You')
-const due = ref('2026-12-04')
+const due = ref(s.today)
 const priority = ref('Medium')
 const statusInput = ref('To do')
 const tagInput = ref('')
@@ -114,7 +115,7 @@ function getMember(name) {
 }
 
 function getDueBadge(task) {
-  const formatted = new Date(task.due + 'T00:00:00').toLocaleDateString('en-US', {
+  const formatted = formatDate(task.due, {
     month: 'short',
     day: 'numeric'
   })
@@ -122,7 +123,7 @@ function getDueBadge(task) {
   if (task.status === 'Done') {
     return { text: `Done · ${formatted}`, bg: '#dcfce7', color: '#166534' }
   }
-  if (task.due < s.today) {
+  if (isDateOnly(task.due) && task.due < s.today) {
     return { text: `Overdue · ${formatted}`, bg: '#fee2e2', color: '#b91c1c' }
   }
   if (task.due === s.today) {
@@ -213,7 +214,7 @@ function startInlineAdd(colId) {
   inlineCol.value = colId
   inlineTitle.value = ''
   inlineOwner.value = 'You'
-  inlineDue.value = s.today || '2026-12-04'
+  inlineDue.value = s.today
   inlinePriority.value = 'Medium'
   inlineTags.value = ''
   nextTick(() => {
@@ -234,7 +235,7 @@ function submitInlineAdd(colId) {
   s.addTask({
     title: inlineTitle.value.trim(),
     owner: inlineOwner.value,
-    due: inlineDue.value || s.today || '2026-12-04',
+    due: inlineDue.value || s.today,
     priority: inlinePriority.value,
     status: colId,
     ...(parsedTags.length ? { tags: parsedTags } : {})
@@ -247,7 +248,7 @@ function openCreate(defaultStatus = 'To do') {
   editingId.value = null
   title.value = ''
   owner.value = 'You'
-  due.value = s.today || '2026-12-04'
+  due.value = s.today
   priority.value = 'Medium'
   statusInput.value = defaultStatus
   tagInput.value = ''

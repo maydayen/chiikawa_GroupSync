@@ -1,4 +1,5 @@
 <script setup>
+import { formatTimestamp } from '../../utils/dateTime.js'
 import { computed, onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { useGdocsStore } from '../../stores/gdocs'
@@ -41,7 +42,7 @@ function formatDateTime(iso) {
   if (!iso) return '—'
   const dt = new Date(iso)
   if (Number.isNaN(dt.getTime())) return String(iso)
-  return dt.toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })
+  return formatTimestamp(iso, { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })
 }
 
 const statusClass = computed(() => {
