@@ -795,6 +795,7 @@ async function leave() {
               <p v-if="auth.isSignedIn">Signed in to a shared team workspace. Projects, tasks and expenses are synced with your team.</p>
               <p v-else>Changes are stored in this browser. Sign in to sync projects, tasks, and schedules with your team.</p>
               <div class="profile-popover-links">
+                <RouterLink to="/profile" @click="profile = false"><Icon name="User" :size="14" />Profile and settings</RouterLink>
                 <RouterLink v-if="!auth.isSignedIn && isDemoMode" to="/login" @click="profile = false">Sign in to sync</RouterLink>
                 <RouterLink to="/" @click="leave">{{ auth.isSignedIn ? 'Sign out' : 'Exit workspace' }}</RouterLink>
               </div>
