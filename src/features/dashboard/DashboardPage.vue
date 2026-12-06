@@ -497,14 +497,47 @@ const priorityClass = (p) =>
         </div>
       </div>
 
-      <!-- Card 3: Budget Available (~25%, soft pastel lavender, over-budget safe) -->
-      <div class="metric-card metric-budget" :class="{ 'is-over': budgetInfo.overBudget }">
+      <!-- Card 3: Budget Available (~25%, soft pastel lavender gradient, unallocated & over-budget safe) -->
+      <div
+        class="metric-card metric-budget"
+        :class="{ 'is-over': budgetInfo.overBudget && !budgetInfo.unallocated, 'is-unallocated': budgetInfo.unallocated }"
+      >
         <div class="budget-card-head">
           <span class="metric-label">Budget available</span>
-          <span v-if="budgetInfo.overBudget" class="budget-over-pill">Over budget</span>
+          <span v-if="budgetInfo.unallocated" class="budget-unallocated-pill">Unallocated</span>
+          <span v-else-if="budgetInfo.overBudget" class="budget-over-pill">Over budget</span>
         </div>
 
-        <div class="budget-body-row">
+        <div v-if="budgetInfo.unallocated" class="budget-body-row budget-empty-row">
+          <svg
+            width="52"
+            height="52"
+            viewBox="0 0 64 64"
+            role="img"
+            aria-label="No budget allocated"
+            class="budget-donut"
+          >
+            <circle
+              cx="32"
+              cy="32"
+              r="23.5"
+              fill="none"
+              stroke="#D2CAE5"
+              stroke-width="6"
+              stroke-dasharray="5 4"
+            />
+            <text x="32" y="36" text-anchor="middle" class="budget-donut-empty">—</text>
+          </svg>
+
+          <div class="budget-donut-info">
+            <strong class="budget-empty-title">No budget set</strong>
+            <p v-if="budgetInfo.spent > 0">RM {{ budgetInfo.spent }} spent · no limit</p>
+            <p v-else>No budget allocated yet</p>
+            <RouterLink to="/budget" class="budget-set-link">Set budget</RouterLink>
+          </div>
+        </div>
+
+        <div v-else class="budget-body-row">
           <svg
             width="52"
             height="52"
@@ -513,15 +546,6 @@ const priorityClass = (p) =>
             aria-label="Budget usage donut"
             class="budget-donut"
           >
-            <circle
-              v-if="!budgetInfo.arcs.length"
-              cx="32"
-              cy="32"
-              r="23.5"
-              fill="none"
-              stroke="#DCE2EC"
-              stroke-width="9"
-            />
             <template v-for="(arc, i) in budgetInfo.arcs" :key="i">
               <circle
                 v-if="arc.fullRing"
@@ -552,18 +576,13 @@ const priorityClass = (p) =>
             <strong v-else class="budget-over-val">
               <small>-RM </small>{{ budgetInfo.overBy }}
             </strong>
-            <p>
-              <template v-if="budgetInfo.budget > 0">
-                of RM {{ budgetInfo.budget }} · {{ budgetInfo.remainingPct }}% left
-              </template>
-              <template v-else>No budget allocated</template>
-            </p>
+            <p>of RM {{ budgetInfo.budget }} · {{ budgetInfo.remainingPct }}% left</p>
             <div class="budget-mini-bar" aria-hidden="true">
-              <i :style="{ width: budgetInfo.spentPct + '%', background: budgetInfo.overBudget ? '#B86B6B' : '#A394BB' }"></i>
+              <i :style="{ width: budgetInfo.spentPct + '%', background: budgetInfo.overBudget ? '#C86D6D' : '#7FC9A1' }"></i>
             </div>
             <span class="budget-donut-legend">
-              <i class="dot" :style="{ background: budgetInfo.overBudget ? '#B86B6B' : '#A394BB' }"></i>spent
-              <i class="dot" style="background: #DCE2EC; margin-left: 6px;"></i>left
+              <i class="dot" :style="{ background: budgetInfo.overBudget ? '#C86D6D' : '#7FC9A1' }"></i>spent
+              <i class="dot" style="background: #DCE4F5; margin-left: 6px;"></i>left
             </span>
           </div>
         </div>

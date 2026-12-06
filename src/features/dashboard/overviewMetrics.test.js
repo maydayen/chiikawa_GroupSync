@@ -63,12 +63,14 @@ test('computeBudgetSummary handles normal, zero-budget, and over-budget states',
   assert.equal(normal.arcs.length, 2)
 
   const zero = computeBudgetSummary(0, 0)
+  assert.equal(zero.unallocated, true)
   assert.equal(zero.remaining, 0)
   assert.equal(zero.remainingPct, 0)
   assert.equal(zero.overBudget, false)
   assert.equal(zero.arcs.length, 0)
 
   const over = computeBudgetSummary(200, 265)
+  assert.equal(over.unallocated, false)
   assert.equal(over.remaining, -65)
   assert.equal(over.overBudget, true)
   assert.equal(over.overBy, 65)

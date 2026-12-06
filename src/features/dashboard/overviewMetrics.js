@@ -3,10 +3,10 @@
  */
 
 export const STATUS_SEGMENTS = [
-  { key: 'Done', label: 'Complete', className: 'seg-done', color: '#83AC98' },
-  { key: 'In progress', label: 'In progress', className: 'seg-progress', color: '#637FA6' },
-  { key: 'Review', label: 'Review', className: 'seg-review', color: '#C7A363' },
-  { key: 'To do', label: 'To do', className: 'seg-todo', color: '#A5AEBB' }
+  { key: 'Done', label: 'Complete', className: 'seg-done', color: '#7FC9A1' },
+  { key: 'In progress', label: 'In progress', className: 'seg-progress', color: '#7C97C9' },
+  { key: 'Review', label: 'Review', className: 'seg-review', color: '#D8B268' },
+  { key: 'To do', label: 'To do', className: 'seg-todo', color: '#A8B2C1' }
 ]
 
 /**
@@ -57,6 +57,7 @@ export function computeStatusDistribution(tasks = []) {
 export function computeBudgetSummary(rawBudget, rawSpent) {
   const budget = Math.max(0, Number(rawBudget) || 0)
   const spent = Math.max(0, Number(rawSpent) || 0)
+  const unallocated = budget <= 0
   const remaining = budget - spent
   const overBudget = budget > 0 ? spent > budget : spent > 0
   const overBy = overBudget ? Math.max(0, spent - budget) : 0
@@ -75,8 +76,8 @@ export function computeBudgetSummary(rawBudget, rawSpent) {
   const INNER = 19
   const GAP = total > 0 && clampedSpent > 0 && clampedRemaining > 0 ? 0.04 : 0
   const COLORS = {
-    spent: overBudget ? '#B86B6B' : '#A394BB',
-    remaining: '#DCE2EC'
+    spent: overBudget ? '#C86D6D' : '#7FC9A1',
+    remaining: '#DCE4F5'
   }
 
   const arcs = []
@@ -114,6 +115,7 @@ export function computeBudgetSummary(rawBudget, rawSpent) {
   return {
     budget,
     spent,
+    unallocated,
     remaining,
     overBudget,
     overBy,

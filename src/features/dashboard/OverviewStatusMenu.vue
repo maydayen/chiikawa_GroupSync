@@ -10,10 +10,10 @@ const props = defineProps({
 const emit = defineEmits(['update:modelValue', 'change'])
 
 const options = [
-  { value: 'To do', label: 'To Do', tone: 'tone-todo', dot: '#A5AEBB' },
-  { value: 'In progress', label: 'In Progress', tone: 'tone-progress', dot: '#637FA6' },
-  { value: 'Review', label: 'Review', tone: 'tone-review', dot: '#C7A363' },
-  { value: 'Done', label: 'Complete', tone: 'tone-done', dot: '#83AC98' }
+  { value: 'To do', label: 'To Do', tone: 'tone-todo', dot: '#A8B2C1' },
+  { value: 'In progress', label: 'In Progress', tone: 'tone-progress', dot: '#7C97C9' },
+  { value: 'Review', label: 'Review', tone: 'tone-review', dot: '#D8B268' },
+  { value: 'Done', label: 'Complete', tone: 'tone-done', dot: '#7FC9A1' }
 ]
 
 const open = ref(false)

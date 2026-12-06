@@ -4,29 +4,29 @@
 .overview-page {
   --ov-navy: #243552;
   --ov-navy-hover: #1C2B44;
-  --ov-slate: #637FA6;
+  --ov-slate: #7C97C9;
   --ov-slate-text: #3A577E;
-  --ov-sage: #83AC98;
-  --ov-sage-text: #2B5742;
-  --ov-amber: #C7A363;
-  --ov-amber-text: #6B4E1B;
+  --ov-sage: #7FC9A1;
+  --ov-sage-text: #275A43;
+  --ov-amber: #D8B268;
+  --ov-amber-text: #6E501B;
   --ov-lavender: #A394BB;
   --ov-lavender-text: #4F4066;
-  --ov-neutral: #A5AEBB;
+  --ov-neutral: #A8B2C1;
   --ov-neutral-text: #434E5E;
-  --ov-red: #B86B6B;
-  --ov-red-text: #8C3B3B;
+  --ov-red: #C86D6D;
+  --ov-red-text: #8F3C3C;
 
-  --ov-surf-blue: #EDF2F8;
-  --ov-surf-green: #EAF2ED;
-  --ov-surf-amber: #F6F1E7;
-  --ov-surf-lavender: #F0EDF5;
-  --ov-surf-neutral: #F1F3F5;
-  --ov-surf-red: #F7ECEC;
+  --ov-surf-blue: #EDF2F9;
+  --ov-surf-green: #EAF4EE;
+  --ov-surf-amber: #F8F2E6;
+  --ov-surf-lavender: #F0ECF7;
+  --ov-surf-neutral: #F4F6F9;
+  --ov-surf-red: #F9EEEE;
 
-  --ov-border: #E2E6EC;
+  --ov-border: #E5E9F0;
   --ov-border-soft: rgba(36, 53, 82, 0.08);
-  --ov-border-hover: rgba(36, 53, 82, 0.18);
+  --ov-border-hover: rgba(36, 53, 82, 0.16);
   --ov-ink-muted: #5A6678;
   --ov-ink-soft: #758192;
 
@@ -337,10 +337,10 @@
   color: var(--ov-ink-muted);
 }
 
-/* Card 1: Project Progress (~50%, flat muted blue surface) */
+/* Card 1: Project Progress (~50%, soft pastel blue gradient fading to white) */
 .overview-page .metric-progress {
-  background: var(--ov-surf-blue);
-  border-color: #DCE4EE;
+  background: linear-gradient(155deg, #e6f0ff 0%, #f2f7ff 56%, #ffffff 100%);
+  border: 1px solid #cce0fb;
 }
 
 .overview-page .progress-card-top {
@@ -501,10 +501,10 @@
   flex-shrink: 0;
 }
 
-/* Card 2: Upcoming Deadline (~25%, flat muted amber surface) */
+/* Card 2: Upcoming Deadline (~25%, soft pastel yellow gradient fading to white) */
 .overview-page .metric-deadline {
-  background: var(--ov-surf-amber);
-  border-color: #E7DEC9;
+  background: linear-gradient(155deg, #fef6d2 0%, #fffbef 58%, #ffffff 100%);
+  border: 1px solid #f4de97;
 }
 
 .overview-page .deadline-card-head {
@@ -554,7 +554,7 @@
   width: 48px;
   border-radius: 10px;
   background: #ffffff;
-  border: 1px solid #E3DAC6;
+  border: 1px solid #edd689;
   overflow: hidden;
   text-align: center;
 }
@@ -565,7 +565,7 @@
 
 .overview-page .cal-badge-month {
   display: block;
-  background: var(--ov-amber);
+  background: #E4BC5D;
   color: var(--ov-navy);
   font-size: 9.5px;
   font-weight: 800;
@@ -621,17 +621,17 @@
   text-overflow: ellipsis;
 }
 
-/* Card 3: Budget Available (~25%, flat dusty lavender surface, container query safe) */
+/* Card 3: Budget Available (~25%, soft pastel lavender gradient fading to white) */
 .overview-page .metric-budget {
   container-type: inline-size;
   container-name: budgetcard;
-  background: var(--ov-surf-lavender);
-  border-color: #E1DCE9;
+  background: linear-gradient(155deg, #f0e8ff 0%, #f7f3ff 58%, #ffffff 100%);
+  border: 1px solid #ded0fa;
 }
 
 .overview-page .metric-budget.is-over {
-  background: var(--ov-surf-red);
-  border-color: #E6D2D2;
+  background: linear-gradient(155deg, #fdf0f0 0%, #fef6f6 58%, #ffffff 100%);
+  border-color: #ecc6c6;
 }
 
 .overview-page .budget-card-head {
@@ -641,14 +641,50 @@
   gap: 6px;
 }
 
+.overview-page .budget-unallocated-pill {
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.8);
+  border: 1px solid #ded6ee;
+  color: var(--ov-ink-muted);
+  font-size: 10.5px;
+  font-weight: 650;
+  white-space: nowrap;
+}
+
 .overview-page .budget-over-pill {
   padding: 2px 7px;
   border-radius: 999px;
-  background: rgba(184, 107, 107, 0.16);
+  background: rgba(200, 109, 109, 0.16);
   color: var(--ov-red-text);
   font-size: 10.5px;
   font-weight: 700;
   white-space: nowrap;
+}
+
+.overview-page .budget-donut-empty {
+  font-family: inherit;
+  font-size: 15px;
+  font-weight: 600;
+  fill: var(--ov-ink-soft);
+}
+
+.overview-page .budget-donut-info strong.budget-empty-title {
+  font-size: 15.5px;
+  font-weight: 750;
+  letter-spacing: -0.02em;
+  color: var(--ov-navy);
+}
+
+.overview-page .budget-set-link {
+  display: inline-block;
+  font-size: 11.5px;
+  font-weight: 650;
+  color: var(--ov-slate-text);
+}
+
+.overview-page .budget-set-link:hover {
+  text-decoration: underline;
 }
 
 .overview-page .budget-body-row {
@@ -762,18 +798,18 @@
   padding: 7px 14px;
   margin-bottom: 16px;
   border-radius: 11px;
-  background: var(--ov-surf-neutral);
-  border: 1px solid var(--ov-border);
+  background: #F6F7FA;
+  border: 1px solid #EAEFF5;
 }
 
 .overview-page .syncy-inline-strip.is-alert {
-  background: var(--ov-surf-red);
-  border-color: #E6D2D2;
+  background: #FBF3F3;
+  border-color: #ECD8D8;
 }
 
 .overview-page .syncy-inline-strip.is-success {
-  background: var(--ov-surf-green);
-  border-color: #D5E2DA;
+  background: #F1F7F3;
+  border-color: #DAE7DF;
 }
 
 .overview-page .syncy-strip-art {
@@ -1477,8 +1513,8 @@
   gap: 3px;
   padding: 4px;
   border-radius: 11px;
-  background: var(--ov-surf-neutral);
-  border: 1px solid #E5E9EF;
+  background: #F6F7FA;
+  border: 1px solid #ECEFF4;
   margin-bottom: 10px;
 }
 
@@ -1930,8 +1966,8 @@
   gap: 9px;
   padding: 7px 11px;
   border-radius: 10px;
-  background: var(--ov-surf-neutral);
-  border: 1px solid #E4E8EE;
+  background: #F6F7FA;
+  border: 1px solid #ECEFF4;
   min-width: 0;
 }
 
