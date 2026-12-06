@@ -1006,12 +1006,21 @@
   height: auto;
   min-height: 0;
   flex: 0 0 auto;
+  background: #ffffff;
+  border: 1px solid var(--ov-border-soft, #E6EAF0);
+  border-radius: 14px;
+  padding: 16px;
 }
 
 .overview-page .desk-schedule {
   align-self: stretch;
-  border-left: 0;
-  padding-left: 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  background: #ffffff;
+  border: 1px solid var(--ov-border-soft, #E6EAF0);
+  border-radius: 14px;
+  padding: 16px;
 }
 
 /* ===== Syncy minimal centered card (column 3) ===== */
@@ -1029,34 +1038,27 @@
   border-radius: 14px;
   padding: 22px 18px;
 }
-.overview-page .syncy-card-head {
-  display: flex; align-items: center; gap: 10px;
-}
-.overview-page .syncy-card-head h2 { margin: 0; font-size: 14.5px; color: var(--ov-navy, #1E2E4F); }
 .overview-page .syncy-avatar {
-  width: 56px; height: 56px; flex-shrink: 0;
-  border-radius: 16px; overflow: hidden;
+  width: 116px; height: 116px; flex-shrink: 0;
+  border-radius: 24px; overflow: hidden;
   background: #FCF6F6; border: 1px solid #EAD3D3;
-  box-shadow: 0 8px 22px rgba(37, 49, 109, 0.1);
+  box-shadow: 0 10px 26px rgba(37, 49, 109, 0.12);
 }
 .overview-page .syncy-avatar .otter { width: 100%; height: 100%; }
-.overview-page .syncy-insight-list {
-  list-style: none; margin: 0; padding: 0;
-  display: flex; flex-direction: column; gap: 8px;
-  flex: 1; min-height: 0;
+.overview-page .syncy-status-summary {
+  max-width: 240px;
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: #475569;
 }
-.overview-page .syncy-insight-item {
-  border-radius: 10px; padding: 9px 11px;
-  background: #F1F5F9; border: 1px solid #E2E8F0;
-  font-size: 12px; line-height: 1.5; color: #475569;
+.overview-page .syncy-status-summary .syncy-insight-head {
+  display: block;
+  font-size: 13px;
+  font-weight: 700;
+  color: #243552;
+  margin-bottom: 3px;
 }
-.overview-page .syncy-insight-item.alert { background: #FBF1F1; border-color: #ECD4D4; }
-.overview-page .syncy-insight-item.warn { background: #FDF6E7; border-color: #EEDFC2; }
-.overview-page .syncy-insight-item.calm { background: #F1F5F9; border-color: #E2E8F0; }
-.overview-page .syncy-insight-item .syncy-insight-head { display: block; margin-bottom: 2px; color: #243552; font-size: 12.5px; }
-.overview-page .syncy-insight-item.alert .syncy-insight-head { color: #8A3B3B; }
-.overview-page .syncy-insight-item.warn .syncy-insight-head { color: #7A5B1E; }
-.overview-page .syncy-insight-item .syncy-insight-text { margin: 0; }
+.overview-page .syncy-status-summary.is-alert .syncy-insight-head { color: #8A3B3B; }
 .overview-page .syncy-open-btn {
   width: 100%; max-width: 220px; justify-content: center;
   background: #25316d; border-color: #25316d;

@@ -192,6 +192,14 @@ const deadlineInfo = computed(() => {
 // Card 3: Budget Available (supports normal, zero, and over-budget states)
 const budgetInfo = computed(() => computeBudgetSummary(s.project.budget, s.spent))
 
+// One concise status line for the Syncy card: uses the top real insight
+// (or the steady state) instead of a multi-card stack.
+const syncyStatus = computed(() => {
+  const top = syncyCards.value[0]
+  if (!top) return { headline: 'Looking steady:', detail: 'No project data yet.' }
+  return { headline: top.title + ':', detail: top.text }
+})
+
 // Rubric check (preserved from existing Overview)
 const rubricReady = computed(() =>
   Boolean(s.contributionDoc && (s.contributionDoc.fileName || s.contributionDoc.content.trim()))
@@ -1092,19 +1100,14 @@ const priorityClass = (p) =>
         </div>
       </section>
 
-      <!-- COLUMN 3: Syncy insights card -->
-      <aside class="desk-syncy" aria-label="Syncy insights">
-        <header class="syncy-card-head">
-          <div class="syncy-avatar"><Otter :state="s.mood" /></div>
-          <h2>Syncy insights</h2>
-        </header>
+      <!-- COLUMN 3: Syncy card (big mascot + one status summary) -->
+      <aside class="desk-syncy" aria-label="Syncy assistant">
+        <div class="syncy-avatar"><Otter :state="s.mood" /></div>
 
-        <ul class="syncy-insight-list" aria-live="polite">
-          <li v-for="insight in syncyCards" :key="insight.id" class="syncy-insight-item" :class="insight.tone">
-            <strong class="syncy-insight-head">{{ insight.title }}</strong>
-            <p class="syncy-insight-text">{{ insight.text }}</p>
-          </li>
-        </ul>
+        <div class="syncy-status-summary" :class="{ 'is-alert': s.late.length > 0 }">
+          <strong class="syncy-insight-head">{{ syncyStatus.headline }}</strong>
+          <p class="syncy-insight-text">{{ syncyStatus.detail }}</p>
+        </div>
 
         <RouterLink to="/assistant" class="button primary syncy-open-btn">
           <Icon name="Sparkles" :size="14" />Open Syncy
