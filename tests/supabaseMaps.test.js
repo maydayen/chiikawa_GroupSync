@@ -79,11 +79,11 @@ test('expenseFromDb maps paid_by to member name', () => {
 test('expenseToDb resolves member id case-insensitively and falls back to signed-in user id', () => {
   assert.deepEqual(
     expenseToDb({ name: ' Lab supplies ', owner: 'marcus', amount: 18.456, date: '2026-12-06' }, { Marcus: 'uuid-m' }, 'uuid-auth'),
-    { description: 'Lab supplies', paid_by: 'uuid-m', amount: 18.46, spent_on: '2026-12-06' }
+    { description: 'Lab supplies', paid_by: 'uuid-m', amount: 18.46, spent_on: '2026-12-06', category: 'Other' }
   )
   assert.deepEqual(
     expenseToDb({ name: 'Snacks', owner: 'You', amount: 12, date: '2026-12-06' }, { Thomas: 'uuid-t' }, 'uuid-auth'),
-    { description: 'Snacks', paid_by: 'uuid-auth', amount: 12, spent_on: '2026-12-06' }
+    { description: 'Snacks', paid_by: 'uuid-auth', amount: 12, spent_on: '2026-12-06', category: 'Other' }
   )
 })
 

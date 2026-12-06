@@ -78,7 +78,12 @@ const hasFilter=computed(()=>Boolean(activeCategory.value||activeOwner.value))
 function clearFilters(){activeCategory.value='';activeOwner.value=''}
 const filteredExpenses=computed(()=>s.projectExpenses.filter(e=>
  (!activeCategory.value||categoryOf(e)===activeCategory.value)&&(!activeOwner.value||e.owner===activeOwner.value)))
-const filterOptions=computed(()=>[...new Set(s.projectExpenses.map(categoryOf))].sort())
+// Always offer the full record-form category list first, then any custom
+// categories that exist on recorded expenses but aren't in the standard set.
+const filterOptions=computed(()=>{
+ const recorded=[...new Set(s.projectExpenses.map(categoryOf))]
+ return [...CATEGORIES, ...recorded.filter(c=>!CATEGORIES.includes(c))].sort((a,b)=>a.localeCompare(b))
+})
 
 /* ===== Expense log ===== */
 const quickCategory=ref('')

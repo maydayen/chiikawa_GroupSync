@@ -90,7 +90,8 @@ export function expenseToDb(expense, memberIdByName, fallbackPaidBy = null) {
     description: String(expense.name || '').trim(),
     paid_by: paidBy || fallbackPaidBy || null,
     amount: Math.round(Number(expense.amount) * 100) / 100,
-    spent_on: expense.date
+    spent_on: expense.date,
+    category: String(expense.category || 'Other').trim() || 'Other'
   }
 }
 
@@ -102,7 +103,8 @@ export function expenseFromDb(row, memberById) {
     name: row.description,
     owner: member?.name || 'Unknown',
     amount: Number(row.amount),
-    date: row.spent_on
+    date: row.spent_on,
+    category: row.category || undefined
   }
 }
 
