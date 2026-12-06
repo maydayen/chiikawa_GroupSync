@@ -7,7 +7,10 @@ defineProps({
   focusedField: { type: String, default: '' },
   passwordVisible: { type: Boolean, default: false },
   hasError: { type: Boolean, default: false },
-  hasNotice: { type: Boolean, default: false }
+  hasNotice: { type: Boolean, default: false },
+  // Set false when the habitat is reused as a background wallpaper so the
+  // embedded Syncy mascot doesn't duplicate the caller's own foreground one.
+  showMascot: { type: Boolean, default: true }
 })
 </script>
 
@@ -218,8 +221,8 @@ defineProps({
         <path d="M358 318 Q364 298 390 297 Q416 297 422 316 Q415 330 388 331 Q363 331 358 318 Z" fill="url(#habitat-pebble-warm)" />
       </svg>
 
-      <!-- Syncy Focal Layer -->
-      <div class="habitat-host">
+      <!-- Syncy Focal Layer (hidden when the habitat is used as a wallpaper) -->
+      <div v-if="showMascot" class="habitat-host">
         <Syncy
           variant="habitat"
           :status="busy ? 'thinking' : 'normal'"

@@ -12,6 +12,7 @@ import { syncyInsights } from './overviewInsights'
 import { computeStatusDistribution, computeBudgetSummary } from './overviewMetrics'
 import Icon from '../../components/Icon.vue'
 import Otter from '../../components/Otter.vue'
+import SyncyWallpaper from './SyncyWallpaper.vue'
 import OverviewStatusMenu from './OverviewStatusMenu.vue'
 import './overview.css'
 
@@ -262,6 +263,16 @@ const deadlineInfo = computed(() => {
 
 // Card 3: Budget Available (supports normal, zero, and over-budget states)
 const budgetInfo = computed(() => computeBudgetSummary(s.project.budget, s.spent))
+
+// Time-of-day phase for the Syncy card's scenic wallpaper:
+// morning (5-10), afternoon (10-16), sunset-evening (16-20), night (20-5).
+const dayPhase = computed(() => {
+  const h = new Date().getHours()
+  if (h >= 5 && h < 10) return 'morning'
+  if (h >= 10 && h < 16) return 'afternoon'
+  if (h >= 16 && h < 20) return 'sunset'
+  return 'night'
+})
 
 // One concise status line for the Syncy card: uses the top real insight
 // (or the steady state) instead of a multi-card stack.
@@ -1031,18 +1042,24 @@ const priorityClass = (p) =>
         </div>
       </section>
 
-      <!-- COLUMN 3: Syncy card (big mascot + one status summary) -->
-      <aside class="desk-syncy" aria-label="Syncy assistant">
-        <div class="syncy-avatar"><Otter :state="s.mood" /></div>
+      <!-- COLUMN 3: Syncy card (scenic time-of-day wallpaper + frosted glass overlay) -->
+      <aside class="desk-syncy has-wallpaper" aria-label="Syncy assistant">
+        <SyncyWallpaper :phase="dayPhase" />
 
-        <div class="syncy-status-summary" :class="{ 'is-alert': s.late.length > 0 }">
-          <strong class="syncy-insight-head">{{ syncyStatus.headline }}</strong>
-          <p class="syncy-insight-text">{{ syncyStatus.detail }}</p>
+        <div class="syncy-stage">
+          <div class="syncy-avatar syncy-scenic-host"><Otter :state="s.mood" /></div>
         </div>
 
-        <RouterLink to="/assistant" class="button primary syncy-open-btn">
-          <Icon name="Sparkles" :size="14" />Open Syncy
-        </RouterLink>
+        <div class="syncy-glass-overlay">
+          <div class="syncy-status-summary" :class="{ 'is-alert': s.late.length > 0 }">
+            <strong class="syncy-insight-head">{{ syncyStatus.headline }}</strong>
+            <p class="syncy-insight-text">{{ syncyStatus.detail }}</p>
+          </div>
+
+          <RouterLink to="/assistant" class="button primary syncy-open-btn">
+            <Icon name="Sparkles" :size="14" />Open Syncy
+          </RouterLink>
+        </div>
       </aside>
     </div>
 

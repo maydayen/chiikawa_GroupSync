@@ -1182,46 +1182,70 @@
 /* ===== Syncy minimal centered card (column 3) ===== */
 .overview-page .desk-syncy {
   min-width: 0;
+  min-height: 365px;
   align-self: stretch;
+  position: relative;
+  overflow: hidden;
   display: flex;
   flex-direction: column;
-  align-items: center;
   justify-content: space-between;
+  align-items: center;
+  box-sizing: border-box;
   text-align: center;
-  gap: 16px;
-  background: linear-gradient(180deg, #fdf5f5 0%, #f8fafd 55%, #ffffff 100%);
   border: 1px solid #ecdcdf;
   border-radius: 14px;
-  padding: 16px 18px;
+  padding: 14px;
+  isolation: isolate;
 }
 /* Centered body wrapper: mascot + headline + subtitle share one axis */
+.overview-page .syncy-glass-overlay {
+  position: relative;
+  z-index: 2;
+  width: 100%;
+  flex-shrink: 0;
+  margin: 0;
+  background: rgba(255, 255, 255, 0.86);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  border-radius: 14px;
+  padding: 10px 12px;
+  box-shadow: 0 6px 18px rgba(15, 23, 42, 0.10);
+}
 .overview-page .syncy-status-summary {
-  flex: 1;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
   text-align: center;
   width: 100%;
-  max-width: 240px;
+  max-width: none;
   gap: 6px;
-  margin-top: 8px;
-  margin-bottom: 14px;
   font-size: 12.5px;
   line-height: 1.55;
-  color: #475569;
+  color: #1e293b;
 }
 /* Seamless mascot: no frame box — the otter floats directly on the
    card gradient, scaled so it fills the column comfortably. */
-.overview-page .syncy-avatar {
-  flex-shrink: 0;
-  display: block; margin: 16px auto 12px;
+.overview-page .syncy-stage {
+  position: relative;
+  z-index: 2;
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  padding-bottom: 12px;
+}
+.overview-page .syncy-avatar.syncy-scenic-host {
+  position: relative;
+  z-index: 2;
+  display: block;
+  width: 140px; height: 140px; max-height: 145px;
   background: transparent; border: 0; box-shadow: none;
-  width: auto; height: auto; max-width: none;
 }
 .overview-page .syncy-avatar .otter {
-  width: 185px; height: 185px; min-width: 185px;
-  max-width: none;
+  width: 100%; height: auto;
+  max-width: none !important;
   display: block; margin: 0 auto;
   object-fit: contain;
 }
@@ -1234,7 +1258,7 @@
 }
 .overview-page .syncy-status-summary.is-alert .syncy-insight-head { color: #8A3B3B; }
 .overview-page .syncy-open-btn {
-  margin-top: auto;
+  margin: 12px auto 0;
   width: 100%; max-width: 220px; justify-content: center;
   background: #25316d; border-color: #25316d;
   box-shadow: 0 4px 12px rgba(37, 49, 109, 0.25);
