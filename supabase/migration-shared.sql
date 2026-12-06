@@ -42,9 +42,13 @@ create table if not exists public.calendar_events (
   kind text not null default 'team' check (kind in ('team','focus','deadline','milestone','meeting')),
   location text not null default '',
   note text not null default '',
+  color text not null default '',
   created_by uuid references auth.users(id),
   created_at timestamptz not null default now()
 );
+
+-- Custom block color for calendar events (idempotent for existing installs)
+alter table public.calendar_events add column if not exists color text not null default '';
 
 -- ===== Auto-join on first sign-in: turn matching invites into membership =====
 create or replace function public.accept_matching_invites()

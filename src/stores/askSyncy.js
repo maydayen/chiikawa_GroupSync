@@ -313,7 +313,18 @@ export const useAskSyncyStore = defineStore('askSyncy', {
       }
 
       msg.proposal.status = 'confirmed'
-      projectStore.notify(`Applied ${allocations.length} confirmed task allocation${allocations.length === 1 ? '' : 's'} to ${projectStore.project?.name || 'the project'}.`)
+      // Re-run the schedule planner so AI work blocks match the updated tasks
+      const { useCalendarStore } = await import('./calendar.js')
+      const { planTaskEvents } = await import('./planner.js')
+      const calendarStore = useCalendarStore()
+      const planned = planTaskEvents({
+        tasks: projectStore.projectTasks.filter(t => t.project === projectId),
+        projectId,
+        events: calendarStore.events.filter(e => e.project === projectId && !e.id.startsWith('ai-task-')),
+        today: projectStore.today
+      })
+      await calendarStore.addPlannedTaskEvents({ project: projectId, events: planned })
+      projectStore.notify(`Applied ${allocations.length} confirmed task allocation${allocations.length === 1 ? '' : 's'} — schedule updated with ${planned.length} work blocks.`)
       return true
     },
 

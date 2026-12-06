@@ -258,3 +258,60 @@ input,textarea,select{transition:box-shadow .18s var(--ease),border-color .18s v
 .month-event.deadline {
   opacity: 0.55;
 }
+
+/* ===== Block color customization ===== */
+.color-picker-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.color-swatch {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.9);
+  box-shadow: 0 1px 3px rgba(25, 29, 58, 0.25);
+  cursor: pointer;
+  padding: 0;
+  transition: transform 0.15s ease, box-shadow 0.15s ease;
+}
+
+.color-swatch:hover {
+  transform: scale(1.15);
+}
+
+.color-swatch.picked {
+  border-color: #191D3A;
+  box-shadow: 0 0 0 2.5px #191D3A, 0 1px 3px rgba(25, 29, 58, 0.25);
+  transform: scale(1.1);
+}
+
+/* White text for customized/colored blocks on the grid */
+.calendar-event {
+  color: #FFFFFF;
+}
+
+.calendar-event strong,
+.calendar-event span,
+.calendar-event small {
+  color: #FFFFFF;
+}
+
+/* Member pill on colored blocks: white bg pill with dark initials for contrast */
+.calendar-event .member-pill {
+  color: #191D3A;
+  font-weight: 700;
+}
+
+/* Agenda + month view pills keep colored bg with white text */
+.agenda-item .member-pill,
+.month-event .member-pill {
+  color: #FFFFFF;
+}
+
+/* Custom-colored blocks in agenda/month views */
+.agenda-item[data-custom-color],
+.month-event[data-custom-color] {
+  background: var(--custom-color, #DCE5F8);
+}

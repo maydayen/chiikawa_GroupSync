@@ -107,7 +107,8 @@ export function eventToDb(event) {
     end_time: event.end,
     kind: event.kind || 'team',
     location: event.location || '',
-    note: event.note || ''
+    note: event.note || '',
+    color: event.color || ''
   }
 }
 
@@ -121,6 +122,7 @@ export function eventFromDb(row) {
     end: row.end_time,
     kind: row.kind,
     location: row.location,
-    note: row.note
+    note: row.note,
+    color: row.color || ''
   }
 }

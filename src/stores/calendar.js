@@ -3,6 +3,10 @@ import { supabase, isDemoMode } from '../services/supabase.js'
 import { eventToDb, eventFromDb } from './supabaseMaps.js'
 import { planTaskEvents } from './planner.js'
 
+function isUuid(val) {
+  return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(val || ''))
+}
+
 export const useCalendarStore=defineStore('calendar',{
  state:()=>({events:[
   {id:'kickoff',project:'campus',title:'Weekly team check-in',date:'2026-12-01',start:'09:00',end:'10:00',kind:'team',location:'Library · Room 2',note:'Share progress and decide the next step.'},
@@ -24,7 +28,12 @@ export const useCalendarStore=defineStore('calendar',{
     if(isDemoMode)return
     const stored=this.events.find(e=>e.title===event.title&&e.date===event.date&&e.start===event.start)
     const row={project_id:event.project,...eventToDb(event)}
-    if(event.id&&!String(event.id).startsWith('ai-task-')){
+    // Events edited before the realtime sync replaced their local id would hit
+    // the update branch with an unknown id, silently matching 0 rows — then the
+    // realtime reload restores the old version and the next edit inserts a
+    // duplicate. Guard: only take the update branch when the id is a real DB uuid.
+    const isRealDbId=event.id&&!String(event.id).startsWith('ai-task-')&&isUuid(String(event.id))
+    if(isRealDbId){
       await supabase.from('calendar_events').update(eventToDb(event)).eq('id',event.id)
     }else{
       const{data}=await supabase.from('calendar_events').insert(row).select('*').single()
