@@ -473,6 +473,26 @@ export const useProjectStore = defineStore('project', {
       return true
     },
 
+    async updateProjectDetails({ name, course = '' }) {
+      const cleanName = String(name || '').trim()
+      const cleanCourse = String(course || '').trim()
+      if (!cleanName || !this.project) return false
+      this.project.name = cleanName
+      this.project.course = cleanCourse
+      if (!isDemoMode) {
+        const { error } = await supabase
+          .from('projects')
+          .update({ name: cleanName, course: cleanCourse || 'Custom project' })
+          .eq('id', this.selected)
+        if (error) {
+          this.notify(dbError('update project details', error))
+          return false
+        }
+      }
+      this.notify(`Updated "${cleanName}".`)
+      return true
+    },
+
     async deleteProject(id) {
       const target = this.projects.find((p) => p.id === id)
       if (!target) return false
@@ -1248,7 +1268,7 @@ export const useProjectStore = defineStore('project', {
       this.teamSize = n
       if (isDemoMode) this.members = buildMembers(n)
     },
-    saveContributionSetup({ fileName = '', fileSize = 0, fileMimeType = '', fileBase64 = '', content = '', teamSize = 4, assignedMembers = [] }) {
+    saveContributionSetup({ fileName = '', fileSize = 0, fileMimeType = '', fileBase64 = '', content = '', teamSize = 4, assignedMembers = [], enterSpace = false }) {
       if (!String(content).trim() && !fileBase64) return false
       this.contributionDoc = { fileName, fileSize, fileMimeType, fileBase64, content }
       this.setTeamSize(teamSize)
@@ -1266,9 +1286,15 @@ export const useProjectStore = defineStore('project', {
       this.distributedTasks = []
       this.analysisSummary = ''
       this.analysisInteractionId = null
-      this.overviewStage = 'analysis'
-      this.overviewStages[this.selected] = 'analysis'
-      this.notify(`Starting AI analysis for ${this.teamSize} ${this.teamSize === 1 ? 'person' : 'people'}.`)
+      if (enterSpace) {
+        if (this.project) this.project.onboarded = true
+        this.overviewStage = 'dashboard'
+        this.overviewStages[this.selected] = 'dashboard'
+      } else {
+        this.overviewStage = 'analysis'
+        this.overviewStages[this.selected] = 'analysis'
+        this.notify(`Starting AI analysis for ${this.teamSize} ${this.teamSize === 1 ? 'person' : 'people'}.`)
+      }
       return true
     },
     addDistributedTask() {
