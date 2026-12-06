@@ -1,3 +1,6 @@
+import { clock } from './clock.js'
+import { daysBetween, isDateOnly } from '../utils/dateTime.js'
+import { demoDay } from './demoDates.js'
 import { defineStore } from 'pinia'
 import { progress, overdue, mascotState } from './metrics.js'
 import { useCalendarStore } from './calendar.js'
@@ -121,7 +124,6 @@ export const useProjectStore = defineStore('project', {
   state: () => ({
     displayName: '',
     selected: 'new-project',
-    today: '2026-12-01',
     // Onboarding stage tracked PER PROJECT: seeded projects open straight on
     // the dashboard; only newly created ones start in setup.
     overviewStages: { 'new-project': 'setup', campus: 'dashboard', studio: 'dashboard' },
@@ -137,27 +139,27 @@ export const useProjectStore = defineStore('project', {
     contexts: {},
     projects: [
       { id: 'new-project', name: 'My project', course: 'Custom project', due: 'TBD', budget: 0, status: 'To do', onboarded: false },
-      { id: 'campus', demo: true, onboarded: true, name: 'Sustainable Campus', course: 'ENV302 · Group assignment', due: 'Dec 08, 2026', budget: 500, status: 'To do' },
-      { id: 'studio', demo: true, onboarded: true, name: 'Design Studio', course: 'DES201 · Team project', due: 'Dec 15, 2026', budget: 200, status: 'In progress' }
+      { id: 'campus', demo: true, onboarded: true, name: 'Sustainable Campus', course: 'ENV302 · Group assignment', due: demoDay(7), budget: 500, status: 'To do' },
+      { id: 'studio', demo: true, onboarded: true, name: 'Design Studio', course: 'DES201 · Team project', due: demoDay(14), budget: 200, status: 'In progress' }
     ],    tasks: [
-      { id: 1, project: 'campus', title: 'Complete student survey analysis', owner: 'Amelia', due: '2026-11-30', status: 'In progress', priority: 'High' },
-      { id: 2, project: 'campus', title: 'Design the final presentation', owner: 'You', due: '2026-12-03', status: 'In progress', priority: 'High' },
-      { id: 3, project: 'campus', title: 'Write sustainability recommendations', owner: 'Marcus', due: '2026-12-04', status: 'To do', priority: 'Medium' },
-      { id: 4, project: 'campus', title: 'Review report against the rubric', owner: 'Sarah', due: '2026-12-06', status: 'Review', priority: 'Medium' },
+      { id: 1, project: 'campus', title: 'Complete student survey analysis', owner: 'Amelia', due: demoDay(-1), status: 'In progress', priority: 'High' },
+      { id: 2, project: 'campus', title: 'Design the final presentation', owner: 'You', due: demoDay(2), status: 'In progress', priority: 'High' },
+      { id: 3, project: 'campus', title: 'Write sustainability recommendations', owner: 'Marcus', due: demoDay(3), status: 'To do', priority: 'Medium' },
+      { id: 4, project: 'campus', title: 'Review report against the rubric', owner: 'Sarah', due: demoDay(5), status: 'Review', priority: 'Medium' },
       ...['Research campus energy use', 'Draft the project proposal', 'Collect student responses', 'Outline the final report', 'Compare case studies', 'Define project objectives'].map((title, i) => ({
         id: i + 5,
         project: 'campus',
         title,
         owner: ['You', 'Amelia', 'Marcus', 'Sarah'][i % 4],
-        due: '2026-11-28',
+        due: demoDay(-3),
         status: 'Done',
         priority: 'Medium'
       }))
     ],
     expenses: [
-      { id: 1, project: 'campus', name: 'Presentation materials', owner: 'You', amount: 48, date: '2026-11-28' },
-      { id: 2, project: 'campus', name: 'Survey printing', owner: 'Marcus', amount: 32, date: '2026-11-29' },
-      { id: 3, project: 'campus', name: 'Prototype supplies', owner: 'Sarah', amount: 105, date: '2026-11-30' }
+      { id: 1, project: 'campus', name: 'Presentation materials', owner: 'You', amount: 48, date: demoDay(-3) },
+      { id: 2, project: 'campus', name: 'Survey printing', owner: 'Marcus', amount: 32, date: demoDay(-2) },
+      { id: 3, project: 'campus', name: 'Prototype supplies', owner: 'Sarah', amount: 105, date: demoDay(-1) }
     ],
     meetings: [],
     teamWorkspaces: [],
@@ -170,6 +172,10 @@ export const useProjectStore = defineStore('project', {
     assistantOpen: false
   }),
   getters: {
+    today: () => clock.value.date,
+    timeZone: () => clock.value.timeZone,
+    now: () => clock.value.instant,
+    deadlineAlerts: s => s.tasks.filter(t => t.project === s.selected && t.status !== 'Done' && isDateOnly(t.due) && daysBetween(clock.value.date,t.due) <= 3).map(t => ({id:`deadline-${t.id}`,message:`${t.title}: ${t.due < clock.value.date ? 'overdue since' : 'due'} ${t.due}.`})),
     isShared: () => !isDemoMode,
     project: (s) => s.projects.find((p) => p.id === s.selected) || s.projects[0] || { id: '', name: 'No project yet', course: 'Custom project', due: 'TBD', budget: 0, onboarded: false },
     projectTasks: (s) => s.tasks.filter((t) => t.project === s.selected),

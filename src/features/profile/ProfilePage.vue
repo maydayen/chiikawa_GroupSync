@@ -1,4 +1,7 @@
 <script setup>
+import { useCalendarStore } from '../../stores/calendar.js'
+import { useAvailabilityStore } from '../../stores/availability.js'
+import { resetDemoDates } from '../../stores/demoDates.js'
 import { computed, reactive, ref, watch } from 'vue'
 import { Check, Moon } from 'lucide-vue-next'
 import { useAuthStore } from '../../stores/auth'
@@ -12,6 +15,7 @@ import Icon from '../../components/Icon.vue'
 const auth = useAuthStore()
 const store = useProjectStore()
 const themeStore = useThemeStore()
+function resetSamples(){if(window.confirm('Reset the sample dates in this demo project? Other projects and user-created rows will stay unchanged.'))resetDemoDates(store,useCalendarStore(),useAvailabilityStore())}
 
 const email = computed(() => auth.user?.email || '')
 const displayName = computed(() => auth.displayName || store.displayName || 'Your workspace')
@@ -303,6 +307,7 @@ function savePassword() {
       <section class="profile-section" aria-labelledby="profile-pref-heading">
         <header class="profile-section-head">
           <h2 id="profile-pref-heading">Preferences</h2>
+          <button v-if="isDemoMode && store.project.demo" type="button" class="button secondary" @click="resetSamples">Reset demo dates</button>
           <p>Shaped for this browser and saved automatically.</p>
         </header>
         <div class="profile-fields">
