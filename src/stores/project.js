@@ -60,8 +60,16 @@ function isMissingColumnError(error) {
 
 const PROJECT_CACHE_TTL_MS = 15_000
 const TEAM_WORKSPACES_TTL_MS = 30_000
+const PROJECTS_FRESH_TTL_MS = 10_000
 let _inFlightTeamWorkspaces = null
 let _inFlightWorkspaceMembers = {}
+let _inFlightLoadWorkspace = null
+let _inFlightLoadWorkspaceUid = ''
+let _inFlightLoadProjects = null
+let _inFlightLoadProjectsUid = ''
+let _projectsLoadedFor = ''
+let _projectsLoadedAt = 0
+let _realtimeDebounceTimers = {}
 
 const BASE_MEMBERS = [
   { name: 'You', initials: 'YL', color: '#5c79a4' },
@@ -395,6 +403,12 @@ export const useProjectStore = defineStore('project', {
       this.realtimeProjectId = ''
       _inFlightTeamWorkspaces = null
       _inFlightWorkspaceMembers = {}
+      _inFlightLoadWorkspace = null
+      _inFlightLoadWorkspaceUid = ''
+      _inFlightLoadProjects = null
+      _inFlightLoadProjectsUid = ''
+      _projectsLoadedFor = ''
+      _projectsLoadedAt = 0
       this.sharedLoadedFor = ''
       this.notifications = []
       this.assistantOpen = false
@@ -436,52 +450,80 @@ export const useProjectStore = defineStore('project', {
         await this.clearSessionState({ clearStorage: false })
         return
       }
+      // Deduplicate concurrent workspace initialisations (e.g., Login -> App watcher).
+      if (_inFlightLoadWorkspace && _inFlightLoadWorkspaceUid === uid) {
+        return _inFlightLoadWorkspace
+      }
       // Never retain in-memory data when switching between accounts in the same browser.
       if (this.sharedLoadedFor && this.sharedLoadedFor !== uid) {
         await this.clearSessionState({ clearStorage: true })
       }
       this.loadingShared = true
-      let loadedSelected = false
-      try {
-        await this.loadProjects()
-        if (this.projects.length) {
-          // Restore the project this specific user was last viewing;
-          // fall back to their first authorized project if unavailable.
-          const saved = loadSelectedProject(uid)
-          if (!this.selected || this.selected === 'new-project' || !this.projects.some((p) => p.id === this.selected)) {
-            const restore = saved && this.projects.some((p) => p.id === saved) ? saved : this.projects[0].id
-            this.selected = restore
+      const run = (async () => {
+        let loadedSelected = false
+        try {
+          // Reuse freshly fetched project list (e.g., fetched milliseconds ago during sign-in)
+          // to eliminate duplicate Supabase queries on login-to-dashboard handoff.
+          const projectsFresh =
+            _projectsLoadedFor === uid &&
+            Date.now() - _projectsLoadedAt < PROJECTS_FRESH_TTL_MS &&
+            this.projects.length > 0
+          if (!projectsFresh) {
+            await this.loadProjects()
           }
-          saveSelectedProject(this.selected, uid)
-          loadedSelected = await this.loadProjectData(this.selected)
-          if (!loadedSelected && this.projects.length) {
-            this.selected = this.projects[0].id
+          if ((auth.user?.id || '') !== uid) return
+
+          // Start team workspaces fetch CONCURRENTLY with active project hydration instead of waiting sequentially.
+          const teamWorkspacesPromise = this.loadTeamWorkspaces().catch(() => [])
+
+          if (this.projects.length) {
+            // Restore the project this specific user was last viewing;
+            // fall back to their first authorized project if unavailable.
+            const saved = loadSelectedProject(uid)
+            if (!this.selected || this.selected === 'new-project' || !this.projects.some((p) => p.id === this.selected)) {
+              const restore = saved && this.projects.some((p) => p.id === saved) ? saved : this.projects[0].id
+              this.selected = restore
+            }
             saveSelectedProject(this.selected, uid)
             loadedSelected = await this.loadProjectData(this.selected)
+            if (!loadedSelected && this.projects.length) {
+              this.selected = this.projects[0].id
+              saveSelectedProject(this.selected, uid)
+              loadedSelected = await this.loadProjectData(this.selected)
+            }
+          }
+          if (!this.projects.length || !loadedSelected) {
+            this.unsubscribeRealtime()
+            this.selected = ''
+            this.members = []
+            this.invites = []
+            this.tasks = []
+            this.expenses = []
+            useCalendarStore().resetForSession()
+            const [{ useAvailabilityStore }, { useMeetingsStore }] = await Promise.all([
+              import('./availability.js'),
+              import('./meetings.js')
+            ])
+            useAvailabilityStore().resetForSession()
+            useMeetingsStore().resetForSession()
+            clearSelectedProject(uid)
+          }
+          await teamWorkspacesPromise
+          if ((auth.user?.id || '') === uid) {
+            this.sharedLoadedFor = uid
+          }
+        } finally {
+          this.loadingShared = false
+          if (_inFlightLoadWorkspace === run) {
+            _inFlightLoadWorkspace = null
+            _inFlightLoadWorkspaceUid = ''
           }
         }
-        if (!this.projects.length || !loadedSelected) {
-          this.unsubscribeRealtime()
-          this.selected = ''
-          this.members = []
-          this.invites = []
-          this.tasks = []
-          this.expenses = []
-          useCalendarStore().resetForSession()
-          const [{ useAvailabilityStore }, { useMeetingsStore }] = await Promise.all([
-            import('./availability.js'),
-            import('./meetings.js')
-          ])
-          useAvailabilityStore().resetForSession()
-          useMeetingsStore().resetForSession()
-          clearSelectedProject(uid)
-        }
-        await this.loadTeamWorkspaces()
-        this.sharedLoadedFor = uid
-      } finally {
-        this.loadingShared = false
-      }
-      if (this.selected && loadedSelected) this.subscribeRealtime()
+        if (this.selected && loadedSelected) this.subscribeRealtime()
+      })()
+      _inFlightLoadWorkspace = run
+      _inFlightLoadWorkspaceUid = uid
+      return run
     },
 
     async loadProjects() {
@@ -491,63 +533,87 @@ export const useProjectStore = defineStore('project', {
         this.projects = []
         return
       }
-      // Strictly retrieve only projects where the authenticated user is the owner
-      // or holds an accepted membership row in project_members (never pending invites).
-      const { data: memberRows, error: memberErr } = await supabase
-        .from('project_members')
-        .select('project_id,role')
-        .eq('user_id', uid)
-      if (memberErr) {
-        this.notify(dbError('load projects', memberErr))
-        return
+      if (_inFlightLoadProjects && _inFlightLoadProjectsUid === uid) {
+        return _inFlightLoadProjects
       }
-      const acceptedIds = new Set((memberRows || []).map((m) => m.project_id).filter(Boolean))
+      const run = (async () => {
+        try {
+          const fullCols = 'id,name,course,due_date,budget,status,owner_id,workspace_id'
+          const fallbackCols = 'id,name,course,due_date,budget,status,owner_id'
+          const minimalCols = 'id,name,course,due_date,budget,owner_id'
+          // Run project_members lookup AND owned projects fetch concurrently (saves 1 full network RTT).
+          let [memberRes, ownedRes] = await Promise.all([
+            supabase.from('project_members').select('project_id,role').eq('user_id', uid),
+            supabase.from('projects').select(fullCols).eq('owner_id', uid)
+          ])
+          if (memberRes.error) {
+            this.notify(dbError('load projects', memberRes.error))
+            return
+          }
+          let cols = fullCols
+          if (ownedRes.error && isMissingColumnError(ownedRes.error)) {
+            cols = /status/i.test(ownedRes.error.message || '') ? minimalCols : fallbackCols
+            ownedRes = await supabase.from('projects').select(cols).eq('owner_id', uid)
+            if (ownedRes.error && cols === fallbackCols && /status/i.test(ownedRes.error.message || '')) {
+              cols = minimalCols
+              ownedRes = await supabase.from('projects').select(cols).eq('owner_id', uid)
+            }
+          }
+          if (ownedRes.error) {
+            this.notify(dbError('load projects', ownedRes.error))
+            return
+          }
 
-      const fetchProjects = async (cols) => {
-        const queries = [
-          supabase.from('projects').select(cols).eq('owner_id', uid)
-        ]
-        if (acceptedIds.size) {
-          queries.push(supabase.from('projects').select(cols).in('id', [...acceptedIds]))
-        }
-        const results = await Promise.all(queries)
-        const firstErr = results.find((r) => r.error)?.error || null
-        if (firstErr) return { data: null, error: firstErr }
-        const merged = []
-        for (const r of results) {
-          if (Array.isArray(r.data)) merged.push(...r.data)
-        }
-        return { data: merged, error: null }
-      }
+          const acceptedIds = new Set((memberRes.data || []).map((m) => m.project_id).filter(Boolean))
+          const ownedList = Array.isArray(ownedRes.data) ? ownedRes.data : []
+          const ownedIds = new Set(ownedList.map((p) => p.id))
+          const extraJoinedIds = [...acceptedIds].filter((id) => !ownedIds.has(id))
 
-      let res = await fetchProjects('id,name,course,due_date,budget,status,owner_id,workspace_id')
-      if (res.error && isMissingColumnError(res.error)) {
-        res = await fetchProjects('id,name,course,due_date,budget,status,owner_id')
-        if (res.error && /status/i.test(res.error.message || '')) {
-          res = await fetchProjects('id,name,course,due_date,budget,owner_id')
+          const merged = [...ownedList]
+          if (extraJoinedIds.length) {
+            let joinedRes = await supabase.from('projects').select(cols).in('id', extraJoinedIds)
+            if (joinedRes.error && cols !== minimalCols && isMissingColumnError(joinedRes.error)) {
+              joinedRes = await supabase.from('projects').select(minimalCols).in('id', extraJoinedIds)
+            }
+            if (joinedRes.error) {
+              this.notify(dbError('load projects', joinedRes.error))
+              return
+            }
+            if (Array.isArray(joinedRes.data)) merged.push(...joinedRes.data)
+          }
+
+          if ((auth.user?.id || '') !== uid) return
+          const authorized = filterAuthorizedProjects(merged, uid, acceptedIds)
+          const localLinks = readScopedJson(WS_LINKS_PREFIX, uid) || {}
+          this.workspaceProjectLinks = localLinks
+          const statusMap = { todo: 'To do', in_progress: 'In progress', review: 'Review', done: 'Done' }
+          this.projects = authorized.map((p) => ({
+            id: p.id,
+            ownerId: p.owner_id || null,
+            workspaceId: p.workspace_id || localLinks[p.id] || null,
+            name: p.name,
+            course: p.course || 'Custom project',
+            due: p.due_date || 'TBD',
+            budget: Number(p.budget) || 0,
+            status: statusMap[p.status] || 'To do',
+            onboarded: true
+          }))
+          // Shared projects are always fully onboarded: dashboard stage per project.
+          for (const project of this.projects) {
+            if (!this.overviewStages[project.id]) this.overviewStages[project.id] = 'dashboard'
+          }
+          _projectsLoadedFor = uid
+          _projectsLoadedAt = Date.now()
+        } finally {
+          if (_inFlightLoadProjects === run) {
+            _inFlightLoadProjects = null
+            _inFlightLoadProjectsUid = ''
+          }
         }
-      }
-      const { data, error } = res
-      if (error) { this.notify(dbError('load projects', error)); return }
-      const authorized = filterAuthorizedProjects(data || [], uid, acceptedIds)
-      const localLinks = readScopedJson(WS_LINKS_PREFIX, uid) || {}
-      this.workspaceProjectLinks = localLinks
-      const statusMap = { todo: 'To do', in_progress: 'In progress', review: 'Review', done: 'Done' }
-      this.projects = authorized.map((p) => ({
-        id: p.id,
-        ownerId: p.owner_id || null,
-        workspaceId: p.workspace_id || localLinks[p.id] || null,
-        name: p.name,
-        course: p.course || 'Custom project',
-        due: p.due_date || 'TBD',
-        budget: Number(p.budget) || 0,
-        status: statusMap[p.status] || 'To do',
-        onboarded: true
-      }))
-      // Shared projects are always fully onboarded: dashboard stage per project.
-      for (const project of this.projects) {
-        if (!this.overviewStages[project.id]) this.overviewStages[project.id] = 'dashboard'
-      }
+      })()
+      _inFlightLoadProjects = run
+      _inFlightLoadProjectsUid = uid
+      return run
     },
 
     invalidateProjectCache(projectId = '') {
@@ -708,60 +774,74 @@ export const useProjectStore = defineStore('project', {
       if (this.realtimeChannel) this.unsubscribeRealtime()
       const projectId = this.selected
       const calendar = useCalendarStore()
+      // Debounce rapid burst realtime notifications (e.g. batch AI task saves) into one clean refetch per table.
+      const schedule = (key, fn, delay = 180) => {
+        if (_realtimeDebounceTimers[key]) clearTimeout(_realtimeDebounceTimers[key])
+        _realtimeDebounceTimers[key] = setTimeout(() => {
+          delete _realtimeDebounceTimers[key]
+          if (this.selected === projectId) fn()
+        }, delay)
+      }
       const channel = supabase
         .channel(`project-${projectId}`)
-        .on('postgres_changes', { event: '*', schema: 'public', table: 'tasks', filter: `project_id=eq.${projectId}` }, async () => {
-          if (this.selected !== projectId) return
-          const { data } = await supabase.from('tasks').select('*').eq('project_id', projectId)
-          if (data && this.selected === projectId) {
-            this.tasks = data.map((row) => taskFromDb(row, this.memberById))
-            this.invalidateProjectCache(projectId)
-          }
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'tasks', filter: `project_id=eq.${projectId}` }, () => {
+          schedule('tasks', async () => {
+            const { data } = await supabase.from('tasks').select('*').eq('project_id', projectId).order('created_at', { ascending: true })
+            if (data && this.selected === projectId) {
+              this.tasks = data.map((row) => taskFromDb(row, this.memberById))
+              this.invalidateProjectCache(projectId)
+            }
+          })
         })
-        .on('postgres_changes', { event: '*', schema: 'public', table: 'expenses', filter: `project_id=eq.${projectId}` }, async () => {
-          if (this.selected !== projectId) return
-          const { data } = await supabase.from('expenses').select('*').eq('project_id', projectId)
-          if (data && this.selected === projectId) {
-            this.expenses = data.map((row) => expenseFromDb(row, this.memberById))
-            this.invalidateProjectCache(projectId)
-          }
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'expenses', filter: `project_id=eq.${projectId}` }, () => {
+          schedule('expenses', async () => {
+            const { data } = await supabase.from('expenses').select('*').eq('project_id', projectId).order('spent_on')
+            if (data && this.selected === projectId) {
+              this.expenses = data.map((row) => expenseFromDb(row, this.memberById))
+              this.invalidateProjectCache(projectId)
+            }
+          })
         })
         .on('postgres_changes', { event: '*', schema: 'public', table: 'calendar_events', filter: `project_id=eq.${projectId}` }, () => {
-          if (this.selected !== projectId) return
-          this.invalidateProjectCache(projectId)
-          calendar.loadFor(projectId)
-        })
-        .on('postgres_changes', { event: '*', schema: 'public', table: 'project_invites', filter: `project_id=eq.${projectId}` }, async () => {
-          if (this.selected !== projectId) return
-          // Refresh invites & members lightly instead of re-running the entire workspace fetch.
-          const { data } = await supabase.from('project_invites').select('id,email,status').eq('project_id', projectId)
-          if (data && this.selected === projectId) {
-            this.invites = data
-              .filter((i) => !i.status || i.status === 'pending')
-              .map((i) => ({ id: i.id, email: i.email }))
+          schedule('calendar_events', () => {
             this.invalidateProjectCache(projectId)
-          }
+            calendar.loadFor(projectId)
+          })
         })
-        .on('postgres_changes', { event: '*', schema: 'public', table: 'availability', filter: `project_id=eq.${projectId}` }, async () => {
-          if (this.selected !== projectId) return
-          const { useAvailabilityStore } = await import('./availability.js')
-          const { data } = await supabase.from('availability').select('*').eq('project_id', projectId)
-          if (data && this.selected === projectId) {
-            useAvailabilityStore().replaceFromServer(projectId, data)
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'project_invites', filter: `project_id=eq.${projectId}` }, () => {
+          schedule('project_invites', async () => {
+            const { data } = await supabase.from('project_invites').select('id,email,status').eq('project_id', projectId)
+            if (data && this.selected === projectId) {
+              this.invites = data
+                .filter((i) => !i.status || i.status === 'pending')
+                .map((i) => ({ id: i.id, email: i.email }))
+              this.invalidateProjectCache(projectId)
+            }
+          })
+        })
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'availability', filter: `project_id=eq.${projectId}` }, () => {
+          schedule('availability', async () => {
+            const { useAvailabilityStore } = await import('./availability.js')
+            const { data } = await supabase.from('availability').select('*').eq('project_id', projectId)
+            if (data && this.selected === projectId) {
+              useAvailabilityStore().replaceFromServer(projectId, data)
+              this.invalidateProjectCache(projectId)
+            }
+          })
+        })
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'meetings', filter: `project_id=eq.${projectId}` }, () => {
+          schedule('meetings', async () => {
+            const { useMeetingsStore } = await import('./meetings.js')
             this.invalidateProjectCache(projectId)
-          }
+            useMeetingsStore().loadFor(projectId)
+          })
         })
-        .on('postgres_changes', { event: '*', schema: 'public', table: 'meetings', filter: `project_id=eq.${projectId}` }, async () => {
-          if (this.selected !== projectId) return
-          const { useMeetingsStore } = await import('./meetings.js')
-          this.invalidateProjectCache(projectId)
-          useMeetingsStore().loadFor(projectId)
-        })
-        .on('postgres_changes', { event: '*', schema: 'public', table: 'meeting_responses' }, async () => {
-          if (this.selected !== projectId) return
-          const { useMeetingsStore } = await import('./meetings.js')
-          this.invalidateProjectCache(projectId)
-          useMeetingsStore().loadFor(projectId)
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'meeting_responses' }, () => {
+          schedule('meeting_responses', async () => {
+            const { useMeetingsStore } = await import('./meetings.js')
+            this.invalidateProjectCache(projectId)
+            useMeetingsStore().loadFor(projectId)
+          }, 250)
         })
         .subscribe()
       this.realtimeChannel = channel
@@ -769,6 +849,10 @@ export const useProjectStore = defineStore('project', {
     },
 
     unsubscribeRealtime() {
+      for (const timer of Object.values(_realtimeDebounceTimers)) {
+        clearTimeout(timer)
+      }
+      _realtimeDebounceTimers = {}
       if (this.realtimeChannel) {
         supabase.removeChannel(this.realtimeChannel)
         this.realtimeChannel = null

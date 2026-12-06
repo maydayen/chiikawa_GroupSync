@@ -1,4 +1,5 @@
 <script setup>
+defineOptions({ name: 'DashboardPage' })
 import { clock } from '../../stores/clock.js'
 import { dateOnly, daysBetween, isDateOnly, formatDate, formatTimeZoneSummary, isPastEvent, eventsOnDay } from '../../utils/dateTime.js'
 import { computed, nextTick, ref, watch } from 'vue'

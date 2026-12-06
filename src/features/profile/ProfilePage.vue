@@ -1,4 +1,5 @@
 <script setup>
+defineOptions({ name: 'ProfilePage' })
 import { useCalendarStore } from '../../stores/calendar.js'
 import { useAvailabilityStore } from '../../stores/availability.js'
 import { resetDemoDates } from '../../stores/demoDates.js'

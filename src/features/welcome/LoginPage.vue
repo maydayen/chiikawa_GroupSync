@@ -112,7 +112,10 @@ async function submit() {
       auth.ready = true
       store.displayName = auth.displayName
       if (!isDemoMode) {
-        try { await store.loadWorkspace() } catch { /* Enter workspace even if initial fetch fails */ }
+        // Fetch ONLY the lightweight authorized project list so we can route immediately
+        // to /dashboard or /setup?create=1 while full project data & workspaces hydrate
+        // concurrently in the workspace shell (zero blocking on secondary queries).
+        try { await store.loadProjects() } catch { /* Enter workspace even if initial fetch fails */ }
       }
       await router.push(entryRoute())
     } else {

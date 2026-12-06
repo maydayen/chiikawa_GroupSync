@@ -1,6 +1,9 @@
 import { defineStore } from 'pinia'
 import { supabase, isDemoMode } from '../services/supabase.js'
 
+let _initPromise = null
+let _authListenerRegistered = false
+
 export const useAuthStore = defineStore('auth', {
   state: () => ({
     user: null,
@@ -21,12 +24,24 @@ export const useAuthStore = defineStore('auth', {
         this.ready = true
         return
       }
-      const { data } = await supabase.auth.getSession()
-      this.user = data.session?.user || null
-      supabase.auth.onAuthStateChange((_event, session) => {
-        this.user = session?.user || null
-      })
-      this.ready = true
+      if (this.ready && _authListenerRegistered) return
+      if (_initPromise) return _initPromise
+      _initPromise = (async () => {
+        try {
+          const { data } = await supabase.auth.getSession()
+          this.user = data.session?.user || null
+          if (!_authListenerRegistered) {
+            _authListenerRegistered = true
+            supabase.auth.onAuthStateChange((_event, session) => {
+              this.user = session?.user || null
+            })
+          }
+          this.ready = true
+        } finally {
+          _initPromise = null
+        }
+      })()
+      return _initPromise
     },
     async signInWithGoogle() {
       if (isDemoMode) return false

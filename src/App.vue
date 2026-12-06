@@ -745,6 +745,39 @@ function switchToLinkedWorkspaceProject(ws) {
   switchProjectById(ws.linkedProjectId)
 }
 
+const CACHED_WORKSPACE_VIEWS = [
+  'DashboardPage',
+  'TaskDistributionPage',
+  'MeetingsPage',
+  'BudgetPage',
+  'AssistantPage',
+  'ProfilePage'
+]
+const keepAliveAccountKey = computed(() => auth.user?.id || 'local')
+let workspaceChunksPrefetched = false
+function prefetchWorkspaceChunks() {
+  if (workspaceChunksPrefetched || typeof window === 'undefined') return
+  workspaceChunksPrefetched = true
+  const run = () => {
+    const loaders = [
+      () => import('./features/dashboard/DashboardPage.vue'),
+      () => import('./features/analysis/TaskDistributionPage.vue'),
+      () => import('./features/meetings/MeetingsPage.vue'),
+      () => import('./features/budget/BudgetPage.vue'),
+      () => import('./features/assistant/AssistantPage.vue'),
+      () => import('./features/profile/ProfilePage.vue')
+    ]
+    for (const load of loaders) {
+      load().catch(() => {})
+    }
+  }
+  if (typeof window.requestIdleCallback === 'function') {
+    window.requestIdleCallback(run, { timeout: 1500 })
+  } else {
+    window.setTimeout(run, 800)
+  }
+}
+
 // Signed-in users load ONLY their authorized shared workspace on mount, login, or account switch.
 let workspaceLoadedFor = null
 async function syncSharedWorkspace() {
@@ -760,12 +793,13 @@ async function syncSharedWorkspace() {
   if (workspaceLoadedFor && workspaceLoadedFor !== uid) {
     await store.clearSessionState()
   }
-  if (store.loadingShared || workspaceLoadedFor === uid) return
+  if (workspaceLoadedFor === uid && store.sharedLoadedFor === uid) return
   workspaceLoadedFor = uid
   await Promise.all([
     store.loadWorkspace(),
     productivityPrefsStore.loadForUser(uid)
   ])
+  prefetchWorkspaceChunks()
 }
 
 onMounted(async () => {
@@ -775,6 +809,7 @@ onMounted(async () => {
   if (isDemoMode) {
     if (!store.workspacesLoaded) await store.loadTeamWorkspaces()
     await productivityPrefsStore.loadForUser('demo')
+    prefetchWorkspaceChunks()
   }
 })
 
@@ -1151,11 +1186,11 @@ async function leave() {
           <div class="ws-skel-card ws-skel-wide"></div>
         </div>
         <RouterView v-else v-slot="{ Component }">
-          <Transition name="page" mode="out-in">
-            <div class="route-surface" :key="route.path">
+          <div class="route-surface">
+            <KeepAlive :key="keepAliveAccountKey" :include="CACHED_WORKSPACE_VIEWS" :max="6">
               <component :is="Component" />
-            </div>
-          </Transition>
+            </KeepAlive>
+          </div>
         </RouterView>
       </main>
       <footer class="page-footer">Synkita<span>A little less chaos. A lot more together.</span></footer>
@@ -1778,6 +1813,8 @@ async function leave() {
   padding: 14px 12px 14px 14px;
   border-radius: 0;
   background: transparent;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
   overflow-y: auto;
   overflow-x: hidden;
   scrollbar-width: thin;
@@ -2132,8 +2169,7 @@ async function leave() {
   height: 52px;
   padding: 0 var(--page-gutter);
   border-bottom: 1px solid var(--theme-topbar-border, #eef2f8);
-  background: var(--theme-topbar-bg, rgba(255, 255, 255, 0.94));
-  backdrop-filter: blur(10px);
+  background: var(--theme-topbar-bg, rgba(255, 255, 255, 0.96));
   display: flex;
   align-items: center;
   justify-content: space-between;

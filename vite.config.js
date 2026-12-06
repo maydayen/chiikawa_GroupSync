@@ -56,5 +56,22 @@ function localAnalysisApiPlugin() {
 }
 
 export default defineConfig({
-  plugins: [vue(), localAnalysisApiPlugin()]
+  plugins: [vue(), localAnalysisApiPlugin()],
+  build: {
+    target: 'es2020',
+    cssCodeSplit: true,
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (!id.includes('node_modules')) return undefined
+          if (id.includes('@supabase/')) return 'vendor-supabase'
+          if (id.includes('lucide-vue-next')) return 'vendor-icons'
+          if (id.includes('vue-router') || id.includes('pinia') || id.includes('/vue/') || id.includes('\\vue\\') || id.includes('@vue/')) {
+            return 'vendor-vue'
+          }
+          return 'vendor'
+        }
+      }
+    }
+  }
 })

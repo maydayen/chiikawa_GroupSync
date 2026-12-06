@@ -1,4 +1,5 @@
 <script setup>
+defineOptions({ name: 'AssistantPage' })
 import { formatTimestamp } from '../../utils/dateTime.js'
 import {computed, onMounted, ref, watch} from 'vue'
 import {useRoute, useRouter} from 'vue-router'

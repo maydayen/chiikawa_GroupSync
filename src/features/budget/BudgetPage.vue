@@ -1,4 +1,5 @@
 <script setup>
+defineOptions({ name: 'BudgetPage' })
 import {computed, ref} from 'vue'
 import {useProjectStore} from '../../stores/project'
 import {useAuthStore} from '../../stores/auth'

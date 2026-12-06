@@ -1,7 +1,8 @@
 <script setup>
+defineOptions({ name: 'MeetingsPage' })
 import { clock } from '../../stores/clock.js'
 import { formatDate, formatTimeZoneSummary, isDateOnly, isPastEvent, preferredTimeZone, eventsOnDay, moveEvent, eventInstants } from '../../utils/dateTime.js'
-import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onActivated, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { useProjectStore } from '../../stores/project'
 import { useCalendarStore } from '../../stores/calendar'
@@ -209,7 +210,9 @@ async function meetingsProposalSave(){if(!draft.value.title.trim()){error.value=
  selected.value=draft.value.date;dialog.value.close();project.notify(`Meeting saved — all ${attendees.value.length} team members added and notified.`)}
 const meetingsProposal=ref(null)
 function remove(){calendar.remove(draft.value.id);dialog.value.close();project.notify('Event removed from schedule.')}
-onMounted(()=>{const linked=calendar.events.find(e=>e.id===route.query.event&&e.project===project.selected);if(linked)openEvent(linked)})
+function syncRouteQueryFocus(){if(typeof route.query.date==='string'&&isDateOnly(route.query.date))selected.value=route.query.date;if(route.query.event){const linked=calendar.events.find(e=>e.id===route.query.event&&e.project===project.selected);if(linked)openEvent(linked)}}
+onMounted(syncRouteQueryFocus)
+onActivated(syncRouteQueryFocus)
 watch(()=>draft.value.kind,(kind)=>{if(!draft.value.id&&eventMode.value!=='propose')eventMode.value=kind==='team'?'propose':'event';if(!draft.value.id)syncAttendees(kind)})
 function meetingProposed(meeting){selected.value=meeting.date;dialog.value.close()}
 function pickDay(day){selected.value=day;if(mode.value==='Month')mode.value='Day'}

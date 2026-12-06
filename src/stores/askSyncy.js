@@ -12,6 +12,8 @@ import { useProductivityPreferencesStore } from './productivityPreferences.js'
 import { preferredTimeZone } from '../utils/dateTime.js'
 
 const REPORT_STORAGE_PREFIX = 'synkita:td-reports:'
+let _loadedHistoryKeys = new Set()
+let _inFlightHistory = {}
 
 function loadLocalReports(projectId) {
   if (typeof window === 'undefined' || !projectId) return []
@@ -189,40 +191,51 @@ export const useAskSyncyStore = defineStore('askSyncy', {
       return this.messagesByProject[projectId]
     },
 
-    async loadHistory(projectId) {
+    async loadHistory(projectId, { force = false } = {}) {
       if (isDemoMode || !isUuid(projectId)) return
       const auth = useAuthStore()
-      if (!auth.user?.id) return
-      try {
-        const { data: conv } = await supabase
-          .from('ai_conversations')
-          .select('id')
-          .eq('user_id', auth.user.id)
-          .eq('project_id', projectId)
-          .order('updated_at', { ascending: false })
-          .limit(1)
-          .maybeSingle()
-        if (!conv) return
-        this.conversationIdByProject[projectId] = conv.id
-        const { data: rows } = await supabase
-          .from('ai_messages')
-          .select('id,role,intent,pipeline,content,sources,proposal,created_at')
-          .eq('conversation_id', conv.id)
-          .order('created_at', { ascending: true })
-        if (Array.isArray(rows) && rows.length) {
-          this.messagesByProject[projectId] = rows.map(r => ({
-            id: r.id,
-            role: r.role,
-            intent: r.intent || '',
-            pipeline: r.pipeline || '',
-            text: r.content,
-            sources: Array.isArray(r.sources) ? r.sources : [],
-            proposal: r.proposal || null
-          }))
+      const uid = auth.user?.id || ''
+      if (!uid) return
+      const cacheKey = `${uid}:${projectId}`
+      if (!force && _loadedHistoryKeys.has(cacheKey)) return
+      if (_inFlightHistory[cacheKey]) return _inFlightHistory[cacheKey]
+      const run = (async () => {
+        try {
+          const { data: conv } = await supabase
+            .from('ai_conversations')
+            .select('id')
+            .eq('user_id', uid)
+            .eq('project_id', projectId)
+            .order('updated_at', { ascending: false })
+            .limit(1)
+            .maybeSingle()
+          _loadedHistoryKeys.add(cacheKey)
+          if (!conv) return
+          this.conversationIdByProject[projectId] = conv.id
+          const { data: rows } = await supabase
+            .from('ai_messages')
+            .select('id,role,intent,pipeline,content,sources,proposal,created_at')
+            .eq('conversation_id', conv.id)
+            .order('created_at', { ascending: true })
+          if (Array.isArray(rows) && rows.length) {
+            this.messagesByProject[projectId] = rows.map(r => ({
+              id: r.id,
+              role: r.role,
+              intent: r.intent || '',
+              pipeline: r.pipeline || '',
+              text: r.content,
+              sources: Array.isArray(r.sources) ? r.sources : [],
+              proposal: r.proposal || null
+            }))
+          }
+        } catch {
+          // Ignore gracefully if migration-rag.sql has not been applied yet
+        } finally {
+          delete _inFlightHistory[cacheKey]
         }
-      } catch {
-        // Ignore gracefully if migration-rag.sql has not been applied yet
-      }
+      })()
+      _inFlightHistory[cacheKey] = run
+      return run
     },
 
     async startNewConversation(projectId) {
@@ -821,6 +834,8 @@ export const useAskSyncyStore = defineStore('askSyncy', {
     },
 
     resetForSession() {
+      _loadedHistoryKeys = new Set()
+      _inFlightHistory = {}
       this.messagesByProject = {}
       this.conversationIdByProject = {}
       this.reportsByProject = {}

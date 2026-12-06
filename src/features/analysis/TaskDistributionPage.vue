@@ -1,4 +1,5 @@
 <script setup>
+defineOptions({ name: 'TaskDistributionPage' })
 import { formatDate, isDateOnly, preferredTimeZone } from '../../utils/dateTime.js'
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
