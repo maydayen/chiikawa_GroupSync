@@ -13,8 +13,16 @@ export default async function handler(req) {
 
   try {
     const body = await req.json()
+    const authHeader = String(req.headers.get('authorization') || '').trim()
+    const tokenMatch = /^Bearer\s+(.+)$/i.exec(authHeader)
     const result = await handleAnalysisPayload(body, {
-      apiKey: process.env.GEMINI_API_KEY
+      apiKey: process.env.GEMINI_API_KEY,
+      supabaseUrl: process.env.VITE_SUPABASE_URL,
+      supabaseAnonKey:
+        process.env.VITE_SUPABASE_ANON_KEY ||
+        process.env.VITE_SUPABASE_PUBLISHABLE_KEY ||
+        process.env.VITE_SUPABASE_PUBLISHABLE_DEFAULT_KEY,
+      accessToken: tokenMatch ? tokenMatch[1].trim() : ''
     })
     return Response.json(result, { status: 200 })
   } catch (err) {

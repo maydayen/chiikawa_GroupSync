@@ -1,12 +1,23 @@
-const API_BASE = String(import.meta.env.VITE_API_BASE_URL || '').replace(/\/$/, '')
+import { supabase, isDemoMode } from './supabase.js'
+
+const API_BASE = String(import.meta.env?.VITE_API_BASE_URL || '').replace(/\/$/, '')
 const ANALYSIS_ENDPOINT = `${API_BASE}/api/analysis`
 
 async function postAnalysis(payload) {
+  const headers = { 'Content-Type': 'application/json' }
+  if (!isDemoMode && supabase) {
+    try {
+      const { data } = await supabase.auth.getSession()
+      const token = data?.session?.access_token
+      if (token) headers.Authorization = `Bearer ${token}`
+    } catch { /* Fall back without bearer token if session lookup fails */ }
+  }
+
   let response
   try {
     response = await fetch(ANALYSIS_ENDPOINT, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers,
       body: JSON.stringify(payload)
     })
   } catch {
@@ -81,4 +92,12 @@ export async function requestWeeklyDocsReport(params) {
 
 export async function requestOverallProjectReport(params) {
   return postAnalysis({ action: 'overall-report', ...params })
+}
+
+export async function askSyncyUnified(params) {
+  return postAnalysis({ action: 'ask-syncy', ...params })
+}
+
+export async function syncProjectKnowledge(params) {
+  return postAnalysis({ action: 'sync-knowledge', ...params })
 }
