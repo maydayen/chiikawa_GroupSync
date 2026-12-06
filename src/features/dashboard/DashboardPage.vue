@@ -129,14 +129,11 @@ const events = computed(() => calendar.events.filter((e) => e.project === s.sele
 const filteredEvents = computed(() =>
   events.value.filter((e) => category.value === 'all' || e.kind === category.value)
 )
-const AGENDA_CAP = 5
 const dayAgenda = computed(() =>
   filteredEvents.value
     .filter((e) => e.date === selected.value)
     .sort((a, b) => a.start.localeCompare(b.start) || a.end.localeCompare(b.end))
 )
-const visibleAgenda = computed(() => dayAgenda.value.slice(0, AGENDA_CAP))
-const agendaOverflow = computed(() => dayAgenda.value.length - visibleAgenda.value.length)
 
 function dayKinds(day) {
   const seen = []
@@ -307,9 +304,6 @@ const filteredTasksAll = computed(() => {
   return sortTasks(s.projectTasks.filter((t) => showCompleted.value || t.status !== 'Done'))
 })
 
-const TASK_CAP = 5
-const visibleTasks = computed(() => filteredTasksAll.value.slice(0, TASK_CAP))
-const taskOverflow = computed(() => filteredTasksAll.value.length - visibleTasks.value.length)
 
 const statusFilterLabel = computed(() => {
   const match = statusDist.value.items.find((i) => i.key === statusFilter.value)
@@ -843,7 +837,7 @@ const priorityClass = (p) =>
             aria-label="Visible project tasks"
           >
             <article
-              v-for="task in visibleTasks"
+              v-for="task in filteredTasksAll"
               :key="task.id"
               class="task-row-card"
               :class="[
@@ -979,7 +973,7 @@ const priorityClass = (p) =>
               </RouterLink>
             </div>
             <RouterLink
-              v-for="event in visibleAgenda"
+              v-for="event in dayAgenda"
               :key="event.id"
               :to="{ path: '/meetings', query: { date: event.date, event: event.id } }"
               class="overview-agenda-item"
@@ -993,13 +987,6 @@ const priorityClass = (p) =>
                 <small v-if="event.location" class="agenda-location">{{ event.location }}</small>
               </div>
               <span class="agenda-time-pill">{{ prettyTime(event.start) }} – {{ prettyTime(event.end) }}</span>
-            </RouterLink>
-            <RouterLink
-              v-if="agendaOverflow > 0"
-              :to="{ path: '/meetings', query: { date: selected } }"
-              class="agenda-view-all"
-            >
-              View all {{ dayAgenda.length }} events
             </RouterLink>
           </div>
 

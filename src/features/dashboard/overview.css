@@ -1185,6 +1185,7 @@
 }
 .overview-page .syncy-status-summary.is-alert .syncy-insight-head { color: #8A3B3B; }
 .overview-page .syncy-open-btn {
+  margin-top: auto;
   width: 100%; max-width: 220px; justify-content: center;
   background: #25316d; border-color: #25316d;
   box-shadow: 0 4px 12px rgba(37, 49, 109, 0.25);
@@ -1405,14 +1406,14 @@
   gap: 6px;
   height: auto;
   min-height: 0;
-  max-height: clamp(240px, 34vh, 320px);
+  max-height: 248px;
   overflow-y: auto;
   overflow-x: hidden;
   overscroll-behavior: contain;
   scroll-padding-block: 6px;
-  padding: 1px 2px 2px 0;
+  padding: 1px 4px 2px 0;
   scrollbar-width: thin;
-  scrollbar-color: rgba(165, 174, 187, 0.75) transparent;
+  scrollbar-color: #cbd5e1 transparent;
 }
 
 .overview-page .desk-task-list:focus-visible {
@@ -1622,13 +1623,30 @@
 }
 
 /* Footer stays outside the scrollable task list */
+.overview-page .desk-task-list::-webkit-scrollbar,
+.overview-page .agenda-list::-webkit-scrollbar {
+  width: 5px;
+}
+
+.overview-page .desk-task-list::-webkit-scrollbar-thumb,
+.overview-page .agenda-list::-webkit-scrollbar-thumb {
+  background: #cbd5e1;
+  border-radius: 999px;
+}
+
+.overview-page .desk-task-list::-webkit-scrollbar-track,
+.overview-page .agenda-list::-webkit-scrollbar-track {
+  background: transparent;
+}
+
 .overview-page .desk-task-footer {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
   margin-top: 8px;
-}
+
+  margin-top: auto;}
 
 .overview-page .task-list-count {
   font-size: 11.5px;
@@ -1995,6 +2013,13 @@
   flex-direction: column;
   gap: 7px;
   min-height: 0;
+  max-height: 156px;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  padding-right: 4px;
+  scrollbar-width: thin;
+  scrollbar-color: #cbd5e1 transparent;
 }
 
 .overview-page .agenda-empty {
@@ -2111,7 +2136,8 @@
   border-top: 1px solid #ECEFF4;
   font-size: 11.5px;
   color: var(--ov-ink-soft);
-}
+
+  margin-top: auto;}
 
 /* ===== 5. Full-Width Bottom Strip: Team Contributions ===== */
 .overview-page .desk-contributions {
