@@ -316,16 +316,29 @@ const renamingWorkspace = ref(false)
 const renameWorkspaceDraft = ref('')
 const newWorkspaceName = ref('')
 
-const joinedWorkspaces = computed(() => store.joinedWorkspaces)
+const joinedWorkspaces = computed(() => store.workspaceHierarchy)
 
-// Sidebar "Your team" list: collapsed shows the first 3 workspaces, but the
-// active one is always promoted so it is never hidden behind Show more.
+// Track expanded/collapsed workspaces in sidebar (auto-expands workspace containing active project)
+const expandedWorkspaceIds = ref({})
+function isWorkspaceExpanded(ws) {
+  if (!ws?.id) return false
+  if (ws.id in expandedWorkspaceIds.value) return Boolean(expandedWorkspaceIds.value[ws.id])
+  return ws.projectIds?.includes(store.selected) || ws.linkedProjectId === store.selected
+}
+function toggleWorkspaceExpand(wsId) {
+  const ws = joinedWorkspaces.value.find((w) => w.id === wsId)
+  const currentlyOpen = ws ? isWorkspaceExpanded(ws) : false
+  expandedWorkspaceIds.value = { ...expandedWorkspaceIds.value, [wsId]: !currentlyOpen }
+}
+
+// Sidebar "TEAM WORKSPACE" list: collapsed shows the first 3 workspaces, but the
+// workspace containing the active project is always promoted so it is never hidden.
 const WORKSPACE_CAP = 3
 const showAllWorkspaces = ref(false)
 const orderedWorkspaces = computed(() => {
   const list = joinedWorkspaces.value
   if (showAllWorkspaces.value) return list
-  const activeIdx = list.findIndex((w) => w.linkedProjectId === store.selected)
+  const activeIdx = list.findIndex((w) => w.projectIds?.includes(store.selected) || w.linkedProjectId === store.selected)
   if (activeIdx > WORKSPACE_CAP - 1) {
     const active = list[activeIdx]
     return [active, ...list.slice(0, activeIdx), ...list.slice(activeIdx + 1)].slice(0, WORKSPACE_CAP)
@@ -340,6 +353,15 @@ const activeTeamWorkspace = computed(() => {
 const activeWsPerms = computed(() =>
   getWorkspacePermissions(activeTeamWorkspace.value, auth.user, { isDemoMode })
 )
+const activeWsPendingLeaveRequests = computed(() =>
+  activeTeamWorkspace.value ? store.pendingLeaveRequestsFor(activeTeamWorkspace.value.id) : []
+)
+const myPendingLeaveRequest = computed(() => {
+  const uid = isDemoMode ? 'demo-member' : (auth.user?.id || '')
+  return activeWsPendingLeaveRequests.value.find((r) => r.userId === uid) || null
+})
+const leaveRequestOpen = ref(false)
+const leaveRequestReason = ref('')
 const canSwitchActiveTeamProject = computed(() => {
   const pid = activeTeamWorkspace.value?.linkedProjectId
   return Boolean(pid && pid !== store.selected && store.projects.some((p) => p.id === pid))
@@ -500,7 +522,16 @@ function selectWorkspaceInModal(wsId) {
   selectedWorkspaceId.value = wsId
   renamingWorkspace.value = false
   renameWorkspaceDraft.value = ''
+  leaveRequestOpen.value = false
+  leaveRequestReason.value = ''
   store.ensureWorkspaceMembersLoaded(wsId)
+  store.loadLeaveRequests(wsId)
+}
+
+function goNewProjectInWorkspace(wsId) {
+  workspaceModalOpen.value = false
+  menu.value = false
+  router.push({ path: '/setup', query: { create: '1', workspace: wsId } })
 }
 
 function openWorkspaceManager(targetWorkspaceId = '') {
@@ -517,13 +548,15 @@ function openWorkspaceManager(targetWorkspaceId = '') {
   if (explicitId && joinedWorkspaces.value.some((w) => w.id === explicitId)) {
     selectedWorkspaceId.value = explicitId
   } else {
-    const activeWs = joinedWorkspaces.value.find((w) => w.linkedProjectId === store.selected)
+    const activeWs = joinedWorkspaces.value.find((w) => w.projectIds?.includes(store.selected) || w.linkedProjectId === store.selected)
     if (activeWs) {
       selectedWorkspaceId.value = activeWs.id
     } else if (!selectedWorkspaceId.value && joinedWorkspaces.value.length) {
       selectedWorkspaceId.value = joinedWorkspaces.value[0].id
     }
   }
+  leaveRequestOpen.value = false
+  leaveRequestReason.value = ''
   workspaceModalOpen.value = true
 
   // Reuse fresh user-isolated cache with zero DB queries, or refresh asynchronously in the background.
@@ -535,6 +568,7 @@ function openWorkspaceManager(targetWorkspaceId = '') {
     }
     if (selectedWorkspaceId.value) {
       store.ensureWorkspaceMembersLoaded(selectedWorkspaceId.value)
+      store.loadLeaveRequests(selectedWorkspaceId.value)
     }
   })
 }
@@ -625,6 +659,50 @@ async function executeRemoveMember() {
   workspaceActionBusy.value = true
   try {
     await store.removeWorkspaceMember({ workspaceId: ws.id, memberKey: member.email || member.id || member.rowId })
+  } finally {
+    workspaceActionBusy.value = false
+  }
+}
+
+async function submitLeaveWorkspaceRequest(ws) {
+  if (!ws || workspaceActionBusy.value || !activeWsPerms.value.canLeaveWorkspace) return
+  workspaceActionBusy.value = true
+  try {
+    const res = await store.requestLeaveWorkspace({ workspaceId: ws.id, reason: leaveRequestReason.value })
+    if (res.ok) {
+      leaveRequestOpen.value = false
+      leaveRequestReason.value = ''
+    }
+  } finally {
+    workspaceActionBusy.value = false
+  }
+}
+
+async function handleWithdrawLeaveRequest(req) {
+  if (!req || workspaceActionBusy.value) return
+  workspaceActionBusy.value = true
+  try {
+    await store.withdrawLeaveRequest(req.id)
+  } finally {
+    workspaceActionBusy.value = false
+  }
+}
+
+async function handleApproveLeaveRequest(req) {
+  if (!req || workspaceActionBusy.value) return
+  workspaceActionBusy.value = true
+  try {
+    await store.approveLeaveRequest(req.id)
+  } finally {
+    workspaceActionBusy.value = false
+  }
+}
+
+async function handleRejectLeaveRequest(req) {
+  if (!req || workspaceActionBusy.value) return
+  workspaceActionBusy.value = true
+  try {
+    await store.rejectLeaveRequest(req.id)
   } finally {
     workspaceActionBusy.value = false
   }
@@ -842,20 +920,56 @@ async function leave() {
         <div v-if="!sidebarCollapsed" class="team-manage">
           <p class="workspace-label sidebar-team-section-label">TEAM WORKSPACE</p>
           <div v-if="joinedWorkspaces.length" class="sidebar-team-list" role="list" aria-label="Created and joined teams">
-            <button
-              v-for="ws in orderedWorkspaces"
-              :key="ws.id"
-              type="button"
-              role="listitem"
-              class="sidebar-team-item"
-              :class="{ active: ws.linkedProjectId === store.selected }"
-              :title="`Open ${ws.name} (${ws.members.length} ${ws.members.length === 1 ? 'person' : 'people'})`"
-              @click="openWorkspaceManager(ws.id)"
-            >
-              <Icon :name="ws.source === 'workspace' ? 'Users' : 'Folder'" :size="13" />
-              <span class="sidebar-team-name">{{ ws.name }}</span>
-              <span class="sidebar-team-count">{{ ws.members.length }}</span>
-            </button>
+            <div v-for="ws in orderedWorkspaces" :key="ws.id" class="sidebar-ws-group" role="listitem">
+              <div
+                class="sidebar-team-row"
+                :class="{ active: ws.projectIds?.includes(store.selected) || ws.linkedProjectId === store.selected }"
+              >
+                <button
+                  type="button"
+                  class="sidebar-ws-chevron"
+                  :aria-expanded="isWorkspaceExpanded(ws)"
+                  :aria-label="`${isWorkspaceExpanded(ws) ? 'Collapse' : 'Expand'} ${ws.name} projects`"
+                  @click.stop="toggleWorkspaceExpand(ws.id)"
+                >
+                  <Icon name="ChevronRight" :size="12" :class="{ 'is-open': isWorkspaceExpanded(ws) }" />
+                </button>
+                <button
+                  type="button"
+                  class="sidebar-team-item"
+                  :class="{ active: ws.projectIds?.includes(store.selected) || ws.linkedProjectId === store.selected }"
+                  :title="`Manage ${ws.name} (${ws.members.length} ${ws.members.length === 1 ? 'member' : 'members'}, ${ws.projects.length} ${ws.projects.length === 1 ? 'project' : 'projects'})`"
+                  @click="openWorkspaceManager(ws.id)"
+                >
+                  <Icon :name="ws.source === 'workspace' ? 'Users' : 'Folder'" :size="13" />
+                  <span class="sidebar-team-name">{{ ws.name }}</span>
+                  <span class="sidebar-team-count">{{ ws.members.length }}</span>
+                </button>
+              </div>
+              <div v-if="isWorkspaceExpanded(ws)" class="sidebar-ws-projects">
+                <button
+                  v-for="proj in ws.projects"
+                  :key="proj.id"
+                  type="button"
+                  class="sidebar-ws-project-item"
+                  :class="{ active: proj.id === store.selected }"
+                  :title="`Switch to ${proj.name}`"
+                  @click="menu = false; switchProjectById(proj.id)"
+                >
+                  <span class="sidebar-ws-proj-dot" aria-hidden="true"></span>
+                  <span class="sidebar-ws-proj-name">{{ proj.name }}</span>
+                </button>
+                <button
+                  v-if="ws.source === 'workspace'"
+                  type="button"
+                  class="sidebar-ws-new-proj"
+                  @click="goNewProjectInWorkspace(ws.id)"
+                >
+                  <Icon name="Plus" :size="12" />
+                  <span>New project</span>
+                </button>
+              </div>
+            </div>
           </div>
           <p v-else class="sidebar-team-empty">No created teams yet</p>
           <button
@@ -1396,12 +1510,23 @@ async function leave() {
                     <span>Rename</span>
                   </button>
                 </div>
-                <span>{{ activeTeamWorkspace.members.length }} {{ activeTeamWorkspace.members.length === 1 ? 'person' : 'people' }} in this workspace</span>
+                <span>
+                  {{ activeTeamWorkspace.members.length }} {{ activeTeamWorkspace.members.length === 1 ? 'person' : 'people' }}
+                  · {{ activeTeamWorkspace.projects?.length || 0 }} {{ (activeTeamWorkspace.projects?.length || 0) === 1 ? 'project' : 'projects' }}
+                </span>
               </div>
               <div class="ws-detail-actions">
                 <span class="ws-source-tag">{{ activeTeamWorkspace.source === 'project' ? 'Joined Project' : 'Team Workspace' }}</span>
                 <button
-                  v-if="canSwitchActiveTeamProject"
+                  v-if="activeTeamWorkspace.source === 'workspace'"
+                  type="button"
+                  class="ws-confirm-btn"
+                  @click="goNewProjectInWorkspace(activeTeamWorkspace.id)"
+                >
+                  + New project
+                </button>
+                <button
+                  v-else-if="canSwitchActiveTeamProject"
                   type="button"
                   class="ws-confirm-btn"
                   @click="switchToLinkedWorkspaceProject(activeTeamWorkspace)"
@@ -1420,6 +1545,99 @@ async function leave() {
                 </button>
               </div>
             </div>
+
+            <!-- Projects inside this workspace (distinct from workspace-level membership) -->
+            <div v-if="activeTeamWorkspace.projects?.length" class="ws-projects-strip">
+              <span class="ws-section-mini-label">Projects in this workspace</span>
+              <div class="ws-projects-pills">
+                <button
+                  v-for="proj in activeTeamWorkspace.projects"
+                  :key="proj.id"
+                  type="button"
+                  class="ws-project-pill"
+                  :class="{ active: proj.id === store.selected }"
+                  @click="workspaceModalOpen = false; switchProjectById(proj.id)"
+                >
+                  <Icon name="Folder" :size="12" />
+                  <span>{{ proj.name }}</span>
+                  <small v-if="proj.id === store.selected">Active</small>
+                </button>
+              </div>
+            </div>
+
+            <!-- Owner review panel: Pending Leave Workspace Requests -->
+            <div v-if="activeWsPerms.isOwner && activeWsPendingLeaveRequests.length" class="ws-leave-requests-box">
+              <div class="ws-leave-requests-head">
+                <strong>Pending leave requests ({{ activeWsPendingLeaveRequests.length }})</strong>
+                <small>Approving removes workspace &amp; project access while preserving all historical tasks and expenses.</small>
+              </div>
+              <div v-for="req in activeWsPendingLeaveRequests" :key="req.id" class="ws-leave-req-row">
+                <div class="ws-leave-req-info">
+                  <strong>{{ req.userName }}</strong>
+                  <small v-if="req.reason">"{{ req.reason }}"</small>
+                  <small v-else>Requested to leave this workspace</small>
+                </div>
+                <div class="ws-leave-req-actions">
+                  <button
+                    type="button"
+                    class="ws-confirm-btn"
+                    :disabled="workspaceActionBusy"
+                    @click="handleApproveLeaveRequest(req)"
+                  >
+                    Approve
+                  </button>
+                  <button
+                    type="button"
+                    class="ws-rename-cancel-btn"
+                    :disabled="workspaceActionBusy"
+                    @click="handleRejectLeaveRequest(req)"
+                  >
+                    Decline
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <!-- Normal member inline safeguard panel: submit or withdraw a leave request -->
+            <div v-if="activeWsPerms.canLeaveWorkspace && myPendingLeaveRequest" class="ws-leave-pending-banner">
+              <div>
+                <strong>Leave request pending owner approval</strong>
+                <small>You keep access until approved. Historical tasks and financial records remain preserved.</small>
+              </div>
+              <button
+                type="button"
+                class="ws-rename-cancel-btn"
+                :disabled="workspaceActionBusy"
+                @click="handleWithdrawLeaveRequest(myPendingLeaveRequest)"
+              >
+                Withdraw request
+              </button>
+            </div>
+            <form
+              v-else-if="activeWsPerms.canLeaveWorkspace && leaveRequestOpen"
+              class="ws-leave-form"
+              @submit.prevent="submitLeaveWorkspaceRequest(activeTeamWorkspace)"
+            >
+              <strong>Request to leave "{{ activeTeamWorkspace.name }}"</strong>
+              <small>Once approved by the owner, you will lose access to this workspace and its projects, while your historical work and financial records stay preserved. You can withdraw this request before approval.</small>
+              <input
+                v-model="leaveRequestReason"
+                type="text"
+                maxlength="300"
+                placeholder="Optional note for the workspace owner (e.g. switched groups)"
+                aria-label="Reason for leaving workspace"
+                :disabled="workspaceActionBusy"
+              />
+              <div class="ws-leave-form-actions">
+                <button type="submit" class="ws-leave-btn" :disabled="workspaceActionBusy">
+                  <Icon name="LogOut" :size="13" />
+                  <span>{{ workspaceActionBusy ? 'Submitting…' : 'Submit leave request' }}</span>
+                </button>
+                <button type="button" class="ws-rename-cancel-btn" :disabled="workspaceActionBusy" @click="leaveRequestOpen = false">
+                  Cancel
+                </button>
+              </div>
+            </form>
 
             <form v-if="activeWsPerms.canInvite" class="ws-invite-box" @submit.prevent="invitePersonToWorkspace">
               <input
@@ -1477,15 +1695,15 @@ async function leave() {
                   <span>{{ isWorkspacePendingStatus(m.status) ? 'Cancel invite' : 'Remove' }}</span>
                 </button>
                 <button
-                  v-else-if="activeWsPerms.canLeaveWorkspace && activeWsPerms.isSelfMember(m)"
+                  v-else-if="activeWsPerms.canLeaveWorkspace && activeWsPerms.isSelfMember(m) && !myPendingLeaveRequest"
                   type="button"
                   class="ws-leave-btn"
                   :disabled="workspaceActionBusy"
-                  :aria-label="`Leave ${activeTeamWorkspace.name}`"
-                  @click="confirmLeaveWorkspace(activeTeamWorkspace)"
+                  :aria-label="`Request to leave ${activeTeamWorkspace.name}`"
+                  @click="activeTeamWorkspace.source === 'workspace' ? (leaveRequestOpen = !leaveRequestOpen) : confirmLeaveWorkspace(activeTeamWorkspace)"
                 >
                   <Icon name="LogOut" :size="13" />
-                  <span>{{ workspaceActionBusy ? 'Leaving…' : 'Leave workspace' }}</span>
+                  <span>{{ activeTeamWorkspace.source === 'workspace' ? 'Request to leave' : (workspaceActionBusy ? 'Leaving…' : 'Leave workspace') }}</span>
                 </button>
               </div>
             </div>

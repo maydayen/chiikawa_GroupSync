@@ -19,7 +19,37 @@ import {
   clearAccountStorageCaches
 } from './workspaceAuth.js'
 import { getWorkspacePermissions, isWorkspacePendingStatus } from './workspacePermissions.js'
+import {
+  LEAVE_REQUEST_STATUS,
+  canCreateProjectInWorkspace,
+  canReviewLeaveRequest,
+  canWithdrawLeaveRequest,
+  groupProjectsByWorkspace,
+  partitionWorkspaceParticipants,
+  projectsForWorkspace,
+  validateLeaveRequestSubmission
+} from './workspaceHierarchy.js'
 import { applyTargetRevision, buildPlanningHistoryEntry, parseEffortHours } from '../utils/taskPlanning.js'
+
+const WS_LINKS_PREFIX = 'synkita-ws-project-links:'
+const LEAVE_REQ_PREFIX = 'synkita-ws-leave-requests:'
+
+function readScopedJson(prefix, scope) {
+  try {
+    const raw = globalThis.localStorage?.getItem(`${prefix}${scope || 'demo'}`)
+    return raw ? JSON.parse(raw) : null
+  } catch {
+    return null
+  }
+}
+
+function writeScopedJson(prefix, scope, value) {
+  try {
+    globalThis.localStorage?.setItem(`${prefix}${scope || 'demo'}`, JSON.stringify(value))
+  } catch {
+    // Storage may be unavailable
+  }
+}
 
 function isMissingColumnError(error) {
   if (!error) return false
@@ -222,6 +252,9 @@ export const useProjectStore = defineStore('project', {
       : [],
     meetings: [],
     teamWorkspaces: [],
+    workspaceProjectLinks: {},
+    leaveRequests: [],
+    leaveRequestsTableMissing: false,
     workspacesLoaded: false,
     workspacesLoadedAt: 0,
     workspacesLoadedFor: '',
@@ -280,6 +313,9 @@ export const useProjectStore = defineStore('project', {
       return this.projectExpenses.reduce((sum, e) => sum + e.amount, 0)
     },
     joinedWorkspaces: (s) => s.teamWorkspaces,
+    workspaceHierarchy: (s) => groupProjectsByWorkspace(s.teamWorkspaces, s.projects),
+    pendingLeaveRequestsFor: (s) => (workspaceId) =>
+      (s.leaveRequests || []).filter((r) => r.workspaceId === workspaceId && r.status === LEAVE_REQUEST_STATUS.PENDING),
     matchingWorkspacesForSize: (s) => (size) => {
       const target = Number(size) || 0
       if (target < 1) return []
@@ -338,6 +374,8 @@ export const useProjectStore = defineStore('project', {
       this.analysisSummary = ''
       this.analysisInteractionId = null
       this.teamWorkspaces = []
+      this.workspaceProjectLinks = {}
+      this.leaveRequests = []
       this.workspacesLoaded = false
       this.workspacesLoadedAt = 0
       this.workspacesLoadedFor = ''
@@ -475,17 +513,23 @@ export const useProjectStore = defineStore('project', {
         return { data: merged, error: null }
       }
 
-      let res = await fetchProjects('id,name,course,due_date,budget,status,owner_id')
-      if (res.error && /status/i.test(res.error.message || '')) {
-        res = await fetchProjects('id,name,course,due_date,budget,owner_id')
+      let res = await fetchProjects('id,name,course,due_date,budget,status,owner_id,workspace_id')
+      if (res.error && isMissingColumnError(res.error)) {
+        res = await fetchProjects('id,name,course,due_date,budget,status,owner_id')
+        if (res.error && /status/i.test(res.error.message || '')) {
+          res = await fetchProjects('id,name,course,due_date,budget,owner_id')
+        }
       }
       const { data, error } = res
       if (error) { this.notify(dbError('load projects', error)); return }
       const authorized = filterAuthorizedProjects(data || [], uid, acceptedIds)
+      const localLinks = readScopedJson(WS_LINKS_PREFIX, uid) || {}
+      this.workspaceProjectLinks = localLinks
       const statusMap = { todo: 'To do', in_progress: 'In progress', review: 'Review', done: 'Done' }
       this.projects = authorized.map((p) => ({
         id: p.id,
         ownerId: p.owner_id || null,
+        workspaceId: p.workspace_id || localLinks[p.id] || null,
         name: p.name,
         course: p.course || 'Custom project',
         due: p.due_date || 'TBD',
@@ -790,23 +834,72 @@ export const useProjectStore = defineStore('project', {
       }
     },
 
-    async addProject({ name, course = '', due, budget = 0 }) {
+    async addProject({
+      name,
+      course = '',
+      due,
+      budget = 0,
+      workspaceId = '',
+      createWorkspaceName = '',
+      participantKeys = null,
+      inviteEmails = []
+    }) {
       const cleanName = String(name || '').trim()
       if (!cleanName) return null
+      const auth = useAuthStore()
+      const uid = auth.user?.id || ''
+
+      // Resolve parent workspace (Mode A: reuse existing workspace; Mode B: create one new workspace).
+      let resolvedWorkspaceId = String(workspaceId || '').trim() || null
+      let targetWorkspace = null
+
+      if (resolvedWorkspaceId) {
+        if (!this.workspacesLoaded) await this.loadTeamWorkspaces()
+        targetWorkspace = this.teamWorkspaces.find((w) => w.id === resolvedWorkspaceId) || null
+        if (!targetWorkspace || !canCreateProjectInWorkspace(targetWorkspace, auth.user, { isDemoMode })) {
+          this.notify('You do not have permission to create a project in that workspace.')
+          return null
+        }
+      } else if (String(createWorkspaceName || '').trim()) {
+        targetWorkspace = await this.createTeamWorkspace({ name: createWorkspaceName })
+        if (!targetWorkspace) return null
+        resolvedWorkspaceId = targetWorkspace.id
+      }
+
       if (isDemoMode) {
         const id = `project-${crypto.randomUUID()}`
+        const { activeMembers } = targetWorkspace
+          ? partitionWorkspaceParticipants(targetWorkspace, participantKeys, auth.user?.email)
+          : { activeMembers: [] }
         this.projects.push({
           id,
+          ownerId: uid || 'demo-self',
+          workspaceId: resolvedWorkspaceId,
           name: cleanName,
           course: course || 'Custom project',
           due: due || 'TBD',
           budget: Math.max(0, Math.round(Number(budget) * 100) / 100 || 0),
           onboarded: false
         })
+        if (resolvedWorkspaceId) {
+          this.workspaceProjectLinks = { ...this.workspaceProjectLinks, [id]: resolvedWorkspaceId }
+          writeScopedJson(WS_LINKS_PREFIX, 'demo', this.workspaceProjectLinks)
+        }
         // A newly created project starts with a clean slate: no demo tasks,
-        // expenses, or events may bleed into it from the sample workspace.
+        // expenses, or events may bleed into it from another project.
         this.switchContext(this.selected)
         this.selected = id
+        if (activeMembers.length) {
+          this.members = activeMembers.map((m) => ({
+            id: m.id,
+            name: m.name,
+            initials: m.initials || initialsFor(m.name),
+            color: m.color || colorForUser(m.id || m.name),
+            email: m.email || '',
+            role: m.role || 'member'
+          }))
+          this.teamSize = this.members.length
+        }
         this.overviewStages[id] = 'setup'
         this.overviewStage = 'setup'
         this.contributionDoc = { fileName: '', fileSize: 0, fileMimeType: '', fileBase64: '', content: '' }
@@ -814,31 +907,98 @@ export const useProjectStore = defineStore('project', {
         this.distributedTasks = []
         this.analysisSummary = ''
         this.analysisInteractionId = null
-        this.notify(`Created ${cleanName}. Set up the document and team to start.`)
+        // Invite any new emails entered for a newly created workspace
+        if (createWorkspaceName && resolvedWorkspaceId && Array.isArray(inviteEmails)) {
+          for (const email of inviteEmails) {
+            await this.inviteToWorkspace({ workspaceId: resolvedWorkspaceId, email })
+          }
+        }
+        this.notify(
+          targetWorkspace
+            ? `Created "${cleanName}" inside workspace "${targetWorkspace.name}".`
+            : `Created ${cleanName}. Set up the document and team to start.`
+        )
         return id
       }
-      const auth = useAuthStore()
-      const { data, error } = await supabase
+
+      const baseInsert = {
+        name: cleanName,
+        course: course || 'Custom project',
+        due_date: due || null,
+        budget: Math.max(0, Math.round(Number(budget) * 100) / 100 || 0),
+        owner_id: auth.user.id
+      }
+      const isUuidWs = Boolean(resolvedWorkspaceId && /^[0-9a-f-]{36}$/i.test(resolvedWorkspaceId))
+      let { data, error } = await supabase
         .from('projects')
-        .insert({
-          name: cleanName,
-          course: course || 'Custom project',
-          due_date: due || null,
-          budget: Math.max(0, Math.round(Number(budget) * 100) / 100 || 0),
-          owner_id: auth.user.id
-        })
+        .insert(isUuidWs ? { ...baseInsert, workspace_id: resolvedWorkspaceId } : baseInsert)
         .select('id')
         .single()
+      if (error && isMissingColumnError(error)) {
+        const retry = await supabase.from('projects').insert(baseInsert).select('id').single()
+        data = retry.data
+        error = retry.error
+      }
       if (error) { this.notify(dbError('create the project', error)); return null }
+
+      // Persist local fallback link so 1:N grouping stays accurate even before SQL migration is applied.
+      if (resolvedWorkspaceId) {
+        this.workspaceProjectLinks = { ...this.workspaceProjectLinks, [data.id]: resolvedWorkspaceId }
+        writeScopedJson(WS_LINKS_PREFIX, uid, this.workspaceProjectLinks)
+      }
+
       const { error: memberError } = await supabase
         .from('project_members')
         .insert({ project_id: data.id, user_id: auth.user.id, role: 'owner' })
       if (memberError) this.notify(dbError('add you to the new project', memberError))
+
+      // Reuse existing active workspace members directly — NO duplicate workspace or re-invitations!
+      if (targetWorkspace && !createWorkspaceName) {
+        const { activeMemberIds, pendingInviteEmails } = partitionWorkspaceParticipants(
+          targetWorkspace,
+          participantKeys,
+          auth.user?.email
+        )
+        if (activeMemberIds.length) {
+          let addedViaRpc = false
+          if (isUuidWs) {
+            const { error: rpcErr } = await supabase.rpc('add_workspace_members_to_project', {
+              pid: data.id,
+              member_user_ids: activeMemberIds
+            })
+            if (!rpcErr) addedViaRpc = true
+          }
+          if (!addedViaRpc) {
+            // Direct project_members insert allowed for project owners by RLS
+            const rows = activeMemberIds.map((memberUid) => ({
+              project_id: data.id,
+              user_id: memberUid,
+              role: 'member'
+            }))
+            await supabase.from('project_members').upsert(rows, { onConflict: 'project_id,user_id', ignoreDuplicates: true })
+          }
+        }
+        // Only invite still-pending workspace invitees (never already-active members)
+        for (const pendingEmail of pendingInviteEmails) {
+          await this.inviteToSpecificProject({ projectId: data.id, projectName: cleanName, email: pendingEmail })
+        }
+      } else if (createWorkspaceName && resolvedWorkspaceId && Array.isArray(inviteEmails)) {
+        for (const email of inviteEmails) {
+          await this.inviteToWorkspace({ workspaceId: resolvedWorkspaceId, email })
+          await this.inviteToSpecificProject({ projectId: data.id, projectName: cleanName, email })
+        }
+      }
+
       await this.loadProjects()
       await this.selectProject(data.id)
+      await this.loadTeamWorkspaces({ force: true, activeWorkspaceId: resolvedWorkspaceId || '' })
       this.overviewStages[data.id] = 'setup'
       this.overviewStage = 'setup'
-      this.notify(`Created ${cleanName}. Invite your team to start.`)
+      this.notify(
+        targetWorkspace
+          ? `Created "${cleanName}" inside workspace "${targetWorkspace.name}".`
+          : `Created ${cleanName}. Invite your team to start.`
+      )
       return data.id
     },
 
@@ -894,6 +1054,13 @@ export const useProjectStore = defineStore('project', {
         if (error) { this.notify(dbError('delete the project', error)); return false }
       }
       this.projects = this.projects.filter((p) => p.id !== id)
+      if (this.workspaceProjectLinks[id]) {
+        const nextLinks = { ...this.workspaceProjectLinks }
+        delete nextLinks[id]
+        this.workspaceProjectLinks = nextLinks
+        const scope = isDemoMode ? 'demo' : (useAuthStore().user?.id || '')
+        if (scope) writeScopedJson(WS_LINKS_PREFIX, scope, nextLinks)
+      }
       this.invalidateProjectCache(id)
       this.tasks = this.tasks.filter((t) => t.project !== id)
       this.expenses = this.expenses.filter((e) => e.project !== id)
@@ -1565,8 +1732,12 @@ export const useProjectStore = defineStore('project', {
 
           for (const p of this.projects || []) {
             const wsId = `proj-${p.id}`
-            const existingLinked = workspaces.find((w) => w.linkedProjectId === p.id)
-            if (existingLinked || seenNames.has(String(p.name).toLowerCase())) continue
+            // Skip synthesizing a legacy project-workspace when this project already belongs to a real workspace!
+            const belongsToWorkspace = Boolean(
+              (p.workspaceId && workspaces.some((w) => w.id === p.workspaceId)) ||
+              workspaces.some((w) => w.linkedProjectId === p.id)
+            )
+            if (belongsToWorkspace) continue
 
             const cachedProj = !force ? this.projectCache[p.id] : null
             const reuseActive = !force && p.id === this.selected && this.members.length > 0
@@ -2179,8 +2350,15 @@ export const useProjectStore = defineStore('project', {
         return false
       }
 
-      // Only delete the leaving user's membership row; historical tasks,
-      // contributions, and financial records remain intact.
+      // Only delete the leaving user's membership rows across the workspace and
+      // ALL projects belonging to it; historical tasks, contributions, and
+      // financial records remain intact.
+      const workspaceProjects = projectsForWorkspace(ws, this.projects)
+      const affectedProjectIds = [...new Set([
+        ...workspaceProjects.map((p) => p.id),
+        ...(ws.linkedProjectId ? [ws.linkedProjectId] : [])
+      ].filter(Boolean))]
+
       if (!isDemoMode && !ws.localFallback && !this.teamWorkspacesTableMissing) {
         if (ws.source === 'workspace') {
           const { error } = await supabase
@@ -2193,11 +2371,11 @@ export const useProjectStore = defineStore('project', {
             return false
           }
         }
-        if (ws.linkedProjectId) {
+        if (affectedProjectIds.length) {
           const { error } = await supabase
             .from('project_members')
             .delete()
-            .eq('project_id', ws.linkedProjectId)
+            .in('project_id', affectedProjectIds)
             .eq('user_id', uid)
           if (error) {
             this.notify(dbError('leave this workspace'))
@@ -2207,7 +2385,6 @@ export const useProjectStore = defineStore('project', {
       }
 
       const leftName = ws.name
-      const leftProjectId = ws.linkedProjectId || null
       this.teamWorkspaces = this.teamWorkspaces.filter((w) => w.id !== workspaceId)
       if (isDemoMode) {
         saveStoredWorkspaces(this.teamWorkspaces)
@@ -2215,12 +2392,15 @@ export const useProjectStore = defineStore('project', {
         saveStoredWorkspaces(this.teamWorkspaces.filter((w) => w.localFallback), uid)
       }
 
-      if (leftProjectId) {
-        this.invalidateProjectCache(leftProjectId)
-        this.projects = this.projects.filter((p) => p.id !== leftProjectId)
-        delete this.contexts[leftProjectId]
-        delete this.overviewStages[leftProjectId]
-        if (this.selected === leftProjectId) {
+      if (affectedProjectIds.length) {
+        const affectedSet = new Set(affectedProjectIds)
+        for (const pid of affectedProjectIds) {
+          this.invalidateProjectCache(pid)
+          delete this.contexts[pid]
+          delete this.overviewStages[pid]
+        }
+        this.projects = this.projects.filter((p) => !affectedSet.has(p.id))
+        if (affectedSet.has(this.selected)) {
           this.unsubscribeRealtime()
           const nextProj = this.projects[0] || null
           if (nextProj) {
@@ -2245,6 +2425,285 @@ export const useProjectStore = defineStore('project', {
 
       this.workspacesLoadedAt = Date.now()
       this.notify(`You left "${leftName}".`)
+      return true
+    },
+
+    // Remove a member from ONE project without removing their parent workspace
+    // membership or their participation in sibling projects.
+    async removeProjectParticipant(projectId, memberId) {
+      if (!projectId || !memberId) return false
+      const project = this.projects.find((p) => p.id === projectId)
+      if (!project) return false
+      const auth = useAuthStore()
+      if (!isDemoMode && project.ownerId && auth.user?.id && project.ownerId !== auth.user.id) {
+        this.notify('Only the project owner can remove participants from this project.')
+        return false
+      }
+      if (!isDemoMode) {
+        const { error } = await supabase
+          .from('project_members')
+          .delete()
+          .eq('project_id', projectId)
+          .eq('user_id', memberId)
+          .neq('role', 'owner')
+        if (error) {
+          this.notify(dbError('remove this participant from the project'))
+          return false
+        }
+      }
+      if (this.selected === projectId) {
+        this.members = this.members.filter((m) => m.id !== memberId)
+      }
+      this.invalidateProjectCache(projectId)
+      this.notify('Removed participant from this project (workspace membership preserved).')
+      return true
+    },
+
+    // ===== Leave Workspace Request, Approval & Withdrawal Safeguard =====
+    async loadLeaveRequests(workspaceId = '') {
+      const auth = useAuthStore()
+      const uid = isDemoMode ? 'demo' : (auth.user?.id || '')
+      if (!uid) return []
+
+      const localReqs = readScopedJson(LEAVE_REQ_PREFIX, uid) || []
+      if (isDemoMode || this.leaveRequestsTableMissing) {
+        this.leaveRequests = Array.isArray(localReqs) ? localReqs : []
+        return workspaceId ? this.leaveRequests.filter((r) => r.workspaceId === workspaceId) : this.leaveRequests
+      }
+
+      let query = supabase
+        .from('workspace_leave_requests')
+        .select('id,workspace_id,user_id,reason,status,reviewed_by,reviewed_at,created_at')
+        .order('created_at', { ascending: false })
+      if (workspaceId && /^[0-9a-f-]{36}$/i.test(workspaceId)) {
+        query = query.eq('workspace_id', workspaceId)
+      }
+      const { data, error } = await query
+      if (error) {
+        if (isMissingTableError(error)) {
+          this.leaveRequestsTableMissing = true
+          this.leaveRequests = Array.isArray(localReqs) ? localReqs : []
+        }
+        return this.leaveRequests
+      }
+
+      const mapped = (data || []).map((row) => {
+        const ws = this.teamWorkspaces.find((w) => w.id === row.workspace_id)
+        const member = ws?.members?.find((m) => m.id === row.user_id)
+        const prof = this.profileCache[row.user_id]
+        return {
+          id: row.id,
+          workspaceId: row.workspace_id,
+          userId: row.user_id,
+          userName: member?.name || prof?.display_name || prof?.email || 'Workspace member',
+          userEmail: member?.email || prof?.email || '',
+          reason: row.reason || '',
+          status: row.status || LEAVE_REQUEST_STATUS.PENDING,
+          reviewedBy: row.reviewed_by || null,
+          reviewedAt: row.reviewed_at || null,
+          createdAt: row.created_at || new Date().toISOString()
+        }
+      })
+
+      if (workspaceId) {
+        const others = this.leaveRequests.filter((r) => r.workspaceId !== workspaceId)
+        this.leaveRequests = [...mapped, ...others]
+      } else {
+        this.leaveRequests = mapped
+      }
+      return workspaceId ? mapped : this.leaveRequests
+    },
+
+    async requestLeaveWorkspace({ workspaceId, reason = '' }) {
+      const ws = this.teamWorkspaces.find((w) => w.id === workspaceId)
+      const auth = useAuthStore()
+      const check = validateLeaveRequestSubmission({
+        workspace: ws,
+        user: auth.user,
+        existingRequests: this.leaveRequests,
+        isDemoMode
+      })
+      if (!check.ok) {
+        this.notify(check.error)
+        return { ok: false, error: check.error }
+      }
+
+      const uid = isDemoMode ? 'demo-member' : auth.user.id
+      const cleanReason = String(reason || '').trim().slice(0, 300)
+      const selfName = auth.displayName || auth.user?.email || 'Member'
+      const selfEmail = auth.user?.email || ''
+
+      if (!isDemoMode && !ws.localFallback && !this.leaveRequestsTableMissing && ws.source === 'workspace') {
+        const { data, error } = await supabase
+          .from('workspace_leave_requests')
+          .insert({
+            workspace_id: workspaceId,
+            user_id: uid,
+            reason: cleanReason,
+            status: LEAVE_REQUEST_STATUS.PENDING
+          })
+          .select('*')
+          .single()
+        if (error) {
+          if (isMissingTableError(error)) {
+            this.leaveRequestsTableMissing = true
+          } else {
+            this.notify(dbError('submit your leave request', error))
+            return { ok: false, error: error.message }
+          }
+        } else if (data) {
+          const reqObj = {
+            id: data.id,
+            workspaceId: data.workspace_id,
+            userId: data.user_id,
+            userName: selfName,
+            userEmail: selfEmail,
+            reason: data.reason || '',
+            status: data.status,
+            createdAt: data.created_at
+          }
+          this.leaveRequests.unshift(reqObj)
+          this.notify(`Leave request submitted for "${ws.name}". You can withdraw it anytime before owner approval.`)
+          return { ok: true, request: reqObj }
+        }
+      }
+
+      // Demo or pre-migration local fallback
+      const localObj = {
+        id: `lr-${Date.now()}`,
+        workspaceId,
+        userId: uid,
+        userName: selfName,
+        userEmail: selfEmail,
+        reason: cleanReason,
+        status: LEAVE_REQUEST_STATUS.PENDING,
+        createdAt: new Date().toISOString()
+      }
+      this.leaveRequests.unshift(localObj)
+      writeScopedJson(LEAVE_REQ_PREFIX, isDemoMode ? 'demo' : uid, this.leaveRequests)
+      this.notify(`Leave request submitted for "${ws.name}". You can withdraw it anytime before owner approval.`)
+      return { ok: true, request: localObj }
+    },
+
+    async withdrawLeaveRequest(requestId) {
+      const req = this.leaveRequests.find((r) => r.id === requestId)
+      const auth = useAuthStore()
+      if (!canWithdrawLeaveRequest(req, auth.user, { isDemoMode })) {
+        this.notify('Only your own pending leave request can be withdrawn.')
+        return false
+      }
+
+      if (!isDemoMode && !this.leaveRequestsTableMissing && /^[0-9a-f-]{36}$/i.test(String(requestId))) {
+        const { error } = await supabase
+          .from('workspace_leave_requests')
+          .update({ status: LEAVE_REQUEST_STATUS.WITHDRAWN })
+          .eq('id', requestId)
+          .eq('status', LEAVE_REQUEST_STATUS.PENDING)
+        if (error && !isMissingTableError(error)) {
+          this.notify(dbError('withdraw your leave request', error))
+          return false
+        }
+      }
+
+      req.status = LEAVE_REQUEST_STATUS.WITHDRAWN
+      req.reviewedAt = new Date().toISOString()
+      const scope = isDemoMode ? 'demo' : (auth.user?.id || '')
+      if (isDemoMode || this.leaveRequestsTableMissing) {
+        writeScopedJson(LEAVE_REQ_PREFIX, scope, this.leaveRequests)
+      }
+      this.notify('Leave request withdrawn. Your workspace membership remains active.')
+      return true
+    },
+
+    async approveLeaveRequest(requestId) {
+      const req = this.leaveRequests.find((r) => r.id === requestId)
+      const ws = req ? this.teamWorkspaces.find((w) => w.id === req.workspaceId) : null
+      const auth = useAuthStore()
+      if (!canReviewLeaveRequest(req, ws, auth.user, { isDemoMode })) {
+        this.notify('Only the workspace owner can approve pending leave requests.')
+        return false
+      }
+
+      const affectedProjectIds = projectsForWorkspace(ws, this.projects).map((p) => p.id)
+
+      if (!isDemoMode && !ws.localFallback && !this.leaveRequestsTableMissing && /^[0-9a-f-]{36}$/i.test(String(requestId))) {
+        const { error: rpcErr } = await supabase.rpc('approve_workspace_leave_request', { request_id: requestId })
+        if (rpcErr) {
+          // Fallback if RPC isn't deployed yet
+          const { error: updErr } = await supabase
+            .from('workspace_leave_requests')
+            .update({ status: LEAVE_REQUEST_STATUS.APPROVED, reviewed_by: auth.user.id, reviewed_at: new Date().toISOString() })
+            .eq('id', requestId)
+          if (updErr) {
+            this.notify(dbError('approve the leave request', updErr))
+            return false
+          }
+          await supabase
+            .from('team_workspace_members')
+            .delete()
+            .eq('workspace_id', ws.id)
+            .eq('user_id', req.userId)
+            .neq('role', 'owner')
+          if (affectedProjectIds.length) {
+            await supabase
+              .from('project_members')
+              .delete()
+              .in('project_id', affectedProjectIds)
+              .eq('user_id', req.userId)
+              .neq('role', 'owner')
+          }
+        }
+      }
+
+      req.status = LEAVE_REQUEST_STATUS.APPROVED
+      req.reviewedBy = auth.user?.id || 'owner'
+      req.reviewedAt = new Date().toISOString()
+
+      // Remove member from workspace roster and active project roster (historical tasks/expenses preserved!)
+      ws.members = (ws.members || []).filter((m) => m.id !== req.userId && (!req.userEmail || m.email?.toLowerCase() !== req.userEmail.toLowerCase()))
+      if (affectedProjectIds.includes(this.selected)) {
+        this.members = this.members.filter((m) => m.id !== req.userId)
+      }
+      for (const pid of affectedProjectIds) this.invalidateProjectCache(pid)
+
+      const scope = isDemoMode ? 'demo' : (auth.user?.id || '')
+      if (isDemoMode || this.leaveRequestsTableMissing) {
+        writeScopedJson(LEAVE_REQ_PREFIX, scope, this.leaveRequests)
+        if (isDemoMode) saveStoredWorkspaces(this.teamWorkspaces)
+      }
+      this.notify(`Approved leave request for ${req.userName}. Historical contributions and financial records are preserved.`)
+      return true
+    },
+
+    async rejectLeaveRequest(requestId) {
+      const req = this.leaveRequests.find((r) => r.id === requestId)
+      const ws = req ? this.teamWorkspaces.find((w) => w.id === req.workspaceId) : null
+      const auth = useAuthStore()
+      if (!canReviewLeaveRequest(req, ws, auth.user, { isDemoMode })) {
+        this.notify('Only the workspace owner can decline pending leave requests.')
+        return false
+      }
+
+      if (!isDemoMode && !this.leaveRequestsTableMissing && /^[0-9a-f-]{36}$/i.test(String(requestId))) {
+        const { error } = await supabase
+          .from('workspace_leave_requests')
+          .update({ status: LEAVE_REQUEST_STATUS.REJECTED, reviewed_by: auth.user.id, reviewed_at: new Date().toISOString() })
+          .eq('id', requestId)
+          .eq('status', LEAVE_REQUEST_STATUS.PENDING)
+        if (error && !isMissingTableError(error)) {
+          this.notify(dbError('decline the leave request', error))
+          return false
+        }
+      }
+
+      req.status = LEAVE_REQUEST_STATUS.REJECTED
+      req.reviewedBy = auth.user?.id || 'owner'
+      req.reviewedAt = new Date().toISOString()
+      const scope = isDemoMode ? 'demo' : (auth.user?.id || '')
+      if (isDemoMode || this.leaveRequestsTableMissing) {
+        writeScopedJson(LEAVE_REQ_PREFIX, scope, this.leaveRequests)
+      }
+      this.notify(`Declined leave request for ${req.userName}.`)
       return true
     },
 

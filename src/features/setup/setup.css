@@ -428,6 +428,62 @@
 .setup-invite-remove:hover{color:#9b3943;background:#fdf2f2}
 
 /* Matching workspaces for team size */
+.setup-ws-mode-block {
+  margin-top: 16px;
+}
+
+.setup-ws-mode-tabs {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.setup-ws-mode-tab {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  border: 1.5px solid #dbe4f0;
+  background: #ffffff;
+  color: #334155;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color .15s ease, background .15s ease, color .15s ease;
+}
+
+.setup-ws-mode-tab:hover {
+  border-color: #93c5fd;
+  background: #f8fbff;
+}
+
+.setup-ws-mode-tab.active {
+  border-color: #25316d;
+  background: #eef2ff;
+  color: #1e2a62;
+}
+
+.setup-ws-new-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #1e293b;
+}
+
+.setup-ws-new-field input {
+  width: 100%;
+  font-size: 14px;
+  padding: 10px 12px;
+  border: 1px solid #dbe4f0;
+  border-radius: 10px;
+  background: #fff;
+  color: #0f172a;
+}
+
 .setup-ws-match-box {
   margin-top: 14px;
   border: 1px solid #dbe4f0;
