@@ -156,6 +156,7 @@ test('fetchRepositorySyncData retrieves paginated commits, files, PRs, reviews, 
   })
 
   assert.equal(synced.repository.fullName, 'org/app')
+  assert.equal(synced.repository.totalCommits, 4)
   assert.equal(synced.commits.length, 2)
   assert.equal(synced.fileChanges.length, 2)
   assert.equal(synced.pullRequests.length, 1)
@@ -184,9 +185,11 @@ test('multi-contributor file tracking, member matching, PR statuses, and non-aut
   assert.equal(homeJs.contributors.length, 3)
   assert.deepEqual(homeJs.contributors.map(c => c.memberName).sort(), ['Amelia', 'Sarah', 'You'])
 
-  const stats = buildMemberStats(members, demo.commits, files, demo.pullRequests, demo.reviews, [], aliases)
+  const stats = buildMemberStats(members, demo.commits, files, demo.pullRequests, demo.reviews, [], aliases, demo.contributors)
   const sarah = stats.find(m => m.memberName === 'Sarah')
   assert.equal(sarah.reviews, 2)
+  assert.equal(sarah.commits, 2)
+  assert.equal(stats.find(m => m.memberName === 'Amelia').commits, 6)
 
   assert.equal(mapPullRequestStatus({ state: 'open', merged_at: '2026-12-03T00:00:00Z' }), 'Merged')
   assert.equal(mapPullRequestStatus({ state: 'closed' }), 'Closed')

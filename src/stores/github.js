@@ -95,7 +95,8 @@ export const useGithubStore = defineStore('github', {
         this.current.pullRequests,
         this.current.reviews,
         projectStore.projectTasks,
-        this.current.memberAliases
+        this.current.memberAliases,
+        this.current.contributors
       )
     },
     taskLinks() {
@@ -135,8 +136,17 @@ export const useGithubStore = defineStore('github', {
         this.current.contributors.length,
         this.memberStats.filter(m => m.commits > 0 || m.pullRequests > 0 || m.reviews > 0).length
       )
+      const contributorCommitsTotal = (this.current.contributors || []).reduce(
+        (sum, c) => sum + Number(c?.contributions || 0),
+        0
+      )
+      const totalCommits = Math.max(
+        this.current.commits.length,
+        contributorCommitsTotal,
+        Number(this.current.repository?.totalCommits || 0)
+      )
       return {
-        totalCommits: this.current.commits.length,
+        totalCommits,
         totalContributors: contributorsCount,
         totalPullRequests: prs.length,
         mergedPullRequests: merged,
@@ -370,11 +380,27 @@ export const useGithubStore = defineStore('github', {
       const state = this.ensureProjectState()
       const existingShas = new Set(state.commits.map(c => c.sha))
 
+      let addedWebhookCommits = 0
       for (const c of normalized.commits || []) {
         if (!existingShas.has(c.sha)) {
           state.commits.unshift(c)
           existingShas.add(c.sha)
+          addedWebhookCommits += 1
+          const login = String(c.authorUsername || '').trim().toLowerCase()
+          const matchedContrib = login
+            ? (state.contributors || []).find(item => String(item?.username || '').trim().toLowerCase() === login)
+            : null
+          if (matchedContrib) {
+            matchedContrib.contributions = Number(matchedContrib.contributions || 0) + 1
+          }
         }
+      }
+      if (addedWebhookCommits && state.repository) {
+        const baseTotal = Math.max(
+          Number(state.repository.totalCommits || 0),
+          state.commits.length - addedWebhookCommits
+        )
+        state.repository.totalCommits = baseTotal + addedWebhookCommits
       }
 
       for (const fc of normalized.fileChanges || []) {
