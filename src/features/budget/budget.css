@@ -612,12 +612,19 @@
 }
 
 .bar-body {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 165px;
+  display: flex;
   align-items: center;
   gap: 16px;
   width: 100%;
+  box-sizing: border-box;
   overflow: hidden;
+}
+
+/* Chart shrinks smoothly instead of pushing the legend pills off the card */
+.bar-svg,
+.bar-body > svg {
+  flex: 1 1 0;
+  min-width: 0;
 }
 
 .bar-svg { width: 100%; height: auto; }
@@ -626,11 +633,14 @@
   list-style: none;
   margin: 0;
   padding: 0;
-  display: grid;
-  gap: 6px;
-  width: 165px;
-  flex-shrink: 0;
+  flex: 0 0 auto;
+  width: 175px;
+  max-width: 42%;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
   align-self: center;
+  box-sizing: border-box;
 }
 
 .donut-slice-label {
@@ -701,14 +711,26 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 16px;
+  gap: 8px;
+  width: 100%;
+  box-sizing: border-box;
   transition: background 0.2s;
 }
 
-.bar-legend-row { background: rgba(248, 250, 252, 0.9); border: 1px solid rgba(226, 232, 240, 0.7); padding: 6px 10px; border-radius: 999px; }
+.bar-legend-row { background: rgba(248, 250, 252, 0.9); border: 1px solid rgba(226, 232, 240, 0.7); padding: 6px 12px; border-radius: 999px; }
 
-.bar-legend-row .donut-name { font-size: 12.5px; font-weight: 600; color: #1e293b; }
-.bar-legend-row .donut-value { font-size: 12.5px; font-weight: 700; color: #25316D; white-space: nowrap; }
+.bar-legend-row .donut-name {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #1e293b;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+
+/* Amounts are never cut off at the right border */
+.bar-legend-row .donut-value { font-size: 12.5px; font-weight: 700; color: #25316D; flex-shrink: 0; white-space: nowrap; }
 
 .bar-legend-row:hover { background: #f1f5f9; }
 
@@ -758,11 +780,26 @@
 @media (max-width: 1100px) {
   .budget-kpi-strip { grid-template-columns: 1fr 1fr; }
   .budget-charts-grid { grid-template-columns: 1fr; }
+  /* Stack the legend pills in a clean 2-column grid below the bar chart so
+     nothing ever overflows horizontally */
+  .bar-body { flex-wrap: wrap; }
+  .bar-svg,
+  .bar-body > svg { flex: 1 1 100%; min-width: 0; }
+  .bar-legend {
+    flex: 1 1 100%;
+    width: 100%;
+    max-width: none;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+  }
+  .bar-legend-row { min-width: 0; }
 }
 
 @media (max-width: 700px) {
   .budget-kpi-strip { grid-template-columns: 1fr; }
   .budget-form { grid-template-columns: 1fr; }
+  .bar-legend { grid-template-columns: 1fr; }
 }
 
 @media (prefers-reduced-motion: reduce) {
