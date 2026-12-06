@@ -1,7 +1,7 @@
 <script setup>
 defineOptions({ name: 'TaskDistributionPage' })
 import { formatDate, isDateOnly, preferredTimeZone } from '../../utils/dateTime.js'
-import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, nextTick, onActivated, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useProjectStore } from '../../stores/project'
 import { useAuthStore } from '../../stores/auth'
@@ -11,9 +11,19 @@ import { useProductivityPreferencesStore } from '../../stores/productivityPrefer
 import { useGithubStore } from '../../stores/github'
 import { useGdocsStore } from '../../stores/gdocs'
 import { taskCodeFor } from '../../stores/githubAnalytics'
-import { analyzeDocumentForTasks, refineTasksInConversation } from '../../services/ilmuService'
-import { effortHours, planTaskEvents } from '../../stores/planner.js'
-import { suggestMissingAllocations, memberWorkloadSummary, dailyTimeBlocks, hasValidAllocation, prettyTime, clashesWithEvents } from '../../stores/allocation.js'
+import { refineTasksInConversation } from '../../services/ilmuService'
+import { planTaskEvents } from '../../stores/planner.js'
+import {
+  suggestMissingAllocations,
+  memberWorkloadSummary,
+  dailyTimeBlocks,
+  hasValidAllocation,
+  prettyTime,
+  clashesWithEvents,
+  taskEstimatedHours,
+  taskScheduledHours,
+  taskUnscheduledHours
+} from '../../stores/allocation.js'
 import Icon from '../../components/Icon.vue'
 import Otter from '../../components/Otter.vue'
 import AppSelect from '../../components/AppSelect.vue'
@@ -28,7 +38,12 @@ const g = useGithubStore()
 const gd = useGdocsStore()
 const router = useRouter()
 const route = useRoute()
-const planValidation = ref(null)
+const planValidation = computed({
+  get: () => s.planValidation,
+  set: (val) => { s.planValidation = val }
+})
+const showSaveConfirm = ref(false)
+const refining = ref(false)
 
 async function collectMemberPreferences() {
   const uid = auth.user?.id || ''
@@ -50,7 +65,7 @@ async function collectMemberPreferences() {
   return map
 }
 
-const hasDocument = computed(() => Boolean(s.contributionDoc.fileName || s.contributionDoc.content.trim()))
+const hasDocument = computed(() => Boolean(s.contributionDoc.fileName || String(s.contributionDoc.content || '').trim() || s.contributionDoc.fileBase64))
 
 /* Stage: 'analysis' (distribution result) → 'board' (after Save to overview).
    Only an explicit ?stage=analysis deep-link opens the analysis stage; the
@@ -83,8 +98,9 @@ onUnmounted(() => {
 })
 
 /* ===== Analysis conversation & refinement ===== */
-const loading = ref(false)
+const loading = computed(() => refining.value || s.analysisStatus === 'analyzing')
 const errorMessage = ref('')
+const effectiveErrorMessage = computed(() => errorMessage.value || (s.analysisStatus === 'error' || s.analysisStatus === 'needs_clarification' ? s.analysisError : ''))
 const promptInput = ref('')
 const chatScroll = ref(null)
 
@@ -120,20 +136,50 @@ const quickPrompts = [
 const activePrompt = ref('')
 
 const memberLoad = computed(() =>
-  s.teamWithInvites.map(m => ({
-    ...m,
-    count: s.distributedTasks.filter(t => t.owner === m.name).length
-  }))
+  s.teamWithInvites.map(m => {
+    const owned = s.distributedTasks.filter(t => t.owner === m.name)
+    const hours = Math.round(owned.reduce((sum, t) => sum + taskEstimatedHours(t), 0) * 10) / 10
+    return { ...m, count: owned.length, hours }
+  })
 )
 
 function effortPointsFor(task) {
-  return effortHours(task?.effort)
+  return taskEstimatedHours(task)
 }
 
 const projectCalendarEvents = computed(() => calendar.events.filter((e) => e.project === s.selected))
 const workloadSummary = computed(() => memberWorkloadSummary(s.distributedTasks, s.teamWithInvites))
 const dailyBlocks = computed(() => dailyTimeBlocks(s.distributedTasks))
-const totalAllocatedHours = computed(() => workloadSummary.value.list.reduce((sum, m) => sum + m.hours, 0))
+const totalEstimatedHours = computed(() => workloadSummary.value.totals.totalEstimatedHours)
+const totalScheduledHours = computed(() => workloadSummary.value.totals.totalScheduledHours)
+const totalUnscheduledHours = computed(() => workloadSummary.value.totals.totalUnscheduledHours)
+const hasManualDraftEdits = computed(() => s.distributedTasks.some((t) => t?.editedByUser))
+
+const validationBannerMeta = computed(() => {
+  const v = planValidation.value
+  if (!v) return null
+  if (v.usedFallback) {
+    return {
+      tone: 'warning',
+      title: v.fullyValidated
+        ? 'Deterministic baseline plan (ILMU AI unavailable)'
+        : 'Deterministic baseline plan — needs review'
+    }
+  }
+  if (v.fullyValidated) {
+    return { tone: 'valid', title: 'Validated adaptive plan' }
+  }
+  if (v.validationStatus === 'infeasible' || (v.errors?.length > 0) || totalUnscheduledHours.value >= 0.5) {
+    return { tone: 'danger', title: 'Schedule conflicts or unscheduled work — review required' }
+  }
+  return { tone: 'warning', title: 'Plan needs review before saving' }
+})
+
+function markTaskEdited(task) {
+  if (task) task.editedByUser = true
+  s.persistProjectAnalysisContext(s.selected)
+}
+
 function taskClashes(task) {
   return clashesWithEvents(task, projectCalendarEvents.value)
 }
@@ -143,7 +189,10 @@ function slotLabel(task) {
   const prefix = isDateOnly(slotDate)
     ? `${formatDate(slotDate, { weekday: 'short', day: 'numeric', month: 'short' })} · `
     : ''
-  return `${prefix}${prettyTime(task.allocatedStart)} - ${prettyTime(task.allocatedEnd)}`
+  const extraCount = Array.isArray(task.suggestedSessions) && task.suggestedSessions.length > 1
+    ? ` (+${task.suggestedSessions.length - 1} more)`
+    : ''
+  return `${prefix}${prettyTime(task.allocatedStart)} - ${prettyTime(task.allocatedEnd)}${extraCount}`
 }
 
 function workloadSnapshot() {
@@ -169,58 +218,53 @@ function applyFairness(result) {
     ? result.memberWorkloads
     : s.teamWithInvites.map(m => {
         const assigned = result.tasks.filter(t => t.owner === m.name)
-        const pts = assigned.reduce((sum, t) => sum + effortPointsFor(t), 0)
-        return { member: m.name, previousPoints: 0, assignedPoints: pts, newTotalPoints: pts, fairnessNote: pts ? 'Balanced locally from assigned effort points.' : 'No tasks assigned yet.' }
+        const pts = Math.round(assigned.reduce((sum, t) => sum + effortPointsFor(t), 0) * 10) / 10
+        return { member: m.name, previousPoints: 0, assignedPoints: pts, newTotalPoints: pts, fairnessNote: pts ? 'Balanced from estimated effort hours.' : 'No tasks assigned yet.' }
       })
+  s.persistProjectAnalysisContext(s.selected)
 }
 
-async function runInitialAnalysis() {
-  if (loading.value) return
+async function runInitialAnalysis({ force = false, preserveManualEdits = false } = {}) {
+  if (s.analysisStatus === 'analyzing' && !force) return
+  if (!hasDocument.value) return
   const requestProject = s.selected
-  loading.value = true
   errorMessage.value = ''
+  showSaveConfirm.value = false
   await nextTick()
 
   try {
     const memberPreferences = await collectMemberPreferences()
-    const result = await analyzeDocumentForTasks({
-      documentText: s.contributionDoc.content,
-      fileName: s.contributionDoc.fileName,
-      fileMimeType: s.contributionDoc.fileMimeType,
-      fileBase64: s.contributionDoc.fileBase64,
-      members: s.teamWithInvites,
+    const result = await s.runDocumentAnalysis({
+      projectId: requestProject,
+      force,
+      preserveManualEdits,
       memberPreferences,
-      availability: availabilityStore.forProject(s.selected),
-      existingTasks: s.projectTasks,
-      projectName: s.project.name,
-      projectDue: s.project.due,
-      today: s.today,
-      timeZone: preferredTimeZone(),
-      calendarEvents: calendar.events.filter((e) => e.project === s.selected),
-      workloadSnapshot: workloadSnapshot(),
-      allowFallback: true
+      availability: availabilityStore.forProject(requestProject),
+      calendarEvents: calendar.events.filter((e) => e.project === requestProject)
     })
     if (s.selected !== requestProject) return
-    if (!Array.isArray(result?.tasks) || !result.tasks.length) throw new Error('No tasks were generated. Please retry or add more project details.')
-    if (result.detectedDeadline && (!s.project?.due || s.project.due === 'TBD')) {
-      s.project.due = result.detectedDeadline
+    if (result?.tasks?.length) {
+      await scrollChatToBottom()
     }
-    if (result.extractedDocumentText && !s.contributionDoc.content) {
-      s.contributionDoc.content = result.extractedDocumentText
-    }
-    planValidation.value = result.validation || null
-    suggestMissingAllocations(result.tasks, calendar.events.filter((e) => e.project === s.selected))
-    applyFairness(result)
-    s.analysisMessages.push({
-      id: 'a-init-' + Date.now(),
-      role: 'assistant',
-      text: `${result.reply || result.summary || `Generated ${result.tasks.length} tasks across your team.`}\n\nTell me here what should be modified (assignee, priority, target date, official deadline, effort, or splitting a task).`
-    })
-    await scrollChatToBottom()
   } catch (err) {
-    errorMessage.value = err?.message || 'Failed to analyze document with ILMU AI.'
-  } finally {
-    loading.value = false
+    if (s.selected === requestProject) {
+      errorMessage.value = err?.message || 'Failed to analyze document with ILMU AI.'
+    }
+  }
+}
+
+function handleManualReanalyze() {
+  runInitialAnalysis({ force: true, preserveManualEdits: hasManualDraftEdits.value })
+}
+
+function maybeAutoAnalyze() {
+  if (stage.value !== 'analysis') return
+  if (!hasDocument.value) return
+  if (s.analysisStatus === 'analyzing' || s.analysisStatus === 'needs_clarification') return
+  const fp = s.documentFingerprint()
+  const needsFreshRun = !s.distributedTasks.length || (fp && s.analyzedDocFingerprint && s.analyzedDocFingerprint !== fp)
+  if (needsFreshRun) {
+    runInitialAnalysis({ force: false })
   }
 }
 
@@ -233,7 +277,7 @@ async function runRefine(promptOverride) {
   const before = s.distributedTasks.map(t => ({ ...t }))
   activePrompt.value = typeof promptOverride === 'string' ? text : ''
   s.analysisMessages.push({ id: 'u-' + Date.now(), role: 'user', text })
-  loading.value = true
+  refining.value = true
   errorMessage.value = ''
   await scrollChatToBottom()
   try {
@@ -248,6 +292,9 @@ async function runRefine(promptOverride) {
       history: s.analysisMessages.slice(0, -1),
       projectName: s.project.name,
       projectDue: s.project.due,
+      projectStartDate: s.extractedFacts?.officialStartDate || '',
+      documentText: s.contributionDoc.content || '',
+      documentFacts: s.extractedFacts || null,
       today: s.today,
       timeZone: preferredTimeZone(),
       calendarEvents: calendar.events.filter((e) => e.project === s.selected),
@@ -271,10 +318,11 @@ async function runRefine(promptOverride) {
       role: 'assistant',
       text: body ? `${header}\n\n${body}` : header
     })
+    s.persistProjectAnalysisContext(requestProject)
   } catch (err) {
     errorMessage.value = err?.message || 'Failed to update tasks with ILMU AI.'
   } finally {
-    loading.value = false
+    refining.value = false
     activePrompt.value = ''
     await scrollChatToBottom()
   }
@@ -284,13 +332,24 @@ function backToSetup() {
 }
 
 function backToProgress() {
+  showSaveConfirm.value = false
   stage.value = 'board'
   if (route.query.stage) router.replace('/distribution')
   window.scrollTo({ top: 0 })
 }
 
-async function saveToProject() {
-  await s.applyDistributedTasksToProject()
+function requestSaveToProject() {
+  if (loading.value || !s.distributedTasks.length) return
+  if (s.projectTasks.length > 0 && !showSaveConfirm.value) {
+    showSaveConfirm.value = true
+    return
+  }
+  saveToProject('replace')
+}
+
+async function saveToProject(mode = 'replace') {
+  showSaveConfirm.value = false
+  await s.applyDistributedTasksToProject({ mode })
   s.setOverviewStage('dashboard')
   if (s.project) s.project.onboarded = true
   stage.value = 'board'
@@ -339,6 +398,18 @@ function hydrateDistributedFromProject() {
 }
 
 watch(
+  () => [stage.value, s.selected, hasDocument.value, s.documentFingerprint()],
+  () => {
+    showSaveConfirm.value = false
+    if (stage.value === 'analysis') {
+      maybeAutoAnalyze()
+    } else if (!hasDocument.value) {
+      hydrateDistributedFromProject()
+    }
+  }
+)
+
+watch(
   () => [s.selected, s.projectTasks.length],
   () => {
     if (!hasDocument.value) hydrateDistributedFromProject()
@@ -381,12 +452,17 @@ watch(
   { immediate: true }
 )
 
-onMounted(() => {
-  if (stage.value === 'analysis' && !s.distributedTasks.length && hasDocument.value) {
-    runInitialAnalysis()
+function syncOnEntry() {
+  if (route.query.stage === 'analysis') stage.value = 'analysis'
+  if (stage.value === 'analysis' && hasDocument.value) {
+    maybeAutoAnalyze()
   } else if (!hasDocument.value) {
     hydrateDistributedFromProject()
   }
+}
+
+onMounted(() => {
+  syncOnEntry()
 
   // Deep-link from the dashboard's New task / Add task buttons: open the To Do
   // column's inline creator with the title focused, then clear the flag.
@@ -409,6 +485,10 @@ onMounted(() => {
     }
     router.replace({ path: '/distribution' })
   }
+})
+
+onActivated(() => {
+  syncOnEntry()
 })
 
 /* ===== Tasks board (copied from TasksPage) ===== */
@@ -1171,10 +1251,31 @@ function deleteTaskById(id) {
               type="button"
               class="button primary"
               :disabled="loading || !s.distributedTasks.length"
-              @click="saveToProject"
+              @click="requestSaveToProject"
             >
               <Icon name="CheckCircle2" :size="15" />
               Save to overview
+            </button>
+          </div>
+        </div>
+
+        <div v-if="showSaveConfirm" class="dist-validation-banner" role="alertdialog" aria-label="Confirm replacing saved tasks">
+          <div class="dist-validation-head">
+            <Icon name="AlertTriangle" :size="14" />
+            <strong>This project already has {{ s.projectTasks.length }} saved {{ s.projectTasks.length === 1 ? 'task' : 'tasks' }} on the board.</strong>
+          </div>
+          <p class="dist-validation-assumption" style="margin: 4px 0 8px;">
+            Choose whether to replace all saved tasks with this plan, or keep your existing tasks and merge new ones.
+          </p>
+          <div style="display: flex; flex-wrap: wrap; gap: 8px;">
+            <button type="button" class="button primary" @click="saveToProject('replace')">
+              Replace {{ s.projectTasks.length }} saved {{ s.projectTasks.length === 1 ? 'task' : 'tasks' }}
+            </button>
+            <button type="button" class="button secondary" @click="saveToProject('merge')">
+              Keep existing &amp; merge new
+            </button>
+            <button type="button" class="button secondary" @click="showSaveConfirm = false">
+              Cancel
             </button>
           </div>
         </div>
@@ -1192,9 +1293,9 @@ function deleteTaskById(id) {
               <button
                 type="button"
                 class="icon-text-btn"
-                :disabled="loading"
+                :disabled="loading || !hasDocument"
                 title="Re-analyze document"
-                @click="runInitialAnalysis"
+                @click="handleManualReanalyze"
               >
                 <Icon name="RotateCcw" :size="14" />
                 Re-analyze
@@ -1204,9 +1305,9 @@ function deleteTaskById(id) {
             <div v-if="loading" class="analysis-error" role="status">
               <span>Analyzing document and updating task distribution…</span>
             </div>
-            <div v-if="errorMessage" class="analysis-error" role="alert">
-              <span>{{ errorMessage }}</span>
-              <button type="button" class="text-link" @click="runInitialAnalysis">Retry</button>
+            <div v-if="effectiveErrorMessage" class="analysis-error" role="alert">
+              <span>{{ effectiveErrorMessage }}</span>
+              <button v-if="hasDocument" type="button" class="text-link" @click="handleManualReanalyze">Retry</button>
             </div>
 
             <div v-if="s.analysisSummary" class="analysis-summary-note">
@@ -1218,7 +1319,7 @@ function deleteTaskById(id) {
               <div v-for="member in memberLoad" :key="member.name" class="workload-pill">
                 <span class="avatar" :style="{ background: member.color }">{{ member.initials }}</span>
                 <span>{{ member.name }}</span>
-                <strong>{{ member.count }}</strong>
+                <strong>{{ member.count }} · {{ member.hours }}h</strong>
               </div>
             </div>
 
@@ -1240,7 +1341,7 @@ function deleteTaskById(id) {
             <div class="analysis-task-list">
               <div v-if="!s.distributedTasks.length && !loading" class="analysis-tasks-empty">
                 <p>Tasks generated by ILMU AI will appear here. You can also add tasks manually.</p>
-                <button v-if="hasDocument" type="button" class="button primary" @click="runInitialAnalysis">
+                <button v-if="hasDocument" type="button" class="button primary" @click="handleManualReanalyze">
                   <Icon name="Sparkles" :size="15" />
                   Analyze with ILMU AI
                 </button>
@@ -1248,22 +1349,36 @@ function deleteTaskById(id) {
               </div>
 
               <div
-                v-if="planValidation && (planValidation.usedFallback || planValidation.warnings?.length || planValidation.assumptions?.length || planValidation.adjustments?.length)"
+                v-if="planValidation && validationBannerMeta"
                 class="dist-validation-banner"
                 role="status"
               >
                 <div class="dist-validation-head">
-                  <Icon name="ShieldCheck" :size="14" />
-                  <strong>
-                    {{ planValidation.usedFallback ? 'Deterministic fallback plan (ILMU AI unavailable)' : (planValidation.valid ? 'Validated adaptive plan' : 'Plan validated with adjustments') }}
-                  </strong>
+                  <Icon :name="validationBannerMeta.tone === 'valid' ? 'ShieldCheck' : 'AlertTriangle'" :size="14" />
+                  <strong>{{ validationBannerMeta.title }}</strong>
+                  <span v-if="planValidation.validationMode" class="dist-plan-chip" style="margin-left: auto;">
+                    {{ planValidation.validationMode === 'rubric' ? 'Rubric-checked' : 'Requirements-checked' }}
+                  </span>
                 </div>
+                <p v-if="s.extractedFacts && (s.extractedFacts.officialStartDate || s.extractedFacts.officialDeadline || s.extractedFacts.milestones?.length)" class="dist-validation-assumption" style="margin: 4px 0 6px;">
+                  <strong>Document facts:</strong>
+                  <template v-if="s.extractedFacts.officialStartDate"> Start {{ s.extractedFacts.officialStartDate }}</template>
+                  <template v-if="s.extractedFacts.officialDeadline"> · Official deadline {{ s.extractedFacts.officialDeadline }}</template>
+                  <template v-if="s.extractedFacts.milestones?.length"> · {{ s.extractedFacts.milestones.length }} milestones</template>
+                  <template v-if="s.extractedFacts.hasRubric"> · Rubric ({{ s.extractedFacts.totalRubricMarks || 100 }} marks)</template>
+                </p>
                 <p v-if="planValidation.usedFallback && planValidation.fallbackReason" class="dist-plan-risk" style="margin: 0 0 6px;">
                   {{ planValidation.fallbackReason }}
                 </p>
+                <ul v-if="planValidation.errors?.length" class="dist-validation-list">
+                  <li v-for="(e, i) in planValidation.errors.slice(0, 4)" :key="'e-' + i">{{ e.message }}</li>
+                </ul>
                 <ul v-if="planValidation.warnings?.length" class="dist-validation-list">
                   <li v-for="(w, i) in planValidation.warnings.slice(0, 4)" :key="'w-' + i">{{ w.message }}</li>
                 </ul>
+                <p v-if="planValidation.remediationSuggestions?.length" class="dist-validation-assumption" style="margin: 4px 0;">
+                  <strong>Suggested fix:</strong> {{ planValidation.remediationSuggestions.slice(0, 2).join(' ') }}
+                </p>
                 <p v-if="planValidation.assumptions?.length" class="dist-validation-assumption">
                   <strong>Assumptions:</strong> {{ planValidation.assumptions.slice(0, 2).join(' ') }}
                 </p>
@@ -1282,12 +1397,13 @@ function deleteTaskById(id) {
                     class="dist-title-input"
                     placeholder="Task title"
                     :aria-label="`Title for task ${index + 1}`"
+                    @change="markTaskEdited(task)"
                   />
                   <button
                     type="button"
                     class="icon-button dist-delete-btn"
                     aria-label="Delete task"
-                    @click="s.removeDistributedTask(task.id)"
+                    @click="s.removeDistributedTask(task.id); s.persistProjectAnalysisContext(s.selected)"
                   >
                     <Icon name="Trash2" :size="15" />
                   </button>
@@ -1299,19 +1415,23 @@ function deleteTaskById(id) {
                   class="dist-desc-input"
                   placeholder="Add task details or deliverables…"
                   :aria-label="`Description for task ${index + 1}`"
+                  @change="markTaskEdited(task)"
                 />
 
-                <div class="dist-alloc-row" :class="{ clash: taskClashes(task) }">
+                <div class="dist-alloc-row" :class="{ clash: taskClashes(task) || taskUnscheduledHours(task) >= 0.5 }">
                   <Icon name="Clock" :size="13" />
                   <template v-if="hasValidAllocation(task)">
-                    <span class="dist-alloc-label">{{ slotLabel(task) }}</span>
+                    <span class="dist-alloc-label">{{ slotLabel(task) }} · {{ taskScheduledHours(task) }}h / {{ taskEstimatedHours(task) }}h</span>
                     <span v-if="taskClashes(task)" class="dist-alloc-warning">clashes with schedule</span>
+                    <span v-else-if="taskUnscheduledHours(task) >= 0.5" class="dist-alloc-warning">{{ taskUnscheduledHours(task) }}h unscheduled</span>
                   </template>
-                  <span v-else class="dist-alloc-label muted">No time slot — save will auto-schedule</span>
+                  <span v-else class="dist-alloc-label muted">Unscheduled ({{ taskEstimatedHours(task) }}h estimated)</span>
                 </div>
 
-                <div v-if="task.explanation || task.rubricRequirement || task.dependsOn?.length || task.schedulingRisk" class="dist-plan-notes">
-                  <span v-if="task.rubricRequirement" class="dist-plan-chip">Rubric: {{ task.rubricRequirement }}</span>
+                <div v-if="task.explanation || task.rubricRequirement || task.sourceRef || task.requirementType === 'suggested_support' || task.dependsOn?.length || task.schedulingRisk" class="dist-plan-notes">
+                  <span v-if="task.sourceRef" class="dist-plan-chip">{{ task.sourceRef }}</span>
+                  <span v-if="task.requirementType === 'suggested_support'" class="dist-plan-chip">AI suggested</span>
+                  <span v-if="task.rubricRequirement" class="dist-plan-chip">{{ planValidation?.validationMode === 'rubric' ? 'Rubric' : 'Requirement' }}: {{ task.rubricRequirement }}</span>
                   <span v-if="task.dependsOn?.length" class="dist-plan-chip">After: {{ task.dependsOn.join(', ') }}</span>
                   <p v-if="task.explanation" class="dist-plan-reason">{{ task.explanation }}</p>
                   <p v-if="task.schedulingRisk" class="dist-plan-risk">Risk: {{ task.schedulingRisk }}</p>
@@ -1320,43 +1440,44 @@ function deleteTaskById(id) {
                 <div class="dist-task-meta">
                   <label>
                     <span>Assignee</span>
-                    <AppSelect v-model="task.owner" :options="distOwnerOptions" :aria-label="`Assignee for task ${index + 1}`" compact full-width />
+                    <AppSelect v-model="task.owner" :options="distOwnerOptions" :aria-label="`Assignee for task ${index + 1}`" compact full-width @update:model-value="markTaskEdited(task)" />
                   </label>
 
                   <label>
                     <span>Priority</span>
-                    <AppSelect v-model="task.priority" :options="distPriorityOptions" :aria-label="`Priority for task ${index + 1}`" compact full-width />
+                    <AppSelect v-model="task.priority" :options="distPriorityOptions" :aria-label="`Priority for task ${index + 1}`" compact full-width @update:model-value="markTaskEdited(task)" />
                   </label>
 
                   <label>
                     <span>AI target</span>
-                    <input v-model="task.targetDate" type="date" :max="task.due || undefined" :aria-label="`AI target date for task ${index + 1}`" />
+                    <input v-model="task.targetDate" type="date" :max="task.due || undefined" :aria-label="`AI target date for task ${index + 1}`" @change="markTaskEdited(task)" />
                   </label>
 
                   <label>
                     <span>Official deadline</span>
-                    <input v-model="task.due" type="date" :aria-label="`Official deadline for task ${index + 1}`" />
+                    <input v-model="task.due" type="date" :aria-label="`Official deadline for task ${index + 1}`" @change="task.officialDeadline = task.due; markTaskEdited(task)" />
                   </label>
 
                   <label>
-                    <span>Effort</span>
+                    <span>Effort ({{ task.effortSource === 'document' ? 'doc' : 'est.' }})</span>
                     <input
                       v-model="task.effort"
                       type="text"
                       class="dist-effort-input"
                       placeholder="2h"
                       :aria-label="`Effort for task ${index + 1}`"
+                      @change="task.estimatedHours = taskEstimatedHours({ effort: task.effort }); markTaskEdited(task)"
                     />
                   </label>
 
                   <label>
                     <span>Allocated start</span>
-                    <input v-model="task.allocatedStart" type="time" :aria-label="`Allocated start for task ${index + 1}`" />
+                    <input v-model="task.allocatedStart" type="time" :aria-label="`Allocated start for task ${index + 1}`" @change="markTaskEdited(task)" />
                   </label>
 
                   <label>
                     <span>Allocated end</span>
-                    <input v-model="task.allocatedEnd" type="time" :aria-label="`Allocated end for task ${index + 1}`" />
+                    <input v-model="task.allocatedEnd" type="time" :aria-label="`Allocated end for task ${index + 1}`" @change="markTaskEdited(task)" />
                   </label>
                 </div>
               </article>
@@ -1368,22 +1489,28 @@ function deleteTaskById(id) {
             <div class="distribution-side-scroll">
               <section class="side-card" aria-label="Workload and hours breakdown">
                 <h3>Workload &amp; hours</h3>
-                <p class="side-sub">{{ totalAllocatedHours }}h allocated across {{ s.distributedTasks.length }} tasks</p>
+                <p class="side-sub">
+                  {{ totalEstimatedHours }}h estimated · {{ totalScheduledHours }}h scheduled
+                  <template v-if="totalUnscheduledHours >= 0.5"> · {{ totalUnscheduledHours }}h unscheduled</template>
+                  across {{ s.distributedTasks.length }} {{ s.distributedTasks.length === 1 ? 'task' : 'tasks' }}
+                </p>
                 <div v-for="m in workloadSummary.list" :key="m.name" class="side-workload-row">
                   <div class="side-workload-head">
                     <span class="avatar" :style="{ background: m.color }">{{ m.name.slice(0, 2).toUpperCase() }}</span>
                     <span class="side-workload-name">{{ m.name }}</span>
-                    <strong>{{ m.hours }}h · {{ m.taskCount }} {{ m.taskCount === 1 ? 'task' : 'tasks' }}</strong>
+                    <strong>
+                      {{ m.estimatedHours }}h ({{ m.scheduledHours }}h sched) · {{ m.taskCount }} {{ m.taskCount === 1 ? 'task' : 'tasks' }}
+                    </strong>
                   </div>
                   <div class="side-bar-track">
-                    <div class="side-bar-fill" :style="{ width: Math.round((m.hours / workloadSummary.maxHours) * 100) + '%', background: m.color }"></div>
+                    <div class="side-bar-fill" :style="{ width: Math.round((m.estimatedHours / workloadSummary.maxHours) * 100) + '%', background: m.color }"></div>
                   </div>
                 </div>
               </section>
 
               <section class="side-card" aria-label="Daily time-block preview">
                 <h3>Daily time blocks</h3>
-                <p class="side-sub">AI-allocated windows per day</p>
+                <p class="side-sub">{{ totalScheduledHours }}h scheduled across {{ dailyBlocks.length }} {{ dailyBlocks.length === 1 ? 'day' : 'days' }}</p>
                 <div v-for="day in dailyBlocks" :key="day.date" class="side-day">
                   <div class="side-day-date">
                     {{ formatDate(day.date, { weekday: 'short', month: 'short', day: 'numeric' }) }}
@@ -1402,9 +1529,10 @@ function deleteTaskById(id) {
             <footer class="side-footer">
               <span class="side-footer-summary">
                 {{ s.distributedTasks.length }} {{ s.distributedTasks.length === 1 ? 'task' : 'tasks' }}
-                · {{ totalAllocatedHours }}h scheduled
+                · {{ totalEstimatedHours }}h est · {{ totalScheduledHours }}h sched
+                <template v-if="totalUnscheduledHours >= 0.5"> · {{ totalUnscheduledHours }}h unsched</template>
               </span>
-              <button type="button" class="button primary side-save" :disabled="loading || !s.distributedTasks.length" @click="saveToProject">
+              <button type="button" class="button primary side-save" :disabled="loading || !s.distributedTasks.length" @click="requestSaveToProject">
                 <Icon name="CheckCircle2" :size="15" />
                 Save &amp; sync to board &amp; schedule
               </button>

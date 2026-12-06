@@ -9,7 +9,8 @@ export const ACCOUNT_CACHE_KEYS = [
 
 export const ACCOUNT_CACHE_PREFIXES = [
   'synkita:selected-project:',
-  'synkita:td-reports:'
+  'synkita:td-reports:',
+  'synkita:analysis-ctx:'
 ]
 
 /**

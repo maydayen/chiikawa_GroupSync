@@ -44,7 +44,10 @@ const projectCourse = ref(mode.value === 'edit' ? (s.project?.course || '') : ''
 const metadataEditedByUser = ref(false)
 const detectingMetadata = ref(false)
 const extractedFileText = ref('')
+const detectedStructuredFacts = ref(null)
+const extractionWarning = ref('')
 let detectSeq = 0
+let inFlightDetectPromise = null
 let pasteDetectTimer = null
 
 const EXTRA_COLORS = ['#7c8ea6', '#947e9e', '#6a8f7b', '#b58863', '#5f8596', '#8f7b72', '#7185a8', '#a68378']
@@ -256,29 +259,51 @@ async function runMetadataDetection(force = false) {
   const seq = ++detectSeq
   const textToInspect = pastedText.value.trim() || extractedFileText.value.trim()
   detectingMetadata.value = true
-  try {
-    const res = await detectProjectMetadata({
-      documentText: textToInspect,
-      fileName: fileName.value,
-      fileMimeType: fileMimeType.value,
-      fileBase64: fileBase64.value
-    })
-    if (seq !== detectSeq) return
-    const fallback = inferProjectMetadataFallback({ text: textToInspect, fileName: fileName.value })
-    projectName.value = String(res?.projectName || fallback.projectName || '').trim().slice(0, 60)
-    projectCourse.value = String(res?.course ?? fallback.course ?? '').trim().slice(0, 60)
-    if (res?.dueDate) detectedDueDate.value = String(res.dueDate).trim()
-    if (res?.extractedText && !extractedFileText.value) {
-      extractedFileText.value = String(res.extractedText).slice(0, 18000)
+  extractionWarning.value = ''
+  const run = (async () => {
+    try {
+      const res = await detectProjectMetadata({
+        documentText: textToInspect,
+        fileName: fileName.value,
+        fileMimeType: fileMimeType.value,
+        fileBase64: fileBase64.value
+      })
+      if (seq !== detectSeq) return
+      const fallback = inferProjectMetadataFallback({ text: textToInspect, fileName: fileName.value })
+      if (!metadataEditedByUser.value || !projectName.value.trim()) {
+        projectName.value = String(res?.projectName || fallback.projectName || '').trim().slice(0, 60)
+      }
+      if (!metadataEditedByUser.value || !projectCourse.value.trim()) {
+        projectCourse.value = String(res?.course ?? fallback.course ?? '').trim().slice(0, 60)
+      }
+      if (res?.dueDate) detectedDueDate.value = String(res.dueDate).trim()
+      if (res?.extractedText && !extractedFileText.value) {
+        extractedFileText.value = String(res.extractedText).slice(0, 36000)
+      }
+      if (res?.structuredFacts) {
+        detectedStructuredFacts.value = res.structuredFacts
+      }
+      if (Array.isArray(res?.extractionWarnings) && res.extractionWarnings.length) {
+        extractionWarning.value = res.extractionWarnings[0]
+      }
+    } catch {
+      if (seq !== detectSeq) return
+      const fallback = inferProjectMetadataFallback({ text: textToInspect, fileName: fileName.value })
+      if (!metadataEditedByUser.value || !projectName.value.trim()) {
+        projectName.value = fallback.projectName
+      }
+      if (!metadataEditedByUser.value || !projectCourse.value.trim()) {
+        projectCourse.value = fallback.course
+      }
+    } finally {
+      if (seq === detectSeq) {
+        detectingMetadata.value = false
+        inFlightDetectPromise = null
+      }
     }
-  } catch {
-    if (seq !== detectSeq) return
-    const fallback = inferProjectMetadataFallback({ text: textToInspect, fileName: fileName.value })
-    projectName.value = fallback.projectName
-    projectCourse.value = fallback.course
-  } finally {
-    if (seq === detectSeq) detectingMetadata.value = false
-  }
+  })()
+  inFlightDetectPromise = run
+  return run
 }
 
 watch(pastedText, (val) => {
@@ -331,6 +356,7 @@ function readFile(file) {
 
 function clearFile() {
   detectSeq++
+  inFlightDetectPromise = null
   detectingMetadata.value = false
   fileName.value = ''
   fileSize.value = 0
@@ -338,6 +364,8 @@ function clearFile() {
   fileBase64.value = ''
   extractedFileText.value = ''
   detectedDueDate.value = ''
+  detectedStructuredFacts.value = null
+  extractionWarning.value = ''
   if (!pastedText.value.trim() && !metadataEditedByUser.value) {
     projectName.value = mode.value === 'edit' ? (s.project?.name || '') : ''
     projectCourse.value = mode.value === 'edit' ? (s.project?.course || '') : ''
@@ -350,8 +378,15 @@ async function continueToAnalysis() {
     error.value = 'Add a document first: drop a file or paste your brief above.'
     return
   }
-  if (detectingMetadata.value && !projectName.value.trim()) {
-    // Wait briefly or fall back cleanly so user can enter straight away
+  // If metadata/text extraction for an uploaded file is still settling, wait briefly (up to 3.5s)
+  // so extracted text, deadline, and structured facts persist cleanly with the project.
+  if (inFlightDetectPromise) {
+    await Promise.race([
+      inFlightDetectPromise.catch(() => {}),
+      new Promise((resolve) => setTimeout(resolve, 3500))
+    ])
+  }
+  if (!projectName.value.trim()) {
     const fallback = inferProjectMetadataFallback({
       text: pastedText.value.trim() || extractedFileText.value.trim(),
       fileName: fileName.value
@@ -372,8 +407,8 @@ async function continueToAnalysis() {
     const workspaceInviteEmails = assignedWorkspaceMembers.value
       .map((m) => normalizeEmail(m.email))
       .filter((e) => e && e !== selfEmail)
-    const allInviteEmails = [...new Set(workspaceInviteEmails)]
     const docContent = pastedText.value.trim() || extractedFileText.value.trim()
+    let targetProjectId = s.selected
 
     if (mode.value === 'create') {
       const useExisting = workspaceMode.value === 'existing' && Boolean(selectedWorkspaceId.value)
@@ -404,12 +439,14 @@ async function continueToAnalysis() {
         error.value = 'Could not create the project. Try again in a moment.'
         return
       }
+      targetProjectId = id
       const ok = s.saveContributionSetup({
         fileName: fileName.value,
         fileSize: fileSize.value,
         fileMimeType: fileMimeType.value,
         fileBase64: fileBase64.value,
         content: docContent,
+        extractedFacts: detectedStructuredFacts.value,
         teamSize: useExisting ? assignedWorkspaceMembers.value.length : teamSize.value,
         assignedMembers: useExisting ? assignedWorkspaceMembers.value : [],
         enterSpace: true
@@ -420,14 +457,17 @@ async function continueToAnalysis() {
       }
       if (useExisting) {
         const ws = authorizedWorkspaces.value.find((w) => w.id === selectedWorkspaceId.value)
-        s.notify(`Created "${resolvedName}" inside "${ws?.name || 'your workspace'}" reusing existing members.`)
+        s.notify(`Created "${resolvedName}" inside "${ws?.name || 'your workspace'}" — analyzing your document now.`)
       } else {
         const invited = inviteListForNew.length
-        s.notify(`Created "${resolvedName}" in new workspace "${wsNameForNew}"${invited ? ` with ${invited} invited ${invited === 1 ? 'teammate' : 'teammates'}` : ''}.`)
+        s.notify(`Created "${resolvedName}" in new workspace "${wsNameForNew}"${invited ? ` with ${invited} invited ${invited === 1 ? 'teammate' : 'teammates'}` : ''} — analyzing your document now.`)
       }
     } else {
       if (resolvedName !== (s.project?.name || '') || resolvedCourse !== (s.project?.course || '')) {
         await s.updateProjectDetails({ name: resolvedName, course: resolvedCourse })
+      }
+      if (detectedDueDate.value && s.project && (!s.project.due || s.project.due === 'TBD')) {
+        s.project.due = detectedDueDate.value
       }
       for (const email of workspaceInviteEmails) {
         await s.inviteMember(email)
@@ -438,6 +478,7 @@ async function continueToAnalysis() {
         fileMimeType: fileMimeType.value,
         fileBase64: fileBase64.value,
         content: docContent,
+        extractedFacts: detectedStructuredFacts.value,
         teamSize: teamSize.value,
         assignedMembers: assignedWorkspaceMembers.value,
         enterSpace: true
@@ -446,9 +487,14 @@ async function continueToAnalysis() {
         error.value = 'Add a document first: drop a file or paste your brief above.'
         return
       }
-      s.notify(`Saved setup for "${resolvedName}".`)
+      targetProjectId = s.selected
+      s.notify(`Saved setup for "${resolvedName}" — analyzing your document now.`)
     }
-    router.push('/dashboard')
+
+    // Automatically trigger initial ILMU document analysis immediately in the store
+    // (deduplicated per project+document, persisted cleanly across navigation/refresh)
+    s.runDocumentAnalysis({ projectId: targetProjectId }).catch(() => {})
+    router.push({ path: '/distribution', query: { stage: 'analysis' } })
   } finally {
     saving.value = false
   }

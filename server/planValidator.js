@@ -1,5 +1,9 @@
 import { daysBetween, isDateOnly, preferredTimeZone, shiftDay, todayKey } from '../src/utils/dateTime.js'
-import { extractDeadlineFromText, parseFlexibleDate } from './pdfExtract.js'
+import {
+  extractDeadlineFromText,
+  extractStructuredDocumentFacts,
+  parseFlexibleDate
+} from './pdfExtract.js'
 import {
   DEFAULT_PRODUCTIVITY_PREFS,
   computeRecommendedTargetDate,
@@ -9,12 +13,39 @@ import {
 } from '../src/utils/taskPlanning.js'
 
 // =============================================================================
-// Synkita Phase 2 — Deterministic Plan Validation, Repair & Fallback Engine
-// Never relies solely on the ILMU LLM for scheduling math, capacity checks,
-// dependency ordering, availability conflict detection, or rubric coverage.
+// Synkita Universal Deterministic Plan Validation, Scheduling & Feasibility Engine
+//
+// Never relies solely on the ILMU LLM for date math, milestone enforcement,
+// capacity checks, dependency ordering, availability conflict detection,
+// unscheduled hour tracking, workload summaries, or rubric/requirement coverage.
 // =============================================================================
 
 const TIME_RE = /^([01]?\d|2[0-3]):([0-5]\d)$/
+
+const BLOCKING_WARNING_CODES = new Set([
+  'SESSION_CONFLICT',
+  'UNAVAILABLE_MEMBER',
+  'EXCEEDS_DAILY_CAPACITY',
+  'INSUFFICIENT_WORKING_HOURS',
+  'INSUFFICIENT_REVIEW_TIME',
+  'DEPENDENCY_ORDER_VIOLATION',
+  'MISSING_RUBRIC_REQUIREMENT',
+  'MISSING_DELIVERABLE',
+  'MISSING_MILESTONE_COVERAGE',
+  'MISSING_DEADLINE',
+  'INCOMPLETE_EXTRACTION',
+  'DOCUMENT_CONFLICT',
+  'WORKLOAD_IMBALANCE',
+  'SINGLE_MEMBER_OVERLOAD',
+  'UNSUPPORTED_ASSUMPTION'
+])
+
+const TECH_STACK_TOKENS = [
+  'react', 'vue', 'angular', 'next.js', 'nextjs', 'svelte', 'flutter',
+  'django', 'flask', 'fastapi', 'spring boot', 'laravel', 'express.js',
+  'mongodb', 'postgresql', 'mysql', 'firebase', 'supabase', 'docker', 'kubernetes',
+  'graphql', 'typescript', 'tailwind'
+]
 
 function parseMinutes(value) {
   const m = TIME_RE.exec(String(value || '').trim())
@@ -29,12 +60,64 @@ function formatMinutes(total) {
   return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`
 }
 
+function round1(val) {
+  return Math.round((Number(val) || 0) * 10) / 10
+}
+
 function intervalsOverlap(aStart, aEnd, bStart, bEnd) {
   return aStart < bEnd && bStart < aEnd
 }
 
 function normalizeText(value) {
   return String(value || '').trim().toLowerCase()
+}
+
+function sessionDurationMinutes(sess) {
+  const s = parseMinutes(sess?.start)
+  const e = parseMinutes(sess?.end)
+  if (s === null || e === null || e <= s) return 0
+  return e - s
+}
+
+function extractMatchTokens(phrase) {
+  const stop = new Set([
+    'must', 'should', 'required', 'mandatory', 'include', 'deliverable', 'submit',
+    'section', 'with', 'from', 'that', 'this', 'your', 'project', 'will', 'have',
+    'been', 'into', 'across', 'based', 'using', 'clear', 'proper', 'complete',
+    'group', 'team', 'assignment', 'students', 'each', 'also', 'when', 'where',
+    'their', 'about', 'other', 'more', 'some', 'such', 'well'
+  ])
+  return String(phrase || '')
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .split(/\s+/)
+    .filter((w) => w.length >= 4 && !stop.has(w))
+}
+
+function phraseCoveredByTasks(phrase, tasks) {
+  const tokens = extractMatchTokens(phrase)
+  if (!tokens.length) return { covered: true, matchedTaskIds: [] }
+  const matchedTaskIds = []
+  let combinedMatched = new Set()
+
+  for (const t of tasks) {
+    const haystack = `${t.title} ${t.description} ${t.rubricRequirement || ''} ${t.sourceRef || ''} ${t.milestoneName || ''}`.toLowerCase()
+    let hits = 0
+    for (const tok of tokens) {
+      if (haystack.includes(tok)) {
+        hits++
+        combinedMatched.add(tok)
+      }
+    }
+    if (hits > 0 && hits / tokens.length >= 0.25) {
+      matchedTaskIds.push(t.id)
+    }
+  }
+  const threshold = tokens.length <= 3 ? 0.34 : 0.32
+  return {
+    covered: combinedMatched.size / tokens.length >= threshold,
+    matchedTaskIds
+  }
 }
 
 /**
@@ -50,7 +133,7 @@ export function extractMandatoryRequirements(rubricText = '', explicitRequiremen
   const lines = String(rubricText || '')
     .split(/\r?\n/)
     .map((l) => l.replace(/^[\s\-*•\d.)]+/, '').trim())
-    .filter((l) => l.length >= 10 && l.length <= 140)
+    .filter((l) => l.length >= 10 && l.length <= 180)
 
   const mandatory = []
   for (const line of lines) {
@@ -59,7 +142,7 @@ export function extractMandatoryRequirements(rubricText = '', explicitRequiremen
         mandatory.push(line)
       }
     }
-    if (mandatory.length >= 10) break
+    if (mandatory.length >= 12) break
   }
   return mandatory
 }
@@ -74,32 +157,31 @@ export function resolveMemberProfiles(members = [], memberPreferences = {}) {
     ? members
     : [{ id: '', name: 'You', role: 'member', skills: [] }]
 
-  return list
-    .map((m, idx) => {
-      const name = String(m?.name || '').trim() || `Member ${idx + 1}`
-      const id = String(m?.id || m?.user_id || '').trim()
-      const rawPref =
-        (id && prefMap[id]) ||
-        prefMap[name] ||
-        prefMap[name.toLowerCase()] ||
-        m?.productivityPreferences ||
-        DEFAULT_PRODUCTIVITY_PREFS
-      const prefs = normalizeProductivityPrefs(rawPref)
-      const mergedSkills = [...new Set([
-        ...(Array.isArray(m?.skills) ? m.skills : []),
-        ...(Array.isArray(prefs.skills) ? prefs.skills : [])
-      ].map((s) => String(s || '').trim()).filter(Boolean))]
+  return list.map((m, idx) => {
+    const name = String(m?.name || '').trim() || `Member ${idx + 1}`
+    const id = String(m?.id || m?.user_id || '').trim()
+    const rawPref =
+      (id && prefMap[id]) ||
+      prefMap[name] ||
+      prefMap[name.toLowerCase()] ||
+      m?.productivityPreferences ||
+      DEFAULT_PRODUCTIVITY_PREFS
+    const prefs = normalizeProductivityPrefs(rawPref)
+    const mergedSkills = [...new Set([
+      ...(Array.isArray(m?.skills) ? m.skills : []),
+      ...(Array.isArray(prefs.skills) ? prefs.skills : [])
+    ].map((s) => String(s || '').trim()).filter(Boolean))]
 
-      return {
-        id,
-        name,
-        email: String(m?.email || '').trim(),
-        role: String(m?.role || 'member').trim(),
-        skills: mergedSkills,
-        prefs,
-        preferredBufferHours: resolvePreferredBufferHours(prefs)
-      }
-    })
+    return {
+      id,
+      name,
+      email: String(m?.email || '').trim(),
+      role: String(m?.role || 'member').trim(),
+      skills: mergedSkills,
+      prefs,
+      preferredBufferHours: resolvePreferredBufferHours(prefs)
+    }
+  })
 }
 
 function findAuthorizedMember(item, memberProfiles) {
@@ -107,7 +189,6 @@ function findAuthorizedMember(item, memberProfiles) {
   if (rawUid) {
     const byId = memberProfiles.find((m) => m.id && m.id === rawUid)
     if (byId) return { member: byId, valid: true }
-    // Explicit user ID that does not match any authorized member -> invalid!
     return { member: null, valid: false, reason: `Unknown ownerUserId "${rawUid}".` }
   }
   const rawName = String(item?.owner || '').trim()
@@ -118,13 +199,13 @@ function findAuthorizedMember(item, memberProfiles) {
 }
 
 /**
- * Detect circular dependencies using DFS and return topological order + cycle info.
+ * Detect circular dependencies using Kahn's topological sort.
  */
 function analyzeDependencies(tasks) {
   const byId = new Map(tasks.map((t) => [t.id, t]))
   const byTitle = new Map(tasks.map((t) => [normalizeText(t.title), t]))
   const unresolved = []
-  const adj = new Map(tasks.map((t) => [t.id, []])) // prereq -> dependents
+  const adj = new Map(tasks.map((t) => [t.id, []]))
   const prereqsByTask = new Map(tasks.map((t) => [t.id, []]))
 
   for (const task of tasks) {
@@ -153,7 +234,6 @@ function analyzeDependencies(tasks) {
     prereqsByTask.set(task.id, resolvedIds)
   }
 
-  // Kahn's topological sort to detect cycles reliably
   const inDegree = new Map(tasks.map((t) => [t.id, prereqsByTask.get(t.id).length]))
   const queue = tasks.filter((t) => inDegree.get(t.id) === 0).map((t) => t.id)
   const topoOrder = []
@@ -169,15 +249,12 @@ function analyzeDependencies(tasks) {
   }
 
   const cycleIds = tasks.filter((t) => !topoOrder.includes(t.id)).map((t) => t.id)
-  // Include cycle nodes at end of processing order so downstream checks can still run
-  const fullOrder = [...topoOrder, ...cycleIds]
-
   return {
     prereqsByTask,
     dependentsByTask: adj,
     unresolved,
     cycleIds,
-    order: fullOrder
+    order: [...topoOrder, ...cycleIds]
   }
 }
 
@@ -196,17 +273,27 @@ function getMemberAvailability(member, availability = []) {
   }
 }
 
+function calendarEventAppliesToMember(e, member) {
+  if (!e?.owner) return true
+  if (normalizeText(e.owner) === member.name.toLowerCase()) return true
+  return e.kind === 'team' || e.kind === 'meeting'
+}
+
 function findFeasibleWorkingSessions({
-  task,
+  requiredMinutes,
   member,
-  targetDate,
-  today,
+  windowStart,
+  windowEnd,
   availability,
   calendarEvents,
   occupiedByMemberDay,
   dailyHoursByMemberDay
 }) {
-  const requiredMinutes = Math.max(30, Math.round((task.estimatedHours || 2) * 60))
+  const needed = Math.max(0, Math.round(requiredMinutes || 0))
+  if (needed < 30 || !isDateOnly(windowStart) || !isDateOnly(windowEnd) || windowEnd < windowStart) {
+    return { sessions: [], unscheduledMinutes: needed, usedConfirmedAvailability: false }
+  }
+
   const sessionCap = Math.max(30, Math.min(240, member.prefs.preferredSessionMinutes || 90))
   const dailyCapHours = member.prefs.maxDailyWorkloadHours || 4
   const workStart = parseMinutes(member.prefs.preferredWorkStart) ?? 9 * 60
@@ -215,22 +302,16 @@ function findFeasibleWorkingSessions({
   const { busy: memberBusy, available: memberConfirmedFree } = getMemberAvailability(member, availability)
   const hasConfirmedSlots = memberConfirmedFree.length > 0
 
-  // Search from earliest allowed date (today or prerequisite finish) up to targetDate
-  const windowStart = task._earliestStart && task._earliestStart > today ? task._earliestStart : today
-  const windowEnd = targetDate >= windowStart ? targetDate : windowStart
-
   const sessions = []
-  let remaining = requiredMinutes
+  let remaining = needed
+  let guardDays = 0
 
-  for (let day = windowStart; day <= windowEnd && remaining > 0; day = shiftDay(day, 1)) {
+  for (let day = windowStart; day <= windowEnd && remaining >= 30 && guardDays < 180; day = shiftDay(day, 1), guardDays++) {
     const dayKey = `${member.name}:${day}`
     const alreadyHours = dailyHoursByMemberDay.get(dayKey) || 0
     let remainingDailyMins = Math.max(0, Math.round((dailyCapHours - alreadyHours) * 60))
     if (remainingDailyMins < 30) continue
 
-    // Candidate windows for this day:
-    // Use confirmed 'available' windows if member has submitted them; otherwise
-    // use preferred working hours (and flag the assumption separately).
     const confirmedForDay = memberConfirmedFree
       .filter((a) => a.date === day)
       .map((a) => [parseMinutes(a.start || a.start_time), parseMinutes(a.end || a.end_time)])
@@ -247,7 +328,7 @@ function findFeasibleWorkingSessions({
         .filter((b) => b.date === day)
         .map((b) => [parseMinutes(b.start || b.start_time), parseMinutes(b.end || b.end_time)]),
       ...(Array.isArray(calendarEvents) ? calendarEvents : [])
-        .filter((e) => e.date === day && (!e.owner || normalizeText(e.owner) === member.name.toLowerCase() || e.kind === 'team' || e.kind === 'meeting'))
+        .filter((e) => e.date === day && calendarEventAppliesToMember(e, member))
         .map((e) => [parseMinutes(e.start), parseMinutes(e.end)]),
       ...(occupiedByMemberDay.get(dayKey) || [])
     ].filter(([s, e]) => s !== null && e !== null && e > s).sort((a, b) => a[0] - b[0])
@@ -257,7 +338,7 @@ function findFeasibleWorkingSessions({
       for (const [bStart, bEnd] of blocked) {
         if (bEnd <= cursor) continue
         if (bStart >= wEnd) break
-        while (remaining > 0 && remainingDailyMins >= 30 && bStart - cursor >= 30) {
+        while (remaining >= 30 && remainingDailyMins >= 30 && bStart - cursor >= 30) {
           const chunk = Math.min(sessionCap, remaining, remainingDailyMins, bStart - cursor)
           if (chunk < 30) break
           sessions.push({ date: day, start: formatMinutes(cursor), end: formatMinutes(cursor + chunk) })
@@ -270,7 +351,7 @@ function findFeasibleWorkingSessions({
         }
         cursor = Math.max(cursor, bEnd)
       }
-      while (remaining > 0 && remainingDailyMins >= 30 && wEnd - cursor >= 30) {
+      while (remaining >= 30 && remainingDailyMins >= 30 && wEnd - cursor >= 30) {
         const chunk = Math.min(sessionCap, remaining, remainingDailyMins, wEnd - cursor)
         if (chunk < 30) break
         sessions.push({ date: day, start: formatMinutes(cursor), end: formatMinutes(cursor + chunk) })
@@ -293,7 +374,8 @@ function findFeasibleWorkingSessions({
 
 /**
  * Validate and deterministically repair an AI-generated (or draft) task plan.
- * Returns structured errors, warnings, adjustments, assumptions, and validated tasks.
+ * Returns truthful validation verdict, exact reconciled totals, coverage audit,
+ * conflict list, unscheduled hours, and concrete remediation suggestions.
  */
 export function validateAndRepairPlan({
   tasks = [],
@@ -303,8 +385,12 @@ export function validateAndRepairPlan({
   availability = [],
   calendarEvents = [],
   projectDeadline = '',
+  projectStartDate = '',
   rubricText = '',
   rubricRequirements = [],
+  documentFacts = null,
+  extractionQuality = 'good',
+  extractionWarnings = [],
   today = todayKey(),
   timeZone = preferredTimeZone()
 } = {}) {
@@ -313,10 +399,65 @@ export function validateAndRepairPlan({
   const warnings = []
   const adjustments = []
   const assumptions = []
+  const remediationSuggestions = []
 
-  const cleanProjectDeadline = parseFlexibleDate(projectDeadline) || extractDeadlineFromText(rubricText)
+  const facts = documentFacts || (String(rubricText || '').trim()
+    ? extractStructuredDocumentFacts(rubricText, { extractionQuality })
+    : null)
+
+  // Check extraction completeness & internal document conflicts upfront
+  const effectiveExtractionQuality = extractionQuality || facts?.extractionQuality || 'good'
+  if (effectiveExtractionQuality === 'empty' || effectiveExtractionQuality === 'garbled') {
+    errors.push({
+      code: 'INCOMPLETE_EXTRACTION',
+      message: effectiveExtractionQuality === 'garbled'
+        ? 'Uploaded document text appeared garbled or incomplete; tasks may not reflect all official requirements.'
+        : 'Could not reliably extract readable text from the uploaded document.'
+    })
+    remediationSuggestions.push('Upload a clearer PDF/DOCX/TXT document or paste the full assignment text directly, then re-analyze.')
+  } else if (effectiveExtractionQuality === 'partial') {
+    warnings.push({
+      code: 'INCOMPLETE_EXTRACTION',
+      message: 'Document extraction was partial; verify that all tables, dates, and requirements were captured.'
+    })
+  }
+  for (const ew of Array.isArray(extractionWarnings) ? extractionWarnings : []) {
+    if (ew && !assumptions.includes(ew)) assumptions.push(ew)
+  }
+
+  if (Array.isArray(facts?.conflicts) && facts.conflicts.length) {
+    for (const conflict of facts.conflicts) {
+      warnings.push({
+        code: 'DOCUMENT_CONFLICT',
+        message: conflict
+      })
+    }
+    remediationSuggestions.push('Resolve conflicting dates, team sizes, or rubric totals in the brief with your instructor or team before confirming.')
+  }
+
+  // Resolve official start date & official deadline without inventing them silently
+  const resolvedStartDate = parseFlexibleDate(projectStartDate) || parseFlexibleDate(facts?.officialStartDate) || ''
+  const explicitUserDeadline = parseFlexibleDate(projectDeadline)
+  const docDeadline = parseFlexibleDate(facts?.officialDeadline) || extractDeadlineFromText(rubricText)
+  const cleanProjectDeadline = explicitUserDeadline || docDeadline || ''
+  const deadlineSource = explicitUserDeadline
+    ? 'user_project'
+    : docDeadline
+      ? 'document'
+      : 'unspecified'
+
+  const planningFloorDate = resolvedStartDate && resolvedStartDate > today ? resolvedStartDate : today
+
   if (!cleanProjectDeadline) {
+    const anyTaskHasDue = (Array.isArray(tasks) ? tasks : []).some((t) => isDateOnly(parseFlexibleDate(t?.officialDeadline || t?.due)))
     assumptions.push('Project official deadline was not provided; individual task deadlines or a 7-day planning horizon were assumed.')
+    if (!anyTaskHasDue) {
+      warnings.push({
+        code: 'MISSING_DEADLINE',
+        message: 'No official submission deadline was found in the document or project settings; dates below use a tentative 7-day planning horizon and require confirmation.'
+      })
+      remediationSuggestions.push('Confirm the official project submission deadline before finalizing the schedule.')
+    }
   }
 
   // Track existing open effort per authorized member (not task count alone!)
@@ -346,7 +487,7 @@ export function validateAndRepairPlan({
     return best
   }
 
-  // Step 1: Normalize tasks & validate owners/IDs
+  // Step 1: Normalize tasks & validate owners/deadlines
   const rawList = Array.isArray(tasks) ? tasks : []
   const normalized = rawList.map((item, idx) => {
     const id = String(item?.id || `plan-${idx + 1}`).trim()
@@ -364,16 +505,17 @@ export function validateAndRepairPlan({
       adjustments.push(`Assigned "${title}" to ${assignedMember.name} (invalid owner in AI output).`)
     }
 
-    const estimatedHours = parseEffortHours(item?.estimatedHours ?? item?.effort, 2)
+    const estimatedHours = round1(parseEffortHours(item?.estimatedHours ?? item?.effort, 2))
     plannedHoursByMember.set(
       assignedMember.name,
       (plannedHoursByMember.get(assignedMember.name) || 0) + estimatedHours
     )
 
     const rawOfficial = parseFlexibleDate(item?.officialDeadline || item?.due)
+    const fallbackHorizon = shiftDay(planningFloorDate, 7)
     const officialDeadline = isDateOnly(rawOfficial)
       ? (cleanProjectDeadline && rawOfficial > cleanProjectDeadline ? cleanProjectDeadline : rawOfficial)
-      : (cleanProjectDeadline || shiftDay(today, 7))
+      : (cleanProjectDeadline || fallbackHorizon)
 
     if (isDateOnly(rawOfficial) && cleanProjectDeadline && rawOfficial > cleanProjectDeadline) {
       errors.push({
@@ -387,6 +529,10 @@ export function validateAndRepairPlan({
 
     const priority = ['High', 'Medium', 'Low'].includes(item?.priority) ? item.priority : 'Medium'
     const complexity = ['High', 'Medium', 'Low'].includes(item?.complexity) ? item.complexity : priority
+    const requirementType = item?.requirementType === 'suggested_support' ? 'suggested_support' : 'mandatory'
+    const effortSource = item?.effortSource === 'document' || item?.effortSource === 'user'
+      ? item.effortSource
+      : 'ai_estimate'
 
     return {
       ...item,
@@ -399,12 +545,19 @@ export function validateAndRepairPlan({
       complexity,
       due: officialDeadline,
       officialDeadline,
-      proposedTargetDate: isDateOnly(item?.targetDate) ? item.targetDate : '',
-      targetDate: isDateOnly(item?.targetDate) ? item.targetDate : '',
+      proposedTargetDate: parseFlexibleDate(item?.targetDate),
+      targetDate: parseFlexibleDate(item?.targetDate),
       estimatedHours,
       remainingHours: estimatedHours,
+      scheduledHours: 0,
+      unscheduledHours: estimatedHours,
       effort: `${estimatedHours}h`,
+      effortSource,
+      requirementType,
+      sourceRef: String(item?.sourceRef || '').trim(),
+      milestoneName: String(item?.milestoneName || '').trim(),
       rubricRequirement: String(item?.rubricRequirement || '').trim(),
+      rubricWeight: typeof item?.rubricWeight === 'number' && Number.isFinite(item.rubricWeight) ? item.rubricWeight : null,
       dependsOn: Array.isArray(item?.dependsOn) ? item.dependsOn : (Array.isArray(item?.dependencies) ? item.dependencies : []),
       dependsOnTaskIds: [],
       explanation: String(item?.explanation || item?.reason || '').trim(),
@@ -447,7 +600,6 @@ export function validateAndRepairPlan({
   // Step 3: Validate & compute adaptive target dates in topological order
   const memberByName = new Map(memberProfiles.map((m) => [m.name, m]))
 
-  // First pass: initial targets in topological order respecting prerequisites & member preferences
   for (const taskId of depGraph.order) {
     const task = taskById.get(taskId)
     if (!task) continue
@@ -458,9 +610,10 @@ export function validateAndRepairPlan({
       .filter(isDateOnly)
       .sort()
     const latestPrereq = prereqTargets.length ? prereqTargets[prereqTargets.length - 1] : null
-    task._earliestStart = latestPrereq && latestPrereq > today ? latestPrereq : today
+    // Respect both official start date (when in the future) and prerequisite finish
+    const floorWithStart = planningFloorDate <= task.officialDeadline ? planningFloorDate : today
+    task._earliestStart = latestPrereq && latestPrereq > floorWithStart ? latestPrereq : floorWithStart
 
-    // Check AI-proposed target against official deadline and prerequisites
     if (task.proposedTargetDate && task.proposedTargetDate > task.officialDeadline) {
       errors.push({
         code: 'TARGET_AFTER_DEADLINE',
@@ -481,16 +634,14 @@ export function validateAndRepairPlan({
     const recommended = computeRecommendedTargetDate({
       officialDeadline: task.officialDeadline,
       prefs: member.prefs,
-      today,
+      today: floorWithStart,
       estimatedHours: task.estimatedHours,
       prerequisiteTargets: prereqTargets
     })
 
-    // Keep valid AI target if it is feasible, <= officialDeadline, >= latestPrereq,
-    // and strictly earlier than officialDeadline (or explicitly Deadline-Focused).
     const aiTargetValid =
       isDateOnly(task.proposedTargetDate) &&
-      task.proposedTargetDate >= today &&
+      task.proposedTargetDate >= floorWithStart &&
       task.proposedTargetDate <= task.officialDeadline &&
       (!latestPrereq || task.proposedTargetDate >= latestPrereq) &&
       (task.proposedTargetDate < task.officialDeadline || member.prefs.workingStyle === 'deadline_focused')
@@ -519,8 +670,7 @@ export function validateAndRepairPlan({
     }
   }
 
-  // Second pass (reverse topological): pull prerequisite targets earlier when a
-  // downstream dependent task needs them earlier (dependencies override personal style!)
+  // Reverse topological pass: pull prerequisite targets earlier when downstream dependents need them
   for (let i = depGraph.order.length - 1; i >= 0; i--) {
     const task = taskById.get(depGraph.order[i])
     if (!task) continue
@@ -536,10 +686,11 @@ export function validateAndRepairPlan({
       const prereqTargets = task.dependsOnTaskIds
         .map((pid) => taskById.get(pid)?.targetDate)
         .filter(isDateOnly)
+      const floorWithStart = planningFloorDate <= task.officialDeadline ? planningFloorDate : today
       const tightened = computeRecommendedTargetDate({
         officialDeadline: task.officialDeadline,
         prefs: member.prefs,
-        today,
+        today: floorWithStart,
         estimatedHours: task.estimatedHours,
         prerequisiteTargets: prereqTargets,
         downstreamTargets
@@ -562,7 +713,7 @@ export function validateAndRepairPlan({
     }
   }
 
-  // Step 4: Validate working sessions against confirmed availability, busy blocks, and daily cap
+  // Step 4: Validate & complete working sessions against confirmed availability, busy blocks, start date, and daily cap
   const occupiedByMemberDay = new Map()
   const dailyHoursByMemberDay = new Map()
   const membersWithAssumedAvailability = new Set()
@@ -572,24 +723,37 @@ export function validateAndRepairPlan({
     if (!task) continue
     const member = memberByName.get(task.owner) || memberProfiles[0]
     const { busy: memberBusy, available: memberConfirmedFree } = getMemberAvailability(member, availability)
+    const requiredMinutes = Math.max(30, Math.round((task.estimatedHours || 2) * 60))
+    const windowStart = task._earliestStart && task._earliestStart > today ? task._earliestStart : today
 
     if (!memberConfirmedFree.length) {
       membersWithAssumedAvailability.add(member.name)
     }
 
-    // Validate any AI-proposed sessions first
     const validProposed = []
     for (const sess of task.suggestedSessions) {
-      const sDate = String(sess?.date || task.targetDate || '').trim()
+      const sDate = parseFlexibleDate(sess?.date) || task.targetDate || ''
       const sStart = parseMinutes(sess?.start)
       const sEnd = parseMinutes(sess?.end)
       if (!isDateOnly(sDate) || sStart === null || sEnd === null || sEnd <= sStart) continue
+
+      if (sDate < windowStart || sDate > task.officialDeadline) {
+        warnings.push({
+          code: 'SESSION_CONFLICT',
+          taskId: task.id,
+          taskTitle: task.title,
+          message: `Removed out-of-window AI session (${sDate} ${sess.start}-${sess.end}) outside ${windowStart}..${task.officialDeadline} for ${member.name}.`
+        })
+        continue
+      }
 
       const busyClash = memberBusy.some((b) =>
         b.date === sDate && intervalsOverlap(sStart, sEnd, parseMinutes(b.start || b.start_time) ?? -1, parseMinutes(b.end || b.end_time) ?? -1)
       )
       const calClash = (Array.isArray(calendarEvents) ? calendarEvents : []).some((e) =>
-        e.date === sDate && intervalsOverlap(sStart, sEnd, parseMinutes(e.start) ?? -1, parseMinutes(e.end) ?? -1)
+        e.date === sDate &&
+        calendarEventAppliesToMember(e, member) &&
+        intervalsOverlap(sStart, sEnd, parseMinutes(e.start) ?? -1, parseMinutes(e.end) ?? -1)
       )
       const dayKey = `${member.name}:${sDate}`
       const occClash = (occupiedByMemberDay.get(dayKey) || []).some(([oS, oE]) => intervalsOverlap(sStart, sEnd, oS, oE))
@@ -634,38 +798,74 @@ export function validateAndRepairPlan({
       dailyHoursByMemberDay.set(dayKey, (dailyHoursByMemberDay.get(dayKey) || 0) + (sEnd - sStart) / 60)
     }
 
-    if (validProposed.length) {
-      task.suggestedSessions = validProposed
-    } else {
+    // Complete any remaining unscheduled minutes deterministically (fixes partial AI session blindspot!)
+    let scheduledMins = validProposed.reduce((sum, s) => sum + sessionDurationMinutes(s), 0)
+    let remainingMins = Math.max(0, requiredMinutes - scheduledMins)
+    const combinedSessions = [...validProposed]
+
+    if (remainingMins >= 30) {
+      const targetEnd = task.targetDate >= windowStart ? task.targetDate : windowStart
       const scheduled = findFeasibleWorkingSessions({
-        task,
+        requiredMinutes: remainingMins,
         member,
-        targetDate: task.targetDate,
-        today,
+        windowStart,
+        windowEnd: targetEnd,
         availability,
         calendarEvents,
         occupiedByMemberDay,
         dailyHoursByMemberDay
       })
-      task.suggestedSessions = scheduled.sessions
-      if (scheduled.unscheduledMinutes >= 30) {
-        const hrsLeft = Math.round((scheduled.unscheduledMinutes / 60) * 10) / 10
-        const msg = `${member.name} lacks ${hrsLeft}h of feasible working slots before target ${task.targetDate}.`
-        warnings.push({
-          code: 'INSUFFICIENT_WORKING_HOURS',
-          taskId: task.id,
-          taskTitle: task.title,
-          message: msg
+      combinedSessions.push(...scheduled.sessions)
+      remainingMins = scheduled.unscheduledMinutes
+
+      // If still unscheduled and review buffer exists before officialDeadline, try up to officialDeadline (never past!)
+      if (remainingMins >= 30 && task.officialDeadline > targetEnd) {
+        const spill = findFeasibleWorkingSessions({
+          requiredMinutes: remainingMins,
+          member,
+          windowStart: shiftDay(targetEnd, 1),
+          windowEnd: task.officialDeadline,
+          availability,
+          calendarEvents,
+          occupiedByMemberDay,
+          dailyHoursByMemberDay
         })
-        task.schedulingRisk = task.schedulingRisk ? `${task.schedulingRisk} ${msg}` : msg
+        if (spill.sessions.length) {
+          combinedSessions.push(...spill.sessions)
+          remainingMins = spill.unscheduledMinutes
+          adjustments.push(`Extended "${task.title}" working sessions up to official deadline (${task.officialDeadline}) due to tight capacity before ${targetEnd}.`)
+        }
       }
     }
 
-    // Keep allocatedStart / allocatedEnd synced with first working session for existing UI compatibility
+    combinedSessions.sort((a, b) => a.date.localeCompare(b.date) || a.start.localeCompare(b.start))
+    task.suggestedSessions = combinedSessions
+    const totalSchedMins = combinedSessions.reduce((sum, s) => sum + sessionDurationMinutes(s), 0)
+    task.scheduledHours = round1(totalSchedMins / 60)
+    task.unscheduledHours = round1(Math.max(0, task.estimatedHours - task.scheduledHours))
+
+    if (remainingMins >= 30 || task.unscheduledHours >= 0.5) {
+      const hrsLeft = task.unscheduledHours >= 0.5 ? task.unscheduledHours : round1(remainingMins / 60)
+      const msg = `${member.name} lacks ${hrsLeft}h of feasible working slots for "${task.title}" before ${task.officialDeadline}.`
+      warnings.push({
+        code: 'INSUFFICIENT_WORKING_HOURS',
+        taskId: task.id,
+        taskTitle: task.title,
+        unscheduledHours: hrsLeft,
+        message: msg
+      })
+      task.schedulingRisk = task.schedulingRisk ? `${task.schedulingRisk} ${msg}` : msg
+    }
+
+    // Sync first working session onto allocatedStart/End/Date for UI compatibility
     if (task.suggestedSessions.length) {
       task.allocatedStart = task.suggestedSessions[0].start
       task.allocatedEnd = task.suggestedSessions[0].end
       task.allocatedDate = task.suggestedSessions[0].date
+    } else {
+      task.allocatedStart = ''
+      task.allocatedEnd = ''
+      task.allocatedDate = ''
     }
 
     if (!task.explanation) {
@@ -681,12 +881,14 @@ export function validateAndRepairPlan({
     )
   }
 
-  // Step 5: Effort-based workload balance & anti-overload audit
+  // Step 5: Exact deterministic workload summary (estimated, scheduled, unscheduled) & anti-overload audit
   const workloadSummary = memberProfiles.map((m) => {
     const owned = normalized.filter((t) => t.owner === m.name)
-    const plannedHours = Math.round(owned.reduce((sum, t) => sum + (t.estimatedHours || 0), 0) * 10) / 10
-    const existingHours = Math.round((existingHoursByMember.get(m.name) || 0) * 10) / 10
-    const totalHours = Math.round((plannedHours + existingHours) * 10) / 10
+    const plannedHours = round1(owned.reduce((sum, t) => sum + (t.estimatedHours || 0), 0))
+    const scheduledHours = round1(owned.reduce((sum, t) => sum + (t.scheduledHours || 0), 0))
+    const unscheduledHours = round1(owned.reduce((sum, t) => sum + (t.unscheduledHours || 0), 0))
+    const existingHours = round1(existingHoursByMember.get(m.name) || 0)
+    const totalHours = round1(plannedHours + existingHours)
     const highDifficultyCount = owned.filter((t) => t.complexity === 'High' || t.priority === 'High').length
     return {
       userId: m.id,
@@ -697,9 +899,29 @@ export function validateAndRepairPlan({
       existingHours,
       plannedHours,
       totalHours,
+      scheduledHours,
+      unscheduledHours,
       highDifficultyCount
     }
   })
+
+  const totals = {
+    totalTasks: normalized.length,
+    memberCount: memberProfiles.length,
+    totalEstimatedHours: round1(normalized.reduce((sum, t) => sum + (t.estimatedHours || 0), 0)),
+    totalScheduledHours: round1(normalized.reduce((sum, t) => sum + (t.scheduledHours || 0), 0)),
+    totalUnscheduledHours: round1(normalized.reduce((sum, t) => sum + (t.unscheduledHours || 0), 0))
+  }
+
+  if (totals.totalUnscheduledHours >= 0.5) {
+    const overloaded = workloadSummary.filter((w) => w.unscheduledHours >= 0.5).map((w) => `${w.member} (${w.unscheduledHours}h unscheduled)`)
+    const lighter = [...workloadSummary].sort((a, b) => a.totalHours - b.totalHours)[0]
+    remediationSuggestions.push(
+      memberProfiles.length >= 2 && lighter && lighter.unscheduledHours < 0.5
+        ? `Reassign or split unscheduled tasks from ${overloaded.join(', ')} to ${lighter.member}, run independent tasks in parallel, or add confirmed availability slots.`
+        : `Add confirmed availability windows, raise daily capacity limits, or reduce scope for ${overloaded.join(', ')}.`
+    )
+  }
 
   if (memberProfiles.length >= 2 && normalized.length >= 2) {
     const avgHours = workloadSummary.reduce((s, w) => s + w.totalHours, 0) / workloadSummary.length
@@ -710,6 +932,7 @@ export function validateAndRepairPlan({
         code: 'WORKLOAD_IMBALANCE',
         message: `Workload imbalance detected: ${maxEntry.member} has ${maxEntry.totalHours}h total effort vs ${minEntry.member} (${minEntry.totalHours}h). Consider rebalancing by effort hours.`
       })
+      remediationSuggestions.push(`Move ~${round1((maxEntry.totalHours - minEntry.totalHours) / 2)}h of work from ${maxEntry.member} to ${minEntry.member} to balance effort.`)
     }
 
     const totalHigh = workloadSummary.reduce((s, w) => s + w.highDifficultyCount, 0)
@@ -724,60 +947,166 @@ export function validateAndRepairPlan({
     }
   }
 
-  // Step 6: Mandatory rubric requirement coverage check
-  const mandatoryReqs = extractMandatoryRequirements(rubricText, rubricRequirements)
+  // Step 6: Universal feasibility coverage check (Rubric-driven when rubric exists; Deliverable-driven otherwise)
+  const hasExplicitRubric = Boolean(
+    (Array.isArray(rubricRequirements) && rubricRequirements.length) ||
+    facts?.hasRubric
+  )
+  const rubricCoverage = []
+  const requirementCoverage = []
   const missingRubricItems = []
-  if (mandatoryReqs.length && normalized.length) {
-    const combinedPlanText = normalized
-      .map((t) => `${t.title} ${t.description} ${t.rubricRequirement}`.toLowerCase())
-      .join(' ')
+  const missingDeliverables = []
 
-    for (const req of mandatoryReqs) {
-      const tokens = req
-        .toLowerCase()
-        .replace(/[^a-z0-9\s]/g, ' ')
-        .split(/\s+/)
-        .filter((w) => w.length >= 4 && !['must', 'should', 'required', 'mandatory', 'include', 'deliverable', 'submit', 'section', 'with', 'from', 'that', 'this', 'your', 'project'].includes(w))
-      if (!tokens.length) continue
-      const matched = tokens.filter((tok) => combinedPlanText.includes(tok)).length
-      if (matched / tokens.length < 0.35) {
-        missingRubricItems.push(req)
+  if (normalized.length) {
+    if (hasExplicitRubric) {
+      const criteriaList = Array.isArray(rubricRequirements) && rubricRequirements.length
+        ? rubricRequirements.map((r) => ({ criterion: String(r), marks: null, expectations: String(r) }))
+        : (facts?.rubricCriteria || [])
+      for (const rc of criteriaList) {
+        const phrase = `${rc.criterion} ${rc.expectations || ''}`.trim()
+        const check = phraseCoveredByTasks(phrase, normalized)
+        rubricCoverage.push({
+          criterion: rc.criterion,
+          marks: rc.marks ?? null,
+          covered: check.covered,
+          matchedTaskIds: check.matchedTaskIds
+        })
+        if (!check.covered) {
+          missingRubricItems.push(rc.criterion)
+        }
+      }
+      if (missingRubricItems.length) {
+        warnings.push({
+          code: 'MISSING_RUBRIC_REQUIREMENT',
+          items: missingRubricItems,
+          message: `Some grading rubric criteria may not be explicitly covered: ${missingRubricItems.slice(0, 4).join('; ')}.`
+        })
+      }
+    } else if (String(rubricText || '').trim()) {
+      // No grading rubric -> validate against explicit project requirements / deliverables instead!
+      const reqList = extractMandatoryRequirements(rubricText, [])
+      for (const req of reqList.slice(0, 10)) {
+        const check = phraseCoveredByTasks(req, normalized)
+        requirementCoverage.push({
+          requirement: req,
+          covered: check.covered,
+          matchedTaskIds: check.matchedTaskIds
+        })
+        if (!check.covered) {
+          missingDeliverables.push(req)
+          missingRubricItems.push(req)
+        }
+      }
+      if (missingDeliverables.length) {
+        warnings.push({
+          code: 'MISSING_DELIVERABLE',
+          items: missingDeliverables,
+          message: `Some explicit project requirements may not be covered: ${missingDeliverables.slice(0, 3).join('; ')}.`
+        })
       }
     }
-    if (missingRubricItems.length) {
-      warnings.push({
-        code: 'MISSING_RUBRIC_REQUIREMENT',
-        items: missingRubricItems,
-        message: `Some mandatory rubric items may not be explicitly covered: ${missingRubricItems.slice(0, 3).join('; ')}.`
-      })
+
+    // Check intermediate milestone coverage when document defines multiple milestones
+    const milestones = Array.isArray(facts?.milestones) ? facts.milestones : []
+    const substantiveMilestones = milestones.filter(
+      (ms) => ms?.date && !/\b(?:release|kickoff|assigned|orientation)\b/i.test(ms.name || '')
+    )
+    if (substantiveMilestones.length >= 2) {
+      const uncoveredMilestones = []
+      for (const ms of substantiveMilestones) {
+        const check = phraseCoveredByTasks(`${ms.name} ${ms.deliverable || ''}`, normalized)
+        const hasTaskNearDate = normalized.some((t) => t.officialDeadline === ms.date || t.targetDate <= ms.date)
+        if (!check.covered && !hasTaskNearDate) {
+          uncoveredMilestones.push(`${ms.name} (${ms.date})`)
+        }
+      }
+      if (uncoveredMilestones.length) {
+        warnings.push({
+          code: 'MISSING_MILESTONE_COVERAGE',
+          items: uncoveredMilestones,
+          message: `Intermediate milestone(s) may lack dedicated tasks: ${uncoveredMilestones.slice(0, 3).join('; ')}.`
+        })
+      }
+    }
+
+    // Check for unsupported tech stack assumptions when document doesn't mention those tools
+    const lowerDoc = String(rubricText || '').toLowerCase()
+    if (lowerDoc.length >= 80) {
+      const inventedTech = new Set()
+      for (const t of normalized) {
+        if (t.requirementType === 'suggested_support') continue
+        const taskText = `${t.title} ${t.description}`.toLowerCase()
+        for (const tech of TECH_STACK_TOKENS) {
+          const escaped = tech.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+          const re = new RegExp(`\\b${escaped}\\b`, 'i')
+          if (re.test(taskText) && !re.test(lowerDoc)) {
+            inventedTech.add(tech)
+          }
+        }
+      }
+      if (inventedTech.size > 0) {
+        warnings.push({
+          code: 'UNSUPPORTED_ASSUMPTION',
+          items: [...inventedTech],
+          message: `Plan mentions specific technology (${[...inventedTech].slice(0, 4).join(', ')}) not specified in the uploaded document; treat as optional suggestion rather than a mandatory requirement.`
+        })
+      }
     }
   }
+
+  const blockingWarnings = warnings.filter((w) => BLOCKING_WARNING_CODES.has(w.code))
+  const hasHardConflictsOrInfeasibility =
+    errors.length > 0 ||
+    blockingWarnings.length > 0 ||
+    totals.totalUnscheduledHours >= 0.5
+
+  const fullyValidated = !hasHardConflictsOrInfeasibility && normalized.length > 0
+  const validationStatus = errors.length > 0 || totals.totalUnscheduledHours >= 0.5
+    ? 'infeasible'
+    : blockingWarnings.length > 0
+      ? 'needs_review'
+      : 'validated'
 
   const requiresRevision = errors.some((e) =>
     ['CIRCULAR_DEPENDENCY', 'UNRESOLVED_DEPENDENCY'].includes(e.code)
   )
 
   return {
-    valid: errors.length === 0,
+    valid: fullyValidated,
+    fullyValidated,
+    validationStatus,
+    validationMode: hasExplicitRubric ? 'rubric' : 'requirements',
+    deadlineSource,
+    officialStartDate: resolvedStartDate,
+    officialDeadline: cleanProjectDeadline,
+    extractionQuality: effectiveExtractionQuality,
     requiresRevision,
     timeZone,
     tasks: normalized,
+    totals,
     errors,
     warnings,
     adjustments,
     assumptions,
+    remediationSuggestions: [...new Set(remediationSuggestions)],
     workloadSummary,
-    missingRubricItems
+    rubricCoverage,
+    requirementCoverage,
+    missingRubricItems,
+    missingDeliverables
   }
 }
 
 /**
- * Deterministic fallback planner when the ILMU AI API is unavailable or returns
- * unparseable/invalid output. Keeps the application functional without crashing
- * and validates the generated plan through `validateAndRepairPlan`.
+ * Deterministic universal fallback planner when ILMU AI is unavailable or returns
+ * unparseable/invalid output. Builds tasks dynamically from actual extracted
+ * document milestones, rubric criteria, or deliverables (never hardcoded software
+ * templates!) and validates the result through `validateAndRepairPlan`.
  */
 export function buildDeterministicFallbackPlan({
   documentText = '',
+  documentFacts = null,
+  extractionQuality = 'good',
   existingTasks = [],
   members = [],
   memberPreferences = {},
@@ -785,15 +1114,21 @@ export function buildDeterministicFallbackPlan({
   calendarEvents = [],
   projectName = 'Project',
   projectDeadline = '',
+  projectStartDate = '',
   rubricRequirements = [],
   today = todayKey(),
   timeZone = preferredTimeZone(),
   fallbackReason = 'ILMU AI is temporarily unavailable; generated a deterministic baseline plan.'
 } = {}) {
   const memberProfiles = resolveMemberProfiles(members, memberPreferences)
-  const officialDeadline = parseFlexibleDate(projectDeadline) || extractDeadlineFromText(documentText) || shiftDay(today, 7)
+  const facts = documentFacts || (String(documentText || '').trim()
+    ? extractStructuredDocumentFacts(documentText, { extractionQuality })
+    : null)
+  const resolvedStart = parseFlexibleDate(projectStartDate) || parseFlexibleDate(facts?.officialStartDate) || ''
+  const officialDeadline = parseFlexibleDate(projectDeadline) || parseFlexibleDate(facts?.officialDeadline) || extractDeadlineFromText(documentText) || ''
+  const planningFloor = resolvedStart && resolvedStart > today ? resolvedStart : today
+  const effectiveDue = officialDeadline || shiftDay(planningFloor, 7)
 
-  // Seed candidate tasks from existing open tasks, extracted rubric items, or standard academic phases
   let seedTasks = []
   const openExisting = (Array.isArray(existingTasks) ? existingTasks : []).filter((t) => t?.status !== 'Done')
 
@@ -804,65 +1139,142 @@ export function buildDeterministicFallbackPlan({
       description: String(t.description || '').trim(),
       priority: t.priority || 'Medium',
       complexity: t.complexity || t.priority || 'Medium',
-      officialDeadline: isDateOnly(t.due) ? t.due : officialDeadline,
+      officialDeadline: parseFlexibleDate(t.due) || effectiveDue,
       estimatedHours: parseEffortHours(t.remainingHours ?? t.estimatedHours ?? t.effort, 2),
+      effortSource: t.estimatedHours || t.effort ? 'user' : 'ai_estimate',
       rubricRequirement: t.rubricRequirement || '',
       dependsOn: Array.isArray(t.dependsOnTaskIds) ? t.dependsOnTaskIds : []
     }))
+  } else if (facts?.milestones?.length >= 2 || facts?.rubricCriteria?.length || facts?.deliverables?.length) {
+    const substantiveMilestones = (facts.milestones || []).filter(
+      (ms) => ms?.date && !/\b(?:release|kickoff|orientation)\b/i.test(ms.name || '')
+    )
+    const milestonesByIdx = (idx, total) => {
+      if (!substantiveMilestones.length) return { date: effectiveDue, name: '' }
+      const mIdx = Math.min(substantiveMilestones.length - 1, Math.floor((idx / Math.max(1, total)) * substantiveMilestones.length))
+      return { date: substantiveMilestones[mIdx].date, name: substantiveMilestones[mIdx].name }
+    }
+
+    if (facts.rubricCriteria?.length) {
+      // Ground tasks in rubric criteria prioritized by mark weight (NOT converting marks to hours!)
+      const sortedCriteria = [...facts.rubricCriteria]
+      seedTasks = sortedCriteria.slice(0, 8).map((rc, idx) => {
+        const ms = milestonesByIdx(idx, sortedCriteria.length)
+        const isHighWeight = (rc.marks || 0) >= 25
+        return {
+          id: `fb-rubric-${idx + 1}`,
+          title: rc.criterion.slice(0, 76),
+          description: rc.expectations || `Complete requirements for ${rc.criterion}.`,
+          priority: isHighWeight ? 'High' : 'Medium',
+          complexity: isHighWeight ? 'High' : 'Medium',
+          officialDeadline: ms.date || effectiveDue,
+          milestoneName: ms.name,
+          estimatedHours: isHighWeight ? 4 : 3,
+          effortSource: 'ai_estimate',
+          rubricRequirement: rc.criterion,
+          rubricWeight: rc.marks ?? null,
+          sourceRef: rc.sourceRef || '',
+          requirementType: 'mandatory',
+          dependsOn: idx > 0 && idx === sortedCriteria.slice(0, 8).length - 1 ? ['fb-rubric-1'] : []
+        }
+      })
+    } else if (substantiveMilestones.length >= 2) {
+      seedTasks = substantiveMilestones.slice(0, 8).map((ms, idx) => ({
+        id: `fb-ms-${idx + 1}`,
+        title: ms.name.slice(0, 76),
+        description: ms.deliverable || `Complete milestone deliverable for ${ms.name}.`,
+        priority: idx === 0 || idx === substantiveMilestones.length - 1 ? 'High' : 'Medium',
+        complexity: 'Medium',
+        officialDeadline: ms.date,
+        milestoneName: ms.name,
+        estimatedHours: 3,
+        effortSource: 'ai_estimate',
+        rubricRequirement: ms.deliverable || ms.name,
+        sourceRef: ms.sourceRef || '',
+        requirementType: 'mandatory',
+        dependsOn: idx > 0 ? [`fb-ms-${idx}`] : []
+      }))
+    } else {
+      const reqs = facts.deliverables?.length
+        ? facts.deliverables.slice(0, 6)
+        : extractMandatoryRequirements(documentText, rubricRequirements).map((r) => ({ title: r.slice(0, 72), text: r, sectionRef: '', page: 1 }))
+      seedTasks = reqs.map((req, idx) => ({
+        id: `fb-req-${idx + 1}`,
+        title: (req.title || req.text).slice(0, 76),
+        description: req.text,
+        priority: idx < 2 ? 'High' : 'Medium',
+        complexity: idx < 2 ? 'High' : 'Medium',
+        officialDeadline: effectiveDue,
+        estimatedHours: 3,
+        effortSource: 'ai_estimate',
+        rubricRequirement: req.title || req.text.slice(0, 72),
+        sourceRef: req.sectionRef ? `${req.sectionRef} (p.${req.page})` : '',
+        requirementType: req.mandatory === false ? 'suggested_support' : 'mandatory',
+        dependsOn: idx > 0 && idx === reqs.length - 1 ? ['fb-req-1'] : []
+      }))
+    }
   } else {
     const reqs = extractMandatoryRequirements(documentText, rubricRequirements)
     if (reqs.length) {
       seedTasks = reqs.slice(0, 6).map((req, idx) => ({
         id: `fb-req-${idx + 1}`,
         title: req.slice(0, 72),
-        description: `Deliverable extracted from assignment brief: ${req}`,
+        description: `Deliverable extracted from project brief: ${req}`,
         priority: idx < 2 ? 'High' : 'Medium',
         complexity: idx < 2 ? 'High' : 'Medium',
-        officialDeadline,
+        officialDeadline: effectiveDue,
         estimatedHours: 3,
+        effortSource: 'ai_estimate',
         rubricRequirement: req,
+        requirementType: 'mandatory',
         dependsOn: idx > 0 && idx === reqs.slice(0, 6).length - 1 ? ['fb-req-1'] : []
       }))
     } else {
       seedTasks = [
         {
           id: 'fb-1',
-          title: `Define scope and rubric checklist for ${projectName}`,
-          description: 'Confirm mandatory deliverables, milestones, and evaluation criteria.',
+          title: `Clarify scope & deliverables for ${projectName}`,
+          description: 'Confirm explicit project deliverables, assessment criteria, and official dates.',
           priority: 'High',
           complexity: 'Medium',
-          officialDeadline: shiftDay(officialDeadline, -Math.min(3, Math.max(1, Math.floor((daysBetween(today, officialDeadline) || 4) / 2)))),
+          officialDeadline: shiftDay(effectiveDue, -Math.min(3, Math.max(1, Math.floor((daysBetween(planningFloor, effectiveDue) || 4) / 2)))),
           estimatedHours: 2,
-          rubricRequirement: 'Project scope and requirements',
+          effortSource: 'ai_estimate',
+          rubricRequirement: 'Project scope confirmation',
+          requirementType: 'suggested_support',
           dependsOn: []
         },
         {
           id: 'fb-2',
-          title: `Core implementation / research for ${projectName}`,
-          description: 'Complete primary project deliverable aligned with assignment rubric.',
+          title: `Produce primary deliverable for ${projectName}`,
+          description: 'Complete main required project output based on confirmed instructions.',
           priority: 'High',
           complexity: 'High',
-          officialDeadline,
+          officialDeadline: effectiveDue,
           estimatedHours: 4,
-          rubricRequirement: 'Core deliverable',
+          effortSource: 'ai_estimate',
+          rubricRequirement: 'Primary deliverable',
+          requirementType: 'suggested_support',
           dependsOn: ['fb-1']
         },
         {
           id: 'fb-3',
-          title: 'Final review, verification, and submission prep',
-          description: 'Cross-check all rubric criteria, polish formatting, and verify final package.',
+          title: 'Final quality review & submission check',
+          description: 'Verify formatting, requirements coverage, and final submission package.',
           priority: 'Medium',
           complexity: 'Medium',
-          officialDeadline,
+          officialDeadline: effectiveDue,
           estimatedHours: 2,
-          rubricRequirement: 'Quality review and submission',
+          effortSource: 'ai_estimate',
+          rubricRequirement: 'Final review',
+          requirementType: 'suggested_support',
           dependsOn: ['fb-2']
         }
       ]
     }
   }
 
-  // Assign greedily by effort hours + skill match (never task count alone)
+  // Assign greedily by effort capacity ratio + real skill match (never task count alone)
   const hoursLoad = new Map(memberProfiles.map((m) => [m.name, 0]))
   const assigned = seedTasks.map((task) => {
     const text = `${task.title} ${task.description}`.toLowerCase()
@@ -883,7 +1295,7 @@ export function buildDeterministicFallbackPlan({
       ...task,
       owner: best.name,
       ownerUserId: best.id,
-      explanation: `Balanced by estimated effort (${task.estimatedHours}h) and ${best.prefs.workingStyle.replace('_', ' ')} preference (~${best.preferredBufferHours}h buffer).`
+      explanation: `Balanced by estimated effort (${task.estimatedHours}h AI estimate) and ${best.prefs.workingStyle.replace('_', ' ')} preference (~${best.preferredBufferHours}h buffer).`
     }
   })
 
@@ -895,8 +1307,11 @@ export function buildDeterministicFallbackPlan({
     availability,
     calendarEvents,
     projectDeadline: officialDeadline,
+    projectStartDate: resolvedStart,
     rubricText: documentText,
     rubricRequirements,
+    documentFacts: facts,
+    extractionQuality,
     today,
     timeZone
   })
@@ -905,8 +1320,11 @@ export function buildDeterministicFallbackPlan({
     usedFallback: true,
     fallbackReason,
     detectedDeadline: officialDeadline,
+    detectedStartDate: resolvedStart,
+    extractedFacts: facts,
+    totals: validation.totals,
     reply: `${fallbackReason} Please review and adjust the proposed tasks, targets, and working sessions before saving.`,
-    summary: `Generated ${validation.tasks.length} validated task(s) across ${memberProfiles.length} member(s) using deterministic effort-balanced planning.`,
+    summary: `Generated ${validation.totals.totalTasks} task(s) (${validation.totals.totalEstimatedHours}h estimated, ${validation.totals.totalScheduledHours}h scheduled) across ${memberProfiles.length} member(s) using deterministic effort-balanced planning.`,
     tasks: validation.tasks,
     validation: {
       ...validation,

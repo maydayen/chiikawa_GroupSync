@@ -5,8 +5,10 @@ import { defineStore } from 'pinia'
 import { progress, overdue, mascotState } from './metrics.js'
 import { useCalendarStore } from './calendar.js'
 import { planTaskEvents } from './planner.js'
-import { hasValidAllocation, parseTime, formatTime } from './allocation.js'
+import { hasValidAllocation, parseTime, formatTime, suggestMissingAllocations } from './allocation.js'
 import { supabase, isDemoMode } from '../services/supabase.js'
+import { analyzeDocumentForTasks } from '../services/ilmuService.js'
+import { preferredTimeZone } from '../utils/dateTime.js'
 import { useAuthStore } from './auth.js'
 import {
   taskToDb, taskFromDb, expenseToDb, expenseFromDb,
@@ -33,6 +35,69 @@ import { applyTargetRevision, buildPlanningHistoryEntry, parseEffortHours } from
 
 const WS_LINKS_PREFIX = 'synkita-ws-project-links:'
 const LEAVE_REQ_PREFIX = 'synkita-ws-leave-requests:'
+const ANALYSIS_CTX_PREFIX = 'synkita:analysis-ctx:'
+const MAX_PERSISTED_BASE64_CHARS = 350_000
+
+function emptyContributionDoc() {
+  return { fileName: '', fileSize: 0, fileMimeType: '', fileBase64: '', content: '' }
+}
+
+export function computeDocumentFingerprint(doc = {}) {
+  const fileName = String(doc?.fileName || '').trim()
+  const fileSize = Number(doc?.fileSize || 0)
+  const content = String(doc?.content || '').trim()
+  const b64Len = String(doc?.fileBase64 || '').length
+  if (!fileName && !content && !b64Len) return ''
+  return `${fileName}|${fileSize}|${content.length}|${b64Len}|${content.slice(0, 80)}|${content.slice(-80)}`
+}
+
+function analysisCtxStorageKey(scope, projectId) {
+  return `${ANALYSIS_CTX_PREFIX}${scope || 'demo'}:${projectId}`
+}
+
+function readAnalysisContext(scope, projectId) {
+  if (!projectId) return null
+  try {
+    const raw = globalThis.localStorage?.getItem(analysisCtxStorageKey(scope, projectId))
+    return raw ? JSON.parse(raw) : null
+  } catch {
+    return null
+  }
+}
+
+function writeAnalysisContext(scope, projectId, ctx) {
+  if (!projectId || !ctx) return
+  try {
+    const doc = ctx.contributionDoc || emptyContributionDoc()
+    // Keep extracted text and metadata persisted across refreshes; only omit huge raw binary blobs
+    // when they would exceed browser storage quotas.
+    const persistDoc = {
+      fileName: doc.fileName || '',
+      fileSize: Number(doc.fileSize || 0),
+      fileMimeType: doc.fileMimeType || '',
+      content: String(doc.content || '').slice(0, 40000),
+      fileBase64: String(doc.fileBase64 || '').length <= MAX_PERSISTED_BASE64_CHARS ? (doc.fileBase64 || '') : ''
+    }
+    const payload = {
+      version: 2,
+      projectId,
+      teamSize: Number(ctx.teamSize || 1),
+      contributionDoc: persistDoc,
+      extractedFacts: ctx.extractedFacts || null,
+      distributedTasks: Array.isArray(ctx.distributedTasks) ? ctx.distributedTasks : [],
+      analysisSummary: String(ctx.analysisSummary || ''),
+      analysisMessages: Array.isArray(ctx.analysisMessages) ? ctx.analysisMessages.slice(-20) : [],
+      analysisInteractionId: ctx.analysisInteractionId || null,
+      planValidation: ctx.planValidation || null,
+      analyzedDocFingerprint: String(ctx.analyzedDocFingerprint || ''),
+      analysisStatus: ctx.analysisStatus === 'analyzing' ? 'idle' : (ctx.analysisStatus || 'idle'),
+      analysisError: String(ctx.analysisError || '')
+    }
+    globalThis.localStorage?.setItem(analysisCtxStorageKey(scope, projectId), JSON.stringify(payload))
+  } catch {
+    // Ignore storage quota errors safely
+  }
+}
 
 function readScopedJson(prefix, scope) {
   try {
@@ -70,6 +135,7 @@ let _inFlightLoadProjectsUid = ''
 let _projectsLoadedFor = ''
 let _projectsLoadedAt = 0
 let _realtimeDebounceTimers = {}
+const _inFlightDocumentAnalysis = new Map()
 
 const BASE_MEMBERS = [
   { name: 'You', initials: 'YL', color: '#5c79a4' },
@@ -219,7 +285,12 @@ export const useProjectStore = defineStore('project', {
     overviewStages: isDemoMode ? { 'new-project': 'setup', campus: 'dashboard', studio: 'dashboard' } : {},
     overviewStage: isDemoMode ? 'setup' : 'dashboard',
     teamSize: 4,
-    contributionDoc: { fileName: '', fileSize: 0, fileMimeType: '', fileBase64: '', content: '' },
+    contributionDoc: emptyContributionDoc(),
+    extractedFacts: null,
+    planValidation: null,
+    analysisStatus: 'idle',
+    analysisError: '',
+    analyzedDocFingerprint: '',
     analysisMessages: [],
     distributedTasks: [],
     analysisSummary: '',
@@ -335,18 +406,82 @@ export const useProjectStore = defineStore('project', {
     }
   },
   actions: {
-    // ===== Per-project onboarding context (upstream feature) =====
-    // The stage getter/setter keeps overviewStage in sync with the
-    // per-project overviewStages map, so switching projects never leaks
-    // one project's stage into another.
+    // ===== Per-project onboarding & analysis context (isolated per project) =====
+    currentStorageScope() {
+      if (isDemoMode) return 'demo'
+      return useAuthStore().user?.id || ''
+    },
+    documentFingerprint() {
+      return computeDocumentFingerprint(this.contributionDoc)
+    },
     captureContext() {
-      return JSON.parse(JSON.stringify({ teamSize: this.teamSize, members: this.members, contributionDoc: this.contributionDoc, analysisMessages: this.analysisMessages, distributedTasks: this.distributedTasks, analysisSummary: this.analysisSummary, analysisInteractionId: this.analysisInteractionId }))
+      return JSON.parse(JSON.stringify({
+        teamSize: this.teamSize,
+        members: this.members,
+        contributionDoc: this.contributionDoc,
+        extractedFacts: this.extractedFacts,
+        planValidation: this.planValidation,
+        analysisStatus: this.analysisStatus,
+        analysisError: this.analysisError,
+        analyzedDocFingerprint: this.analyzedDocFingerprint,
+        analysisMessages: this.analysisMessages,
+        distributedTasks: this.distributedTasks,
+        analysisSummary: this.analysisSummary,
+        analysisInteractionId: this.analysisInteractionId
+      }))
+    },
+    persistProjectAnalysisContext(projectId = this.selected) {
+      if (!projectId) return
+      const ctx = this.contexts[projectId] && projectId !== this.selected
+        ? this.contexts[projectId]
+        : this.captureContext()
+      this.contexts[projectId] = ctx
+      writeAnalysisContext(this.currentStorageScope(), projectId, ctx)
+    },
+    restoreProjectAnalysisContext(projectId) {
+      if (!projectId) return
+      const inMem = this.contexts[projectId]
+      const persisted = !inMem ? readAnalysisContext(this.currentStorageScope(), projectId) : null
+      const source = inMem || persisted
+      if (source) {
+        this.contributionDoc = source.contributionDoc ? { ...emptyContributionDoc(), ...source.contributionDoc } : emptyContributionDoc()
+        this.extractedFacts = source.extractedFacts || null
+        this.planValidation = source.planValidation || null
+        this.analysisStatus = source.analysisStatus || 'idle'
+        this.analysisError = source.analysisError || ''
+        this.analyzedDocFingerprint = source.analyzedDocFingerprint || ''
+        this.analysisMessages = Array.isArray(source.analysisMessages) ? source.analysisMessages : []
+        this.distributedTasks = Array.isArray(source.distributedTasks) ? source.distributedTasks : []
+        this.analysisSummary = source.analysisSummary || ''
+        this.analysisInteractionId = source.analysisInteractionId || null
+        if (isDemoMode) {
+          if (typeof source.teamSize === 'number') this.teamSize = source.teamSize
+          if (Array.isArray(source.members)) this.members = source.members
+        }
+        this.contexts[projectId] = this.captureContext()
+      } else {
+        this.contributionDoc = emptyContributionDoc()
+        this.extractedFacts = null
+        this.planValidation = null
+        this.analysisStatus = 'idle'
+        this.analysisError = ''
+        this.analyzedDocFingerprint = ''
+        this.analysisMessages = []
+        this.distributedTasks = []
+        this.analysisSummary = ''
+        this.analysisInteractionId = null
+        if (isDemoMode) {
+          this.teamSize = 1
+          this.members = []
+        }
+      }
     },
     switchContext(previous) {
-      if (previous) this.contexts[previous] = this.captureContext()
-      const context = this.contexts[this.selected]
-      if (context) Object.assign(this, context)
-      else Object.assign(this, { teamSize: 1, members: [], contributionDoc: { fileName: '', fileSize: 0, fileMimeType: '', fileBase64: '', content: '' }, analysisMessages: [], distributedTasks: [], analysisSummary: '', analysisInteractionId: null })
+      if (previous) {
+        this.contexts[previous] = this.captureContext()
+        writeAnalysisContext(this.currentStorageScope(), previous, this.contexts[previous])
+      }
+      this.restoreProjectAnalysisContext(this.selected)
       this.overviewStage = this.overviewStages[this.selected] || (this.project?.onboarded ? 'dashboard' : 'setup')
     },
     setOverviewStage(stage) {
@@ -380,11 +515,17 @@ export const useProjectStore = defineStore('project', {
       this.contexts = {}
       this.overviewStages = {}
       this.overviewStage = isDemoMode ? 'setup' : 'dashboard'
-      this.contributionDoc = { fileName: '', fileSize: 0, fileMimeType: '', fileBase64: '', content: '' }
+      this.contributionDoc = emptyContributionDoc()
+      this.extractedFacts = null
+      this.planValidation = null
+      this.analysisStatus = 'idle'
+      this.analysisError = ''
+      this.analyzedDocFingerprint = ''
       this.analysisMessages = []
       this.distributedTasks = []
       this.analysisSummary = ''
       this.analysisInteractionId = null
+      _inFlightDocumentAnalysis.clear()
       this.teamWorkspaces = []
       this.workspaceProjectLinks = {}
       this.leaveRequests = []
@@ -734,6 +875,42 @@ export const useProjectStore = defineStore('project', {
 
       if (isStale()) return false
 
+      // Restore per-project document & analysis context isolated to `projectId`
+      if (!background) {
+        this.restoreProjectAnalysisContext(projectId)
+      }
+
+      // If no brief is cached locally for this project yet, check existing Supabase knowledge table cleanly
+      if (!background && !this.contributionDoc.fileName && !this.contributionDoc.content.trim()) {
+        try {
+          const { data: kbDoc } = await supabase
+            .from('project_knowledge_documents')
+            .select('title,content,source_id')
+            .eq('project_id', projectId)
+            .eq('source_type', 'rubric_brief')
+            .order('updated_at', { ascending: false })
+            .limit(1)
+            .maybeSingle()
+          if (kbDoc?.content && !isStale() && !this.contributionDoc.content.trim()) {
+            const recoveredName = kbDoc.source_id && kbDoc.source_id !== 'brief'
+              ? kbDoc.source_id
+              : String(kbDoc.title || '').replace(/^Assignment Brief \/ Rubric:\s*/i, '').trim()
+            this.contributionDoc = {
+              fileName: recoveredName === 'Pasted Brief' ? '' : recoveredName,
+              fileSize: kbDoc.content.length,
+              fileMimeType: 'text/plain',
+              fileBase64: '',
+              content: kbDoc.content
+            }
+            this.persistProjectAnalysisContext(projectId)
+          }
+        } catch {
+          // Optional project_knowledge_documents table may not be provisioned yet
+        }
+      }
+
+      if (isStale()) return false
+
       this.members = mappedMembers
       this.invites = mappedInvites
       this.tasks = mappedTasks
@@ -881,9 +1058,16 @@ export const useProjectStore = defineStore('project', {
       }
 
       const seq = ++this.projectLoadSeq
+      const previousProject = this.selected
+      if (previousProject && previousProject !== id) {
+        this.persistProjectAnalysisContext(previousProject)
+      }
       this.unsubscribeRealtime()
       this.selected = id
       saveSelectedProject(id, uid)
+      if (previousProject !== id) {
+        this.restoreProjectAnalysisContext(id)
+      }
 
       const cached = this.projectCache[id]
       const hasValidCache = Boolean(cached && cached.userId === uid)
@@ -3022,9 +3206,20 @@ export const useProjectStore = defineStore('project', {
       this.teamSize = n
       if (isDemoMode) this.members = buildMembers(n)
     },
-    saveContributionSetup({ fileName = '', fileSize = 0, fileMimeType = '', fileBase64 = '', content = '', teamSize = 4, assignedMembers = [], enterSpace = false }) {
+    saveContributionSetup({
+      fileName = '',
+      fileSize = 0,
+      fileMimeType = '',
+      fileBase64 = '',
+      content = '',
+      extractedFacts = null,
+      teamSize = 4,
+      assignedMembers = [],
+      enterSpace = false
+    }) {
       if (!String(content).trim() && !fileBase64) return false
       this.contributionDoc = { fileName, fileSize, fileMimeType, fileBase64, content }
+      this.extractedFacts = extractedFacts || null
       this.setTeamSize(teamSize)
       if (Array.isArray(assignedMembers) && assignedMembers.length) {
         this.members = assignedMembers.map((m, idx) => ({
@@ -3040,6 +3235,10 @@ export const useProjectStore = defineStore('project', {
       this.distributedTasks = []
       this.analysisSummary = ''
       this.analysisInteractionId = null
+      this.planValidation = null
+      this.analysisStatus = 'idle'
+      this.analysisError = ''
+      this.analyzedDocFingerprint = ''
       if (enterSpace) {
         if (this.project) this.project.onboarded = true
         this.overviewStage = 'dashboard'
@@ -3049,7 +3248,279 @@ export const useProjectStore = defineStore('project', {
         this.overviewStages[this.selected] = 'analysis'
         this.notify(`Starting AI analysis for ${this.teamSize} ${this.teamSize === 1 ? 'person' : 'people'}.`)
       }
+      const targetProjectId = this.selected
+      this.persistProjectAnalysisContext(targetProjectId)
+
+      // Opportunistically persist extracted brief to Supabase knowledge base when authenticated
+      // (non-blocking; gracefully ignored if RAG table is not provisioned)
+      if (!isDemoMode && targetProjectId && /^[0-9a-f-]{36}$/i.test(targetProjectId) && String(content || '').trim()) {
+        const briefTitle = `Assignment Brief / Rubric: ${fileName || 'Pasted Brief'}`
+        const briefSourceId = fileName || 'brief'
+        supabase
+          .from('project_knowledge_documents')
+          .upsert(
+            {
+              project_id: targetProjectId,
+              source_type: 'rubric_brief',
+              source_id: briefSourceId,
+              title: briefTitle,
+              content: String(content).trim().slice(0, 36000),
+              content_hash: computeDocumentFingerprint(this.contributionDoc).slice(0, 64)
+            },
+            { onConflict: 'project_id,source_type,source_id' }
+          )
+          .then(() => {})
+          .catch(() => {})
+      }
       return true
+    },
+
+    /**
+     * Deduplicated, project-isolated automatic & manual document analysis runner.
+     * Prevents duplicate AI calls, isolates results per project ID, prevents stale
+     * async responses from overwriting another project, and persists results cleanly.
+     */
+    async runDocumentAnalysis({
+      projectId = this.selected,
+      force = false,
+      preserveManualEdits = false,
+      memberPreferences = null,
+      availability = null,
+      calendarEvents = null
+    } = {}) {
+      const targetId = String(projectId || this.selected || '').trim()
+      if (!targetId) return null
+
+      const isActiveProject = this.selected === targetId
+      const ctx = isActiveProject
+        ? this.captureContext()
+        : (this.contexts[targetId] || readAnalysisContext(this.currentStorageScope(), targetId))
+      const doc = ctx?.contributionDoc || emptyContributionDoc()
+      const hasDoc = Boolean(doc.fileName || String(doc.content || '').trim() || doc.fileBase64)
+      if (!hasDoc) return null
+
+      const fingerprint = computeDocumentFingerprint(doc)
+      if (!force && ctx?.analyzedDocFingerprint === fingerprint && Array.isArray(ctx?.distributedTasks) && ctx.distributedTasks.length > 0) {
+        return {
+          reused: true,
+          tasks: ctx.distributedTasks,
+          validation: ctx.planValidation,
+          summary: ctx.analysisSummary
+        }
+      }
+
+      const inFlightKey = `${this.currentStorageScope()}:${targetId}:${fingerprint}`
+      if (_inFlightDocumentAnalysis.has(inFlightKey)) {
+        return _inFlightDocumentAnalysis.get(inFlightKey)
+      }
+
+      if (isActiveProject) {
+        this.analysisStatus = 'analyzing'
+        this.analysisError = ''
+      }
+
+      const targetProject = this.projects.find((p) => p.id === targetId) || this.project || { name: 'Project', due: '' }
+      const existingDraftTasks = Array.isArray(ctx?.distributedTasks) ? ctx.distributedTasks : []
+      const manualEdits = preserveManualEdits
+        ? existingDraftTasks.filter((t) => t?.editedByUser)
+        : []
+
+      const taskPromise = (async () => {
+        try {
+          const auth = useAuthStore()
+          const calendar = useCalendarStore()
+          let resolvedPrefs = memberPreferences
+          let resolvedAvail = availability
+          if (!resolvedPrefs || !resolvedAvail) {
+            const [{ useAvailabilityStore }, { useProductivityPreferencesStore }] = await Promise.all([
+              import('./availability.js'),
+              import('./productivityPreferences.js')
+            ])
+            if (!resolvedAvail) {
+              resolvedAvail = useAvailabilityStore().forProject(targetId)
+            }
+            if (!resolvedPrefs) {
+              const prodStore = useProductivityPreferencesStore()
+              const uid = auth.user?.id || ''
+              const memberList = isActiveProject ? this.teamWithInvites : (ctx?.members || this.teamWithInvites)
+              const memberIds = memberList.map((m) => m?.id).filter(Boolean)
+              let teamMap = {}
+              if (memberIds.length) {
+                try { teamMap = await prodStore.loadTeamPreferences(memberIds) } catch { teamMap = {} }
+              }
+              const activePrefs = { ...prodStore.prefs }
+              resolvedPrefs = { ...teamMap }
+              if (uid) resolvedPrefs[uid] = activePrefs
+              const selfName = auth.displayName || this.displayName || ''
+              if (selfName) resolvedPrefs[selfName] = activePrefs
+              resolvedPrefs.You = activePrefs
+            }
+          }
+
+          const membersForProject = isActiveProject
+            ? this.teamWithInvites
+            : (Array.isArray(ctx?.members) && ctx.members.length ? ctx.members : this.teamWithInvites)
+          const eventsForProject = Array.isArray(calendarEvents)
+            ? calendarEvents
+            : calendar.events.filter((e) => e.project === targetId)
+          const existingTasksForProject = this.tasks.filter((t) => t.project === targetId)
+
+          const result = await analyzeDocumentForTasks({
+            documentText: doc.content || '',
+            fileName: doc.fileName || '',
+            fileMimeType: doc.fileMimeType || '',
+            fileBase64: doc.fileBase64 || '',
+            members: membersForProject,
+            memberPreferences: resolvedPrefs || {},
+            availability: resolvedAvail || [],
+            existingTasks: existingTasksForProject,
+            projectName: targetProject.name || 'Project',
+            projectDue: targetProject.due && targetProject.due !== 'TBD' ? targetProject.due : '',
+            projectStartDate: ctx?.extractedFacts?.officialStartDate || '',
+            today: this.today,
+            timeZone: preferredTimeZone(),
+            calendarEvents: eventsForProject,
+            allowFallback: true
+          })
+
+          // Check if the target project's document changed while the request was in flight (stale guard)
+          const latestCtx = this.selected === targetId
+            ? this.captureContext()
+            : (this.contexts[targetId] || readAnalysisContext(this.currentStorageScope(), targetId) || {})
+          const latestFingerprint = computeDocumentFingerprint(latestCtx.contributionDoc || doc)
+          if (latestFingerprint && latestFingerprint !== fingerprint) {
+            return null
+          }
+
+          // Update extracted text if server decoded PDF/DOCX cleanly
+          const updatedDoc = { ...(latestCtx.contributionDoc || doc) }
+          if (result?.extractedDocumentText && !String(updatedDoc.content || '').trim()) {
+            updatedDoc.content = result.extractedDocumentText
+          }
+          const finalFingerprint = computeDocumentFingerprint(updatedDoc)
+
+          // Update project due date if document supplied one and project due was TBD/empty
+          if (result?.detectedDeadline && targetProject && (!targetProject.due || targetProject.due === 'TBD')) {
+            targetProject.due = result.detectedDeadline
+            if (!isDemoMode && /^[0-9a-f-]{36}$/i.test(targetId)) {
+              supabase.from('projects').update({ due_date: result.detectedDeadline }).eq('id', targetId).then(() => {}).catch(() => {})
+            }
+          }
+
+          // Handle unreadable / clarification-needed documents honestly without fabricating tasks
+          if (result?.needsClarification || result?.unreadableDocument || !Array.isArray(result?.tasks) || !result.tasks.length) {
+            const msg = result?.reply || 'No usable tasks could be extracted from this document. Please check the file or paste the requirements.'
+            const nextCtx = {
+              ...latestCtx,
+              contributionDoc: updatedDoc,
+              extractedFacts: result?.extractedFacts || latestCtx.extractedFacts || null,
+              planValidation: result?.validation || null,
+              analysisSummary: result?.summary || '',
+              analysisStatus: 'needs_clarification',
+              analysisError: msg,
+              analyzedDocFingerprint: finalFingerprint
+            }
+            this.contexts[targetId] = nextCtx
+            writeAnalysisContext(this.currentStorageScope(), targetId, nextCtx)
+            if (this.selected === targetId) {
+              this.contributionDoc = updatedDoc
+              this.extractedFacts = nextCtx.extractedFacts
+              this.planValidation = nextCtx.planValidation
+              this.analysisSummary = nextCtx.analysisSummary
+              this.analysisStatus = 'needs_clarification'
+              this.analysisError = msg
+              this.analyzedDocFingerprint = finalFingerprint
+            }
+            return result
+          }
+
+          // Merge preserved manual edits if requested during re-analysis
+          let finalTasks = result.tasks.map((t) => ({ ...t }))
+          if (manualEdits.length) {
+            const existingTitles = new Set(finalTasks.map((t) => String(t.title || '').trim().toLowerCase()))
+            for (const edited of manualEdits) {
+              const key = String(edited.title || '').trim().toLowerCase()
+              if (!existingTitles.has(key)) {
+                finalTasks.push({ ...edited, editedByUser: true })
+              }
+            }
+          }
+          suggestMissingAllocations(finalTasks, eventsForProject)
+
+          const nextMessages = [
+            ...(Array.isArray(latestCtx.analysisMessages) ? latestCtx.analysisMessages : []),
+            {
+              id: `a-init-${Date.now()}`,
+              role: 'assistant',
+              text: `${result.reply || result.summary || `Generated ${finalTasks.length} tasks across your team.`}\n\nTell me here what should be modified (assignee, priority, target date, official deadline, effort, or splitting a task).`
+            }
+          ].slice(-20)
+
+          const nextCtx = {
+            ...latestCtx,
+            contributionDoc: updatedDoc,
+            extractedFacts: result.extractedFacts || latestCtx.extractedFacts || null,
+            planValidation: result.validation || null,
+            distributedTasks: finalTasks,
+            analysisSummary: result.summary || '',
+            analysisInteractionId: result.interactionId || null,
+            analysisMessages: nextMessages,
+            analysisStatus: 'ready',
+            analysisError: '',
+            analyzedDocFingerprint: finalFingerprint
+          }
+
+          this.contexts[targetId] = nextCtx
+          writeAnalysisContext(this.currentStorageScope(), targetId, nextCtx)
+
+          // Persist recovered PDF/DOCX text into Supabase knowledge base if newly extracted
+          if (!isDemoMode && /^[0-9a-f-]{36}$/i.test(targetId) && result?.extractedDocumentText) {
+            supabase
+              .from('project_knowledge_documents')
+              .upsert(
+                {
+                  project_id: targetId,
+                  source_type: 'rubric_brief',
+                  source_id: updatedDoc.fileName || 'brief',
+                  title: `Assignment Brief / Rubric: ${updatedDoc.fileName || 'Pasted Brief'}`,
+                  content: String(updatedDoc.content || '').slice(0, 36000),
+                  content_hash: finalFingerprint.slice(0, 64)
+                },
+                { onConflict: 'project_id,source_type,source_id' }
+              )
+              .then(() => {})
+              .catch(() => {})
+          }
+
+          // Only mutate live reactive state if user is STILL viewing `targetId`
+          if (this.selected === targetId) {
+            this.contributionDoc = updatedDoc
+            this.extractedFacts = nextCtx.extractedFacts
+            this.planValidation = nextCtx.planValidation
+            this.distributedTasks = nextCtx.distributedTasks
+            this.analysisSummary = nextCtx.analysisSummary
+            this.analysisInteractionId = nextCtx.analysisInteractionId
+            this.analysisMessages = nextCtx.analysisMessages
+            this.analysisStatus = 'ready'
+            this.analysisError = ''
+            this.analyzedDocFingerprint = finalFingerprint
+          }
+
+          return result
+        } catch (err) {
+          const errMsg = err?.message || 'Failed to analyze document with ILMU AI.'
+          if (this.selected === targetId) {
+            this.analysisStatus = 'error'
+            this.analysisError = errMsg
+          }
+          throw err
+        } finally {
+          _inFlightDocumentAnalysis.delete(inFlightKey)
+        }
+      })()
+
+      _inFlightDocumentAnalysis.set(inFlightKey, taskPromise)
+      return taskPromise
     },
     addDistributedTask() {
       const owner = this.teamWithInvites[this.distributedTasks.length % this.teamWithInvites.length]?.name || 'You'
@@ -3066,16 +3537,24 @@ export const useProjectStore = defineStore('project', {
     removeDistributedTask(id) {
       this.distributedTasks = this.distributedTasks.filter((t) => t.id !== id)
     },
-    async applyDistributedTasksToProject() {
+    async applyDistributedTasksToProject({ mode = 'replace' } = {}) {
       if (!this.distributedTasks.length) return
       // Mark the project onboarded synchronously: route guards and tests may
       // read the flag before the async persistence steps settle.
       if (this.project) this.project.onboarded = true
       this.overviewStage = 'dashboard'
       this.overviewStages[this.selected] = 'dashboard'
-      // Replace only this project's tasks: AI-generated tasks must never mix
-      // with demo data, and demo tasks must not override generated ones.
-      const mapped = this.distributedTasks.map((t, i) => {
+      const isMerge = mode === 'merge'
+      const existingForProject = this.tasks.filter((t) => t.project === this.selected)
+      const preservedExisting = isMerge ? existingForProject : []
+      const preservedTitles = new Set(preservedExisting.map((t) => String(t.title || '').trim().toLowerCase()))
+
+      // Replace only this project's tasks (or merge non-duplicate tasks when mode === 'merge')
+      const sourceToInsert = isMerge
+        ? this.distributedTasks.filter((t) => !preservedTitles.has(String(t.title || '').trim().toLowerCase()))
+        : this.distributedTasks
+
+      const mapped = sourceToInsert.map((t, i) => {
         const est = parseEffortHours(t.estimatedHours ?? t.effort, 2)
         const targetDate = isDateOnly(t.targetDate) ? t.targetDate : ''
         return {
@@ -3102,21 +3581,25 @@ export const useProjectStore = defineStore('project', {
         }
       })
       if (isDemoMode) {
-        const remaining = this.tasks.filter((t) => t.project !== this.selected)
-        this.tasks = [...remaining, ...mapped]
+        const otherProjects = this.tasks.filter((t) => t.project !== this.selected)
+        this.tasks = [...otherProjects, ...preservedExisting, ...mapped]
       } else {
-        const { error: deleteErr } = await supabase.from('tasks').delete().eq('project_id', this.selected)
-        if (deleteErr) { this.notify(dbError('replace the previous tasks')); return }
-        let { error } = await supabase.from('tasks').insert(
-          mapped.map((t) => ({ project_id: this.selected, ...taskToDb(t, this.memberByName) }))
-        )
-        if (error && isMissingColumnError(error)) {
-          const retry = await supabase.from('tasks').insert(
-            mapped.map((t) => ({ project_id: this.selected, ...taskToDb(t, this.memberByName, { includePlanning: false }) }))
-          )
-          error = retry.error
+        if (!isMerge) {
+          const { error: deleteErr } = await supabase.from('tasks').delete().eq('project_id', this.selected)
+          if (deleteErr) { this.notify(dbError('replace the previous tasks')); return }
         }
-        if (error) { this.notify(dbError('save the distributed tasks')); return }
+        if (mapped.length) {
+          let { error } = await supabase.from('tasks').insert(
+            mapped.map((t) => ({ project_id: this.selected, ...taskToDb(t, this.memberByName) }))
+          )
+          if (error && isMissingColumnError(error)) {
+            const retry = await supabase.from('tasks').insert(
+              mapped.map((t) => ({ project_id: this.selected, ...taskToDb(t, this.memberByName, { includePlanning: false }) }))
+            )
+            error = retry.error
+          }
+          if (error) { this.notify(dbError('save the distributed tasks')); return }
+        }
         const { data } = await supabase.from('tasks').select('*').eq('project_id', this.selected)
         if (data) {
           this.tasks = data.map((row) => {
@@ -3131,6 +3614,7 @@ export const useProjectStore = defineStore('project', {
           })
         }
       }
+      this.persistProjectAnalysisContext(this.selected)
       const calendar = useCalendarStore()
       const projectEvents = calendar.events.filter((e) => e.project === this.selected && !e.id.startsWith('ai-task-'))
       // Tasks with validated AI working sessions or explicit user allocations keep those windows;
