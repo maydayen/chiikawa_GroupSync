@@ -15,6 +15,7 @@ import { useAuthStore } from './stores/auth'
 import { useThemeStore } from './stores/theme'
 import { renderMarkdown } from './utils/markdown'
 import Icon from './components/Icon.vue'
+import ConfirmModal from './components/ConfirmModal.vue'
 import Otter from './components/Otter.vue'
 import SynkitaLogo from './components/SynkitaLogo.vue'
 import ProjectSwitcher from './components/ProjectSwitcher.vue'
@@ -529,10 +530,20 @@ async function confirmDeleteTeam(ws) {
   }
 }
 
-async function confirmRemoveMember(member) {
+// Remove-member confirmation modal state (reusable ConfirmModal)
+const removeMemberModal = ref({ open: false, member: null })
+function confirmRemoveMember(member) {
+  if (!activeTeamWorkspace.value || !member) return
+  removeMemberModal.value = { open: true, member }
+}
+function closeRemoveMemberModal() {
+  removeMemberModal.value = { open: false, member: null }
+}
+async function executeRemoveMember() {
   const ws = activeTeamWorkspace.value
+  const member = removeMemberModal.value.member
+  closeRemoveMemberModal()
   if (!ws || !member) return
-  if (!window.confirm(`Remove ${member.name} (${member.email || 'member'}) from "${ws.name}"?`)) return
   const ok = await store.removeWorkspaceMember({ workspaceId: ws.id, memberKey: member.email || member.id })
   if (ok) store.notify(`Removed ${member.name} from "${ws.name}".`)
 }
@@ -1285,6 +1296,20 @@ async function leave() {
         </div>
       </div>
     </div>
+
+    <!-- Reusable confirmation modal (Remove member) -->
+    <ConfirmModal
+      :open="removeMemberModal.open"
+      title="Remove member?"
+      confirm-label="Remove member"
+      confirm-icon="Trash2"
+      @close="closeRemoveMemberModal"
+      @confirm="executeRemoveMember"
+    >
+      Are you sure you want to remove
+      <strong>{{ removeMemberModal.member?.name }}</strong> from this workspace?
+      They will lose access to shared tasks, schedules, and budgets.
+    </ConfirmModal>
   </div>
 </template>
 
