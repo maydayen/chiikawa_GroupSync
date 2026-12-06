@@ -710,7 +710,7 @@ const priorityClass = (p) =>
 
     <!-- MIDDLE ROW: 3 equal columns — Weekly schedule | Project tasks | Syncy assistant -->
     <div class="working-desk desk-grid">
-      <!-- COLUMN 2: Project tasks (+ resources beneath) -->
+      <!-- COLUMN 1: Project tasks (+ resources beneath) -->
       <div class="desk-left-col">
         <section ref="tasksSectionRef" class="desk-tasks" aria-label="Project tasks">
           <header class="desk-section-head desk-tasks-head">
@@ -923,52 +923,7 @@ const priorityClass = (p) =>
         </section>
       </div>
 
-      <!-- COLUMN 3: Syncy assistant card (vertical, insight + quick actions) -->
-      <aside class="desk-syncy" aria-label="Syncy assistant">
-        <header class="desk-section-head syncy-head">
-          <div class="syncy-title-wrap">
-            <h2>Syncy</h2>
-            <p class="syncy-sub">Your project companion</p>
-          </div>
-          <div class="syncy-avatar"><Otter :state="s.mood" /></div>
-        </header>
-
-        <div class="syncy-insight" :class="{ 'is-alert': s.late.length > 0, 'is-success': s.mood === 'success' }">
-          <p class="syncy-insight-text">
-            <strong>{{ s.late.length ? 'Needs a quick check-in:' : s.mood === 'success' ? 'Everything is wrapped up:' : 'Looking steady:' }}</strong>
-            {{
-              s.late.length
-                ? `${s.late[0].owner} has a task past its due date.`
-                : s.mood === 'success'
-                  ? 'All project tasks are complete. Great teamwork!'
-                  : 'No overdue tasks — your team has room to focus.'
-            }}
-          </p>
-        </div>
-
-        <div class="syncy-quick-actions" aria-label="Quick actions">
-          <button type="button" class="syncy-action-chip" :disabled="!s.late.length" @click="openSyncyLateTask">
-            <Icon name="AlertTriangle" :size="13" />Review overdue
-          </button>
-          <RouterLink to="/distribution?stage=analysis" class="syncy-action-chip">
-            <Icon name="Scale" :size="13" />Balance workload
-          </RouterLink>
-          <RouterLink :to="{ path: '/meetings', query: { date: s.today } }" class="syncy-action-chip">
-            <Icon name="CalendarClock" :size="13" />Plan today's schedule
-          </RouterLink>
-          <RouterLink :to="{ path: '/distribution', query: { stage: 'analysis' } }" class="syncy-action-chip">
-            <Icon name="CalendarX2" :size="13" />Check deadlines
-          </RouterLink>
-        </div>
-
-        <div class="syncy-footer">
-          <RouterLink to="/assistant" class="button primary syncy-open-btn">
-            <Icon name="Sparkles" :size="14" />Open Syncy
-          </RouterLink>
-        </div>
-      </aside>
-
-      <!-- COLUMN 1: Weekly schedule -->
+      <!-- COLUMN 2: Weekly schedule -->
       <section class="desk-schedule" aria-label="Weekly schedule">
         <header class="desk-section-head schedule-head">
           <div class="schedule-title-wrap">
@@ -1109,6 +1064,28 @@ const priorityClass = (p) =>
         </div>
       </section>
     </div>
+
+      <!-- COLUMN 3: Syncy assistant card (minimal, centered) -->
+      <aside class="desk-syncy" aria-label="Syncy assistant">
+        <div class="syncy-avatar"><Otter :state="s.mood" /></div>
+
+        <div class="syncy-insight" :class="{ 'is-alert': s.late.length > 0, 'is-success': s.mood === 'success' }">
+          <strong class="syncy-insight-head">{{ s.late.length ? 'Needs a quick check-in:' : s.mood === 'success' ? 'Everything is wrapped up:' : 'Looking steady:' }}</strong>
+          <p class="syncy-insight-text">
+            {{
+              s.late.length
+                ? `${s.late[0].owner} has a task past its due date.`
+                : s.mood === 'success'
+                  ? 'All project tasks are complete. Great teamwork!'
+                  : 'No overdue tasks — your team has room to focus.'
+            }}
+          </p>
+        </div>
+
+        <RouterLink to="/assistant" class="button primary syncy-open-btn">
+          <Icon name="Sparkles" :size="14" />Open Syncy
+        </RouterLink>
+      </aside>
 
     <!-- FULL-WIDTH BOTTOM STRIP: Team contributions -->
     <section class="desk-contributions" aria-label="Team contributions">
