@@ -3,6 +3,7 @@ import { computed, onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { useGithubStore } from '../../stores/github'
 import { useProjectStore } from '../../stores/project'
+import { buildMemberWorkSummary } from '../../stores/githubAnalytics'
 import Icon from '../../components/Icon.vue'
 import './github.css'
 
@@ -129,6 +130,16 @@ const prStatusBreakdown = computed(() => {
     { label: 'Closed', count: counts.Closed, pct: (counts.Closed / total) * 100, color: '#64748b' }
   ]
 })
+
+const memberWorkSummary = computed(() =>
+  buildMemberWorkSummary({
+    memberStats: g.memberStats,
+    moduleRecords: g.moduleRecords,
+    commits: g.current.commits,
+    members: s.members,
+    aliases: g.current.memberAliases
+  })
+)
 
 const filteredCommits = computed(() => {
   const q = commitQuery.value.trim().toLowerCase()
@@ -594,6 +605,35 @@ onMounted(() => {
                 <i :style="{ background: seg.color }"></i>
                 {{ seg.label }} ({{ seg.count }})
               </span>
+            </div>
+
+            <div v-if="memberWorkSummary.length" class="gh-pr-work-summary">
+              <div class="gh-pr-work-heading">
+                <h3>Who worked on what</h3>
+                <small>Modules &amp; GitHub commits</small>
+              </div>
+              <div
+                v-for="row in memberWorkSummary"
+                :key="row.memberName"
+                class="gh-work-row"
+                @click="selectedMemberName = row.memberName"
+              >
+                <div class="gh-module-row-top">
+                  <span class="gh-work-person">
+                    <i class="gh-work-dot" :style="{ background: row.color }"></i>
+                    {{ row.memberName }}
+                  </span>
+                  <small>{{ row.commits }} commits · {{ row.filesModified }} files</small>
+                </div>
+                <div v-if="row.modules.length" class="gh-chip-wrap">
+                  <span v-for="mod in row.modules" :key="mod.module" class="gh-mini-pill">
+                    {{ mod.module }} ({{ mod.filesTouched }})
+                  </span>
+                </div>
+                <p v-if="row.summary" class="gh-work-items">
+                  {{ row.summary }}
+                </p>
+              </div>
             </div>
           </section>
 
