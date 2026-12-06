@@ -290,6 +290,22 @@ const workspaceInviting = ref(false)
 const newWorkspaceName = ref('')
 
 const joinedWorkspaces = computed(() => store.joinedWorkspaces)
+
+// Sidebar "Your team" list: collapsed shows the first 3 workspaces, but the
+// active one is always promoted so it is never hidden behind Show more.
+const WORKSPACE_CAP = 3
+const showAllWorkspaces = ref(false)
+const orderedWorkspaces = computed(() => {
+  const list = joinedWorkspaces.value
+  if (showAllWorkspaces.value) return list
+  const activeIdx = list.findIndex((w) => w.linkedProjectId === store.selected)
+  if (activeIdx > WORKSPACE_CAP - 1) {
+    const active = list[activeIdx]
+    return [active, ...list.slice(0, activeIdx), ...list.slice(activeIdx + 1)].slice(0, WORKSPACE_CAP)
+  }
+  return list.slice(0, WORKSPACE_CAP)
+})
+const hiddenWorkspaceCount = computed(() => Math.max(0, joinedWorkspaces.value.length - orderedWorkspaces.value.length))
 const activeTeamWorkspace = computed(() => {
   const list = joinedWorkspaces.value
   return list.find((w) => w.id === selectedWorkspaceId.value) || list[0] || null
@@ -653,7 +669,7 @@ async function leave() {
         <div v-if="!sidebarCollapsed" class="team-manage">
           <div v-if="joinedWorkspaces.length" class="sidebar-team-list" role="list" aria-label="Created and joined teams">
             <button
-              v-for="ws in joinedWorkspaces"
+              v-for="ws in orderedWorkspaces"
               :key="ws.id"
               type="button"
               role="listitem"
@@ -668,6 +684,16 @@ async function leave() {
             </button>
           </div>
           <p v-else class="sidebar-team-empty">No created teams yet</p>
+          <button
+            v-if="hiddenWorkspaceCount > 0"
+            type="button"
+            class="sidebar-help sidebar-show-more"
+            :aria-expanded="showAllWorkspaces"
+            @click="showAllWorkspaces = !showAllWorkspaces"
+          >
+            <Icon :name="showAllWorkspaces ? 'ChevronUp' : 'ChevronDown'" :size="14" />
+            <span class="sidebar-label">{{ showAllWorkspaces ? 'Show less' : `Show more (${hiddenWorkspaceCount})` }}</span>
+          </button>
           <button type="button" class="sidebar-help" @click="openWorkspaceManager()">
             <Icon name="Plus" :size="15" />
             <span class="sidebar-label">Create team</span>
