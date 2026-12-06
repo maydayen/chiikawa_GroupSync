@@ -676,7 +676,7 @@ async function leave() {
       </nav>
 
       <div class="sidebar-secondary">
-        <p class="workspace-label">Your team</p>
+        <p class="workspace-label">MY TEAM</p>
         <div
           class="sidebar-people"
           :title="sidebarCollapsed ? `${store.teamWithInvites.length} team members` : undefined"
@@ -695,6 +695,7 @@ async function leave() {
           }}<template v-if="store.invites.length"> · {{ store.invites.length }} invited</template> · Shared space
         </span>
         <div v-if="!sidebarCollapsed" class="team-manage">
+          <p class="workspace-label sidebar-team-section-label">TEAM WORKSPACE</p>
           <div v-if="joinedWorkspaces.length" class="sidebar-team-list" role="list" aria-label="Created and joined teams">
             <button
               v-for="ws in orderedWorkspaces"
