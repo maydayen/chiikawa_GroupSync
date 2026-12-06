@@ -18,6 +18,12 @@ import {
   normalizeAllocationProposal,
   runTaskDistributionAssistant
 } from '../server/taskDistribution.js'
+import {
+  parseDurationHoursStrict,
+  buildTaskDistributionReportContext,
+  generateTaskDistributionReport
+} from '../server/taskDistributionReport.js'
+import { buildTaskDistributionReportHtml } from '../src/utils/taskDistributionReportPdf.js'
 import { useAskSyncyStore } from '../src/stores/askSyncy.js'
 import { useProjectStore } from '../src/stores/project.js'
 import { renderMarkdown } from '../src/utils/markdown.js'
@@ -165,10 +171,13 @@ test('Task Distribution asks for missing details when no tasks or requirements e
   setActivePinia(createPinia())
   const projectStore = useProjectStore()
   const askStore = useAskSyncyStore()
-  const pid = projectStore.selected
-  const initialCount = projectStore.projectTasks.length
+  // Seed first-generated tasks onto the project before redistributing via Ask Syncy
+  projectStore.selected = 'campus'
+  await projectStore.addTask({ title: 'First Generated Old Task', owner: 'Alice', priority: 'Low', due: '2026-12-07' })
+  const countBeforeConfirm = projectStore.projectTasks.length
+  assert.ok(projectStore.projectTasks.some(t => t.title === 'First Generated Old Task'))
 
-  askStore.messagesByProject[pid] = [{
+  askStore.messagesByProject['campus'] = [{
     id: 'msg-1',
     role: 'assistant',
     intent: INTENTS.TASK_DISTRIBUTION,
@@ -177,30 +186,32 @@ test('Task Distribution asks for missing details when no tasks or requirements e
     proposal: {
       ...proposal,
       allocations: [
-        { id: 'x1', title: 'New QA Verification', owner: projectStore.members[0].name, priority: 'High', effort: '2h', due: '2026-12-09', reason: 'Needs final check' }
+        { id: 'x1', title: 'New QA Verification', owner: projectStore.members[0]?.name || 'You', priority: 'High', effort: '2h', due: '2026-12-09', reason: 'Needs final check' }
       ]
     }
   }]
 
   // Before confirmation: untouched
-  assert.equal(projectStore.projectTasks.length, initialCount)
+  assert.equal(projectStore.projectTasks.length, countBeforeConfirm)
 
-  // Confirm -> persists into tasks
-  const confirmed = await askStore.confirmProposal({ projectId: pid, msgId: 'msg-1', projectStore })
+  // Confirm -> deletes superseded/previous first-generated tasks and keeps ONLY finalized allocations
+  const confirmed = await askStore.confirmProposal({ projectId: 'campus', msgId: 'msg-1', projectStore })
   assert.equal(confirmed, true)
-  assert.equal(askStore.messagesByProject[pid][0].proposal.status, 'confirmed')
-  assert.equal(projectStore.projectTasks.length, initialCount + 1)
-  assert.ok(projectStore.projectTasks.some(t => t.title === 'New QA Verification'))
+  assert.equal(askStore.messagesByProject['campus'][0].proposal.status, 'confirmed')
+  assert.equal(projectStore.projectTasks.length, 1)
+  assert.equal(projectStore.distributedTasks.length, 1)
+  assert.equal(projectStore.projectTasks[0].title, 'New QA Verification')
+  assert.ok(!projectStore.projectTasks.some(t => t.title === 'First Generated Old Task'))
 
   // Discard -> status updates and tasks remain untouched
-  askStore.messagesByProject[pid].push({
+  askStore.messagesByProject['campus'].push({
     id: 'msg-2',
     role: 'assistant',
     text: 'Proposal 2',
     proposal: { status: 'pending', allocations: [{ id: 'x2', title: 'Should not be added', owner: 'You' }] }
   })
-  askStore.discardProposal({ projectId: pid, msgId: 'msg-2' })
-  assert.equal(askStore.messagesByProject[pid][1].proposal.status, 'discarded')
+  askStore.discardProposal({ projectId: 'campus', msgId: 'msg-2' })
+  assert.equal(askStore.messagesByProject['campus'][1].proposal.status, 'discarded')
   assert.ok(!projectStore.projectTasks.some(t => t.title === 'Should not be added'))
 })
 
@@ -210,4 +221,117 @@ test('renderMarkdown escapes HTML and renders tables cleanly', () => {
   assert.match(html, /<table class="md-table">/)
   assert.match(html, /<strong>6h<\/strong>/)
   assert.ok(!html.includes('<script>'))
+})
+
+// ===== AI Task Distribution Report Generator Tests =====
+test('parseDurationHoursStrict parses valid durations and never invents missing estimates', () => {
+  assert.deepEqual(parseDurationHoursStrict('4h'), { hours: 4, provided: true, unitNote: '4h' })
+  assert.deepEqual(parseDurationHoursStrict('1.5d'), { hours: 9, provided: true, unitNote: '1.5d (9h)' })
+  assert.deepEqual(parseDurationHoursStrict('30m'), { hours: 0.5, provided: true, unitNote: '30m' })
+  assert.equal(parseDurationHoursStrict('').provided, false)
+  assert.equal(parseDurationHoursStrict('Not specified').hours, 0)
+  assert.equal(parseDurationHoursStrict('Not specified').provided, false)
+})
+
+test('Task Distribution Report builds all 9 sections, flags missing info without fabrication, distinguishes proposal vs confirmed, and exports PDF HTML', async () => {
+  assert.equal(classifyIntentDeterministic('Generate a task distribution report').intent, INTENTS.TASK_DISTRIBUTION)
+
+  const workspace = {
+    today: '2026-12-06',
+    project: { id: 'p-rep', name: 'Smart Grid <Lab>', course: 'SKEE3732', due: 'TBD' },
+    members: [
+      { id: 'u1', name: 'Alice', role: 'Frontend', skills: ['Vue', 'CSS'] },
+      { id: 'u2', name: 'Bob', role: 'member', skills: [] } // Missing skills & availability
+    ],
+    tasks: [
+      { id: 't1', title: 'Build UI Dashboard', owner: 'Alice', status: 'In progress', priority: 'High', due: '2026-12-08', effort: '4h' }
+    ],
+    availability: [
+      { id: 'av1', member: 'Alice', date: '2026-12-08', start: '09:00', end: '12:00', kind: 'busy', note: 'Exam' }
+    ],
+    rubric: { fileName: '', content: '' }
+  }
+
+  const proposal = {
+    status: 'pending',
+    allocations: [
+      {
+        id: 't1',
+        title: 'Build UI Dashboard',
+        owner: 'Alice',
+        initialOwner: 'Alice',
+        priority: 'High',
+        due: '2026-12-08',
+        effort: '4h',
+        sourceEffort: '4h',
+        requiredSkills: ['Vue'],
+        reason: 'Matches Alice Vue skillset'
+      },
+      {
+        id: 't2',
+        title: 'Hardware Testing',
+        owner: 'Bob',
+        initialOwner: 'Alice',
+        editedByUser: true,
+        priority: 'Medium',
+        due: '',
+        effort: 'Not specified',
+        requiredSkills: ['Oscilloscope'],
+        reason: 'Reassigned to balance workload'
+      }
+    ],
+    recommendations: ['Confirm missing task duration for Hardware Testing.']
+  }
+
+  const ctx = buildTaskDistributionReportContext({ snapshot: workspace, proposal, workspace, generatedBy: 'Alice' })
+
+  // Workload strictly sums actual duration (4h) without fabricating missing duration (0h)
+  assert.equal(ctx.workload.totalHours, 4)
+  assert.equal(ctx.workload.explicitDurationTasks, 1)
+  assert.equal(ctx.workload.missingDurationCount, 1)
+
+  // Missing info flags exact gaps without fabrication
+  assert.ok(ctx.missingInformation.some(m => m.includes('deadline')))
+  assert.ok(ctx.missingInformation.some(m => m.includes('Bob')))
+  assert.ok(ctx.missingInformation.some(m => m.includes('Hardware Testing')))
+
+  // Distinguishes AI recommendation vs User-Modified before confirmation
+  assert.match(ctx.allocations[0].assignmentState, /AI Recommendation/i)
+  assert.match(ctx.allocations[1].assignmentState, /User-Modified/i)
+
+  // Skill check flags Bob's missing skills without guessing
+  assert.match(ctx.skillMatching.rows[1].matchStatus, /not recorded/i)
+
+  // Generate full report (deterministic offline fallback without Gemini key)
+  const report = await generateTaskDistributionReport({ proposal, projectId: 'p-rep', workspace, generatedBy: 'Alice' })
+  assert.ok(report.narratives.executiveSummary.length > 20)
+  assert.equal(report.meta.approvalStatus, 'pending')
+
+  // PDF HTML includes all 9 sections, SVG charts, and escapes project name XSS
+  const pdfHtml = buildTaskDistributionReportHtml(report)
+  assert.ok(!pdfHtml.includes('<Lab>'))
+  assert.ok(pdfHtml.includes('&lt;Lab&gt;'))
+  for (let n = 1; n <= 9; n++) {
+    assert.ok(pdfHtml.includes(`<h2>${n}. `), `Missing section ${n} in PDF HTML`)
+  }
+  assert.match(pdfHtml, /<svg[^>]+aria-label="Workload distribution bar chart"/)
+
+  // Store synchronization: confirming proposal marks linked report as confirmed
+  setActivePinia(createPinia())
+  const projectStore = useProjectStore()
+  const askStore = useAskSyncyStore()
+  const pid = projectStore.selected
+  report.sourceMsgId = 'msg-rep-1'
+  askStore.messagesByProject[pid] = [{
+    id: 'msg-rep-1',
+    role: 'assistant',
+    text: 'Allocation proposal',
+    proposal: { ...proposal, reportId: report.id }
+  }]
+  askStore.reportsByProject[pid] = [report]
+
+  const ok = await askStore.confirmProposal({ projectId: pid, msgId: 'msg-rep-1', projectStore })
+  assert.equal(ok, true)
+  assert.equal(askStore.reportsByProject[pid][0].meta.approvalStatus, 'confirmed')
+  assert.match(askStore.reportsByProject[pid][0].allocations[0].assignmentState, /^Confirmed/)
 })

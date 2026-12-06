@@ -1,20 +1,26 @@
 <script setup>
-import {onMounted, ref, watch} from 'vue'
+import {computed, onMounted, ref, watch} from 'vue'
 import {useRoute, useRouter} from 'vue-router'
 import Otter from '../../components/Otter.vue'
 import Panel from '../../components/Panel.vue'
 import Icon from '../../components/Icon.vue'
+import TaskDistributionReportBody from '../../components/TaskDistributionReportBody.vue'
+import TaskDistributionReportModal from '../../components/TaskDistributionReportModal.vue'
 import GithubDashboard from './GithubDashboard.vue'
 import GdocsDashboard from './GdocsDashboard.vue'
 import {useProjectStore} from '../../stores/project'
 import {useCalendarStore} from '../../stores/calendar'
+import {useAvailabilityStore} from '../../stores/availability'
+import {useMeetingsStore} from '../../stores/meetings'
 import {useGithubStore} from '../../stores/github'
 import {useGdocsStore} from '../../stores/gdocs'
+import {useAskSyncyStore} from '../../stores/askSyncy'
 import {taskCodeFor} from '../../stores/githubAnalytics'
 import {fetchProjectSignals, requestNudgeDraft, requestProgressSummary, refineTasksInConversation, requestOverallProjectReport} from '../../services/gemini'
+import {printTaskDistributionReportPdf} from '../../utils/taskDistributionReportPdf'
 import {shiftDay} from '../meetings/calendar'
 import './assistant.css'
-const s=useProjectStore(),calendar=useCalendarStore(),githubStore=useGithubStore(),gdocsStore=useGdocsStore(),route=useRoute(),router=useRouter()
+const s=useProjectStore(),calendar=useCalendarStore(),availabilityStore=useAvailabilityStore(),meetingsStore=useMeetingsStore(),githubStore=useGithubStore(),gdocsStore=useGdocsStore(),askSyncy=useAskSyncyStore(),route=useRoute(),router=useRouter()
 const activeSection=ref(route.query.tab==='github'?'github':route.query.tab==='docs'?'docs':'assistant')
 watch(()=>route.query.tab,tab=>{if(tab==='github')activeSection.value='github';else if(tab==='docs')activeSection.value='docs';else if(tab==='assistant')activeSection.value='assistant'})
 function selectSection(section){activeSection.value=section;router.replace({path:'/assistant',query:section==='assistant'?{}:{tab:section}})}
@@ -97,6 +103,14 @@ const linkInput=ref(''),linkType=ref('auto'),linkError=ref(''),linkBusy=ref(fals
 onMounted(()=>{
  githubStore.checkAccountStatus()
  gdocsStore.checkAccountStatus()
+ askSyncy.loadHistory(s.selected)
+ askSyncy.loadReportHistory(s.selected)
+})
+watch(()=>s.selected,(pid)=>{
+ if(pid){
+  askSyncy.loadHistory(pid)
+  askSyncy.loadReportHistory(pid)
+ }
 })
 async function submitUploadedLink(){
  const url=linkInput.value.trim()
@@ -122,7 +136,109 @@ async function submitUploadedLink(){
 }
 
 /* Overall Project & Task Distribution Report */
+const reportTab=ref('overall')
 const reportLoading=ref(false),reportError=ref(''),overallReport=ref(null)
+
+/* AI Task Distribution Report inside "Generate formal report" */
+const selectedTdReportId=ref('')
+const draftProposalEdits=ref([])
+const tdAiBusy=computed(()=>askSyncy.loading)
+const tdReportLoading=computed(()=>askSyncy.reportLoading)
+const tdReportError=computed(()=>askSyncy.reportError||askSyncy.error)
+const tdReports=computed(()=>askSyncy.reportsFor(s.selected))
+const latestProposalMsg=computed(()=>askSyncy.latestProposalMessageFor(s.selected))
+const activeModalTdReport=computed(()=>askSyncy.activeReportFor(s.selected))
+const selectedTdReport=computed(()=>{
+ return tdReports.value.find(r=>r.id===selectedTdReportId.value)||tdReports.value[0]||null
+})
+
+function syncDraftEdits(){
+ if(latestProposalMsg.value?.proposal?.allocations?.length){
+  draftProposalEdits.value=latestProposalMsg.value.proposal.allocations
+  return
+ }
+ const baseTasks=s.distributedTasks.length?s.distributedTasks:s.projectTasks
+ draftProposalEdits.value=baseTasks.map((t,idx)=>({
+  id:String(t.id||`td-${idx+1}`),
+  title:t.title,
+  description:t.description||'',
+  owner:t.owner||s.members[0]?.name||'Unassigned',
+  initialOwner:t.owner||s.members[0]?.name||'Unassigned',
+  previousOwner:t.owner||'Unassigned',
+  isExistingTask:Boolean(s.projectTasks.some(pt=>pt.id===t.id||pt.title===t.title)),
+  priority:t.priority||'Medium',
+  due:t.due||'',
+  effort:t.effort||'Not specified',
+  sourceEffort:t.effort||'',
+  reason:s.distributedTasks.length?'From Task Distribution workspace draft':'Confirmed project board assignment'
+ }))
+}
+watch(()=>[s.selected,latestProposalMsg.value,s.distributedTasks.length,s.projectTasks.length],syncDraftEdits,{immediate:true})
+
+const tdSourceMode=computed(()=>{
+ if(latestProposalMsg.value?.proposal?.status==='confirmed')return 'Confirmed AI Allocation'
+ if(latestProposalMsg.value?.proposal)return 'AI Recommendation (Pending Confirmation)'
+ if(s.distributedTasks.length)return 'Task Distribution Draft'
+ return 'Confirmed Board Tasks'
+})
+
+async function runAiDistributionForReport(){
+ if(askSyncy.loading)return
+ await askSyncy.sendMessage({
+  message:'Recommend a balanced task distribution across our team members based on skills, workload, deadlines, and availability.',
+  projectStore:s,
+  calendarStore:calendar,
+  availabilityStore,
+  meetingsStore,
+  githubStore,
+  gdocsStore
+ })
+ syncDraftEdits()
+}
+
+async function generateTdReport(){
+ if(askSyncy.reportLoading)return
+ const msg=latestProposalMsg.value
+ const proposalOverride=msg?null:{
+  status:s.distributedTasks.length?'pending':'confirmed',
+  allocations:draftProposalEdits.value
+ }
+ const rep=await askSyncy.generateDistributionReport({
+  projectId:s.selected,
+  msgId:msg?.id||null,
+  proposalOverride,
+  projectStore:s,
+  calendarStore:calendar,
+  availabilityStore,
+  meetingsStore,
+  githubStore,
+  gdocsStore
+ })
+ if(rep){
+  selectedTdReportId.value=rep.id
+  askSyncy.closeReportPreview()
+  s.notify('AI Task Distribution Report generated and saved to history.')
+ }
+}
+
+async function confirmTdProposal(){
+ const msg=latestProposalMsg.value
+ if(msg?.proposal?.status==='pending'){
+  await askSyncy.confirmProposal({projectId:s.selected,msgId:msg.id,projectStore:s})
+ }
+}
+
+function previewTdReportModal(){
+ if(selectedTdReport.value){
+  askSyncy.openReportPreview(s.selected,selectedTdReport.value.id)
+ }
+}
+
+function exportTdPdf(){
+ if(selectedTdReport.value){
+  printTaskDistributionReportPdf(selectedTdReport.value)
+ }
+}
 function buildMemberDistributionRows(){
  const ghMap=Object.fromEntries(githubStore.memberStats.map(m=>[m.memberName,m]))
  const gdMap=Object.fromEntries(gdocsStore.memberStats.map(m=>[m.memberName,m]))
@@ -538,99 +654,262 @@ function exportReport(format){
 
  <Panel title="Generate formal report" subtitle="AI analysis of rubrics, task distribution, and uploaded links">
   <div class="overall-report-panel">
-   <div class="overall-report-actions">
-    <button type="button" class="button primary" :disabled="reportLoading" @click="generateOverallReport">
-     <Icon name="Sparkles" :size="15"/>
-     {{reportLoading?'Generating formal report…':'Generate formal AI report'}}
+   <div class="report-mode-tabs" role="tablist" aria-label="Formal report mode">
+    <button
+     type="button"
+     role="tab"
+     :aria-selected="reportTab==='overall'"
+     :class="{active:reportTab==='overall'}"
+     @click="reportTab='overall'"
+    >
+     <Icon name="FileText" :size="14"/>
+     Project &amp; Rubric Report
     </button>
-    <div v-if="overallReport" class="export-btn-group" role="group" aria-label="Export report formats">
-     <button type="button" class="button secondary export-btn" @click="exportReport('pdf')"><Icon name="Printer" :size="14"/>PDF</button>
-     <button type="button" class="button secondary export-btn" @click="exportReport('doc')"><Icon name="FileText" :size="14"/>Word (.doc)</button>
-     <button type="button" class="button secondary export-btn" @click="exportReport('md')"><Icon name="FileText" :size="14"/>Markdown</button>
-     <button type="button" class="button secondary export-btn" @click="exportReport('csv')"><Icon name="FileCode" :size="14"/>CSV</button>
-     <button type="button" class="button secondary export-btn" @click="exportReport('json')"><Icon name="FileCode" :size="14"/>JSON</button>
-    </div>
+    <button
+     type="button"
+     role="tab"
+     :aria-selected="reportTab==='distribution'"
+     :class="{active:reportTab==='distribution'}"
+     @click="reportTab='distribution'"
+    >
+     <Icon name="ListTodo" :size="14"/>
+     AI Task Distribution Report
+     <span v-if="tdReports.length" class="td-tab-count">{{tdReports.length}}</span>
+    </button>
    </div>
 
-   <p v-if="reportError" class="verify-error">{{reportError}}</p>
-
-   <div v-if="overallReport" class="overall-report-content formal-report-sheet">
-    <header class="formal-report-header">
-     <h3>Formal Project &amp; Task Distribution Report</h3>
-     <p>
-      <strong>{{overallReport.snapshot.projectName}}</strong> · {{overallReport.snapshot.course}} · Due {{overallReport.snapshot.due}}
-     </p>
-     <small>
-      Generated {{new Date(overallReport.generatedAt).toLocaleString()}} ·
-      Rubric: {{overallReport.snapshot.rubricInfo?.fileName || (overallReport.snapshot.rubricInfo?.hasContent ? 'Pasted brief' : 'Not attached')}}
-     </small>
-    </header>
-
-    <div class="overall-report-kpis">
-     <div><span>Overall tasks</span><strong>{{overallReport.snapshot.completionPercent}}%</strong></div>
-     <div><span>GitHub</span><strong>{{overallReport.snapshot.githubPercent}}%</strong></div>
-     <div><span>Google Docs</span><strong>{{overallReport.snapshot.gdocsPercent}}%</strong></div>
-     <div><span>Overdue</span><strong>{{overallReport.snapshot.overdueTasks}}</strong></div>
-    </div>
-
-    <div v-if="overallReport.ai" class="overall-report-ai">
-     <div class="overall-ai-block">
-      <span class="badge blue">1. Executive Summary &amp; Overall Performance</span>
-      <p>{{overallReport.ai.executiveSummary}}</p>
-      <p>{{overallReport.ai.overallPerformance}}</p>
-     </div>
-     <div v-if="overallReport.ai.rubricAlignment" class="overall-ai-block">
-      <span class="badge blue">2. Rubric &amp; Requirements Alignment</span>
-      <p>{{overallReport.ai.rubricAlignment.summary}}</p>
-      <p v-if="overallReport.ai.rubricAlignment.coveredAreas?.length"><strong>Covered:</strong> {{overallReport.ai.rubricAlignment.coveredAreas.join('; ')}}</p>
-      <p v-if="overallReport.ai.rubricAlignment.gapsOrRisks?.length"><strong>Gaps / Risks:</strong> {{overallReport.ai.rubricAlignment.gapsOrRisks.join('; ')}}</p>
-     </div>
-     <div class="overall-ai-block">
-      <span class="badge blue">3. Task Distribution Analysis</span>
-      <p>{{overallReport.ai.taskDistributionAnalysis}}</p>
+   <!-- Mode A: Existing Project & Rubric Report -->
+   <template v-if="reportTab==='overall'">
+    <div class="overall-report-actions">
+     <button type="button" class="button primary" :disabled="reportLoading" @click="generateOverallReport">
+      <Icon name="Sparkles" :size="15"/>
+      {{reportLoading?'Generating formal report…':'Generate formal AI report'}}
+     </button>
+     <div v-if="overallReport" class="export-btn-group" role="group" aria-label="Export report formats">
+      <button type="button" class="button secondary export-btn" @click="exportReport('pdf')"><Icon name="Printer" :size="14"/>PDF</button>
+      <button type="button" class="button secondary export-btn" @click="exportReport('doc')"><Icon name="FileText" :size="14"/>Word (.doc)</button>
+      <button type="button" class="button secondary export-btn" @click="exportReport('md')"><Icon name="FileText" :size="14"/>Markdown</button>
+      <button type="button" class="button secondary export-btn" @click="exportReport('csv')"><Icon name="FileCode" :size="14"/>CSV</button>
+      <button type="button" class="button secondary export-btn" @click="exportReport('json')"><Icon name="FileCode" :size="14"/>JSON</button>
      </div>
     </div>
 
-    <div class="table-wrap">
-     <table class="overall-dist-table">
-      <thead>
-       <tr>
-        <th>Member</th>
-        <th>Tasks (Done / Total)</th>
-        <th>Overdue</th>
-        <th>GitHub</th>
-        <th>Docs</th>
-       </tr>
-      </thead>
-      <tbody>
-       <tr v-for="row in overallReport.snapshot.distribution" :key="row.memberName">
-        <td><strong>{{row.memberName}}</strong></td>
-        <td>{{row.completed}} / {{row.assigned}}</td>
-        <td>{{row.overdue}}</td>
-        <td>{{row.githubCommits}} commits</td>
-        <td>{{row.docsRevisions}} rev</td>
-       </tr>
-      </tbody>
-     </table>
+    <p v-if="reportError" class="verify-error">{{reportError}}</p>
+
+    <div v-if="overallReport" class="overall-report-content formal-report-sheet">
+     <header class="formal-report-header">
+      <h3>Formal Project &amp; Task Distribution Report</h3>
+      <p>
+       <strong>{{overallReport.snapshot.projectName}}</strong> · {{overallReport.snapshot.course}} · Due {{overallReport.snapshot.due}}
+      </p>
+      <small>
+       Generated {{new Date(overallReport.generatedAt).toLocaleString()}} ·
+       Rubric: {{overallReport.snapshot.rubricInfo?.fileName || (overallReport.snapshot.rubricInfo?.hasContent ? 'Pasted brief' : 'Not attached')}}
+      </small>
+     </header>
+
+     <div class="overall-report-kpis">
+      <div><span>Overall tasks</span><strong>{{overallReport.snapshot.completionPercent}}%</strong></div>
+      <div><span>GitHub</span><strong>{{overallReport.snapshot.githubPercent}}%</strong></div>
+      <div><span>Google Docs</span><strong>{{overallReport.snapshot.gdocsPercent}}%</strong></div>
+      <div><span>Overdue</span><strong>{{overallReport.snapshot.overdueTasks}}</strong></div>
+     </div>
+
+     <div v-if="overallReport.ai" class="overall-report-ai">
+      <div class="overall-ai-block">
+       <span class="badge blue">1. Executive Summary &amp; Overall Performance</span>
+       <p>{{overallReport.ai.executiveSummary}}</p>
+       <p>{{overallReport.ai.overallPerformance}}</p>
+      </div>
+      <div v-if="overallReport.ai.rubricAlignment" class="overall-ai-block">
+       <span class="badge blue">2. Rubric &amp; Requirements Alignment</span>
+       <p>{{overallReport.ai.rubricAlignment.summary}}</p>
+       <p v-if="overallReport.ai.rubricAlignment.coveredAreas?.length"><strong>Covered:</strong> {{overallReport.ai.rubricAlignment.coveredAreas.join('; ')}}</p>
+       <p v-if="overallReport.ai.rubricAlignment.gapsOrRisks?.length"><strong>Gaps / Risks:</strong> {{overallReport.ai.rubricAlignment.gapsOrRisks.join('; ')}}</p>
+      </div>
+      <div class="overall-ai-block">
+       <span class="badge blue">3. Task Distribution Analysis</span>
+       <p>{{overallReport.ai.taskDistributionAnalysis}}</p>
+      </div>
+     </div>
+
+     <div class="table-wrap">
+      <table class="overall-dist-table">
+       <thead>
+        <tr>
+         <th>Member</th>
+         <th>Tasks (Done / Total)</th>
+         <th>Overdue</th>
+         <th>GitHub</th>
+         <th>Docs</th>
+        </tr>
+       </thead>
+       <tbody>
+        <tr v-for="row in overallReport.snapshot.distribution" :key="row.memberName">
+         <td><strong>{{row.memberName}}</strong></td>
+         <td>{{row.completed}} / {{row.assigned}}</td>
+         <td>{{row.overdue}}</td>
+         <td>{{row.githubCommits}} commits</td>
+         <td>{{row.docsRevisions}} rev</td>
+        </tr>
+       </tbody>
+      </table>
+     </div>
+
+     <div v-if="overallReport.snapshot.uploadedLinks.github.length || overallReport.snapshot.uploadedLinks.googleDocs.length" class="formal-links-summary">
+      <h4>Uploaded links included in analysis</h4>
+      <p v-if="overallReport.snapshot.uploadedLinks.github.length"><strong>GitHub:</strong> {{overallReport.snapshot.uploadedLinks.github.join(', ')}}</p>
+      <p v-if="overallReport.snapshot.uploadedLinks.googleDocs.length"><strong>Google Docs:</strong> {{overallReport.snapshot.uploadedLinks.googleDocs.join(', ')}}</p>
+     </div>
+
+     <div v-if="overallReport.ai?.recommendations?.length" class="overall-ai-recs">
+      <h4>Strategic recommendations</h4>
+      <ul>
+       <li v-for="(rec, idx) in overallReport.ai.recommendations" :key="idx">{{rec}}</li>
+      </ul>
+     </div>
+    </div>
+    <p v-else-if="!reportLoading" class="muted" style="margin:0;font-size:12px;">
+     Generates a formal report using your project rubric/brief, task distribution, and uploaded GitHub &amp; Google Docs links. Export as PDF, Word, Markdown, CSV, or JSON.
+    </p>
+   </template>
+
+   <!-- Mode B: AI Task Distribution Report Generator -->
+   <template v-else>
+    <div class="td-panel-source-row">
+     <span class="td-source-badge">{{tdSourceMode}}</span>
+     <select
+      v-if="tdReports.length > 1"
+      v-model="selectedTdReportId"
+      class="td-history-select"
+      aria-label="Select saved Task Distribution report version"
+     >
+      <option v-for="r in tdReports" :key="r.id" :value="r.id">
+       {{new Date(r.meta?.generatedAt).toLocaleString()}} · {{r.meta?.approvalStatus === 'confirmed' ? 'Approved' : 'Pending'}}
+      </option>
+     </select>
     </div>
 
-    <div v-if="overallReport.snapshot.uploadedLinks.github.length || overallReport.snapshot.uploadedLinks.googleDocs.length" class="formal-links-summary">
-     <h4>Uploaded links included in analysis</h4>
-     <p v-if="overallReport.snapshot.uploadedLinks.github.length"><strong>GitHub:</strong> {{overallReport.snapshot.uploadedLinks.github.join(', ')}}</p>
-     <p v-if="overallReport.snapshot.uploadedLinks.googleDocs.length"><strong>Google Docs:</strong> {{overallReport.snapshot.uploadedLinks.googleDocs.join(', ')}}</p>
+    <div class="overall-report-actions">
+     <div class="export-btn-group">
+      <button type="button" class="button secondary export-btn" :disabled="tdAiBusy" @click="runAiDistributionForReport">
+       <Icon name="Sparkles" :size="14"/>
+       {{tdAiBusy?'Planning with AI…':(latestProposalMsg?'Refresh AI Allocation':'Run AI Allocation')}}
+      </button>
+      <button
+       type="button"
+       class="button primary"
+       :disabled="tdReportLoading || !draftProposalEdits.length"
+       @click="generateTdReport"
+      >
+       <Icon name="FileText" :size="15"/>
+       {{tdReportLoading?'Generating report…':'Generate Task Distribution Report'}}
+      </button>
+      <button
+       v-if="latestProposalMsg?.proposal?.status === 'pending'"
+       type="button"
+       class="button secondary export-btn"
+       @click="confirmTdProposal"
+      >
+       <Icon name="CheckCircle2" :size="14"/>
+       Confirm &amp; Approve
+      </button>
+     </div>
+
+     <div v-if="selectedTdReport" class="export-btn-group">
+      <button type="button" class="button secondary export-btn" @click="previewTdReportModal">
+       <Icon name="Eye" :size="14"/>
+       Preview
+      </button>
+      <button type="button" class="button secondary export-btn" @click="exportTdPdf">
+       <Icon name="Printer" :size="14"/>
+       Export PDF
+      </button>
+     </div>
     </div>
 
-    <div v-if="overallReport.ai?.recommendations?.length" class="overall-ai-recs">
-     <h4>Strategic recommendations</h4>
-     <ul>
-      <li v-for="(rec, idx) in overallReport.ai.recommendations" :key="idx">{{rec}}</li>
-     </ul>
+    <p v-if="tdReportError" class="verify-error">{{tdReportError}}</p>
+
+    <!-- Review & edit allocations before approval or report generation -->
+    <div v-if="draftProposalEdits.length" class="td-review-box">
+     <div class="td-review-head">
+      <strong>Review &amp; Edit Task Allocations ({{draftProposalEdits.length}} tasks)</strong>
+      <small>Review assignments before confirming or generating the report.</small>
+     </div>
+     <div class="table-wrap">
+      <table class="td-review-table">
+       <thead>
+        <tr>
+         <th>Task</th>
+         <th>Assignee</th>
+         <th>Duration</th>
+         <th>Priority</th>
+        </tr>
+       </thead>
+       <tbody>
+        <tr v-for="item in draftProposalEdits" :key="item.id">
+         <td>
+          <strong>{{item.title}}</strong>
+          <small v-if="item.reason" class="td-review-reason">{{item.reason}}</small>
+         </td>
+         <td>
+          <select
+           v-model="item.owner"
+           :disabled="latestProposalMsg?.proposal?.status === 'confirmed'"
+           :aria-label="`Assignee for ${item.title}`"
+           @change="item.editedByUser = true"
+          >
+           <option v-for="m in s.teamWithInvites" :key="m.name" :value="m.name">{{m.name}}</option>
+          </select>
+         </td>
+         <td>
+          <input
+           v-model="item.effort"
+           type="text"
+           :disabled="latestProposalMsg?.proposal?.status === 'confirmed'"
+           :aria-label="`Duration for ${item.title}`"
+           placeholder="Not specified"
+           @change="item.effortEditedByUser = true"
+          />
+         </td>
+         <td>
+          <select
+           v-model="item.priority"
+           :disabled="latestProposalMsg?.proposal?.status === 'confirmed'"
+           :aria-label="`Priority for ${item.title}`"
+           @change="item.editedByUser = true"
+          >
+           <option value="High">High</option>
+           <option value="Medium">Medium</option>
+           <option value="Low">Low</option>
+          </select>
+         </td>
+        </tr>
+       </tbody>
+      </table>
+     </div>
     </div>
-   </div>
-   <p v-else-if="!reportLoading" class="muted" style="margin:0;font-size:12px;">
-    Generates a formal report using your project rubric/brief, task distribution, and uploaded GitHub &amp; Google Docs links. Export as PDF, Word, Markdown, CSV, or JSON.
-   </p>
+    <p v-else class="muted" style="margin:0;font-size:12px;">
+     No tasks or AI distribution proposals found yet. Click <strong>Run AI Allocation</strong> above or ask Syncy to distribute tasks first.
+    </p>
+
+    <div v-if="selectedTdReport" class="overall-report-content formal-report-sheet">
+     <TaskDistributionReportBody :report="selectedTdReport" />
+    </div>
+   </template>
   </div>
  </Panel>
 </div>
+
+<TaskDistributionReportModal
+ v-if="activeModalTdReport"
+ :report="activeModalTdReport"
+ :reports="tdReports"
+ :loading="tdReportLoading"
+ :can-confirm="Boolean(latestProposalMsg && latestProposalMsg.proposal?.status === 'pending')"
+ @close="askSyncy.closeReportPreview()"
+ @selectReport="(id) => { selectedTdReportId = id; askSyncy.openReportPreview(s.selected, id) }"
+ @regenerate="generateTdReport"
+ @confirmProposal="confirmTdProposal"
+/>
 </div></template>

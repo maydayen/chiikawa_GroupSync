@@ -35,6 +35,9 @@ const askSyncy = useAskSyncyStore()
 const syncyChatInput = ref('')
 const syncyChatScroll = ref(null)
 const syncyMessages = computed(() => askSyncy.messagesFor(store.selected))
+const syncyAuditLogs = computed(() => askSyncy.auditLogsFor(store.selected))
+const showActionAudit = ref(false)
+const actionExecutingId = computed(() => askSyncy.actionExecutingId)
 const syncyLoading = computed(() => askSyncy.loading)
 const syncyError = computed(() => askSyncy.error)
 const lastSyncyText = computed(() => askSyncy.lastUserMessage)
@@ -56,6 +59,7 @@ const starterPrompts = {
 function pipelineBadgeLabel(pipeline) {
   if (pipeline === 'rag') return 'RAG · Live Data'
   if (pipeline === 'task_distribution') return 'AI Task Distribution'
+  if (pipeline === 'action_management') return 'Project Action'
   if (pipeline === 'general') return 'General Chat'
   if (pipeline === 'clarification') return 'Clarify'
   return ''
@@ -192,8 +196,29 @@ function openSyncyChat() {
   store.assistantOpen = !store.assistantOpen
   if (store.assistantOpen) {
     if (!syncyMessages.value.length) askSyncy.loadHistory(store.selected)
+    askSyncy.loadActionAuditLogs(store.selected)
     scrollSyncyChat()
   }
+}
+
+async function confirmSyncyAction(msgId) {
+  await askSyncy.executePendingAction({
+    projectId: store.selected,
+    msgId,
+    projectStore: store,
+    calendarStore: calendar,
+    availabilityStore,
+    meetingsStore,
+    githubStore,
+    gdocsStore
+  })
+}
+
+async function cancelSyncyAction(msgId) {
+  await askSyncy.cancelPendingAction({
+    projectId: store.selected,
+    msgId
+  })
 }
 
 function startNewSyncyChat() {
@@ -777,6 +802,17 @@ async function leave() {
           </div>
         </div>
         <div class="syncy-header-actions">
+          <button
+            v-if="syncyAuditLogs.length"
+            type="button"
+            class="icon-button"
+            :class="{ 'is-active': showActionAudit }"
+            title="Action history & audit log"
+            aria-label="Toggle action audit history"
+            @click="showActionAudit = !showActionAudit"
+          >
+            <Icon name="Clock" :size="15" />
+          </button>
           <button type="button" class="icon-button" title="New conversation" aria-label="Start new conversation" @click="startNewSyncyChat">
             <Icon name="Plus" :size="16" />
           </button>
@@ -787,6 +823,21 @@ async function leave() {
       </header>
 
       <div ref="syncyChatScroll" class="analysis-messages">
+        <div v-if="showActionAudit && syncyAuditLogs.length" class="syncy-audit-panel">
+          <div class="syncy-audit-head">
+            <strong>Action Audit Log ({{ syncyAuditLogs.length }})</strong>
+            <button type="button" class="text-link" @click="showActionAudit = false">Hide</button>
+          </div>
+          <div class="syncy-audit-list">
+            <div v-for="log in syncyAuditLogs.slice(0, 10)" :key="log.id" class="syncy-audit-row">
+              <div>
+                <strong>{{ log.summary || log.action_type }}</strong>
+                <small>{{ log.approved_by_name || 'User' }} · {{ new Date(log.executed_at).toLocaleString() }}</small>
+              </div>
+              <span class="syncy-audit-status" :class="`st-${String(log.action_status || '').toLowerCase()}`">{{ log.action_status }}</span>
+            </div>
+          </div>
+        </div>
         <div v-if="!syncyMessages.length && !syncyLoading" class="analysis-chat-empty">
           <Icon name="MessageSquare" :size="20" />
           <p>
@@ -845,10 +896,33 @@ async function leave() {
                   <small v-if="item.availabilityWarning" class="syncy-prop-warn">{{ item.availabilityWarning }}</small>
                 </div>
                 <div class="syncy-prop-controls">
-                  <select v-model="item.owner" :disabled="msg.proposal.status !== 'pending'" :aria-label="`Owner for ${item.title}`">
+                  <select
+                    v-model="item.owner"
+                    :disabled="msg.proposal.status !== 'pending'"
+                    :aria-label="`Owner for ${item.title}`"
+                    @change="item.editedByUser = true"
+                  >
                     <option v-for="m in store.members" :key="m.name" :value="m.name">{{ m.name }}</option>
                   </select>
-                  <input v-model="item.effort" type="text" :disabled="msg.proposal.status !== 'pending'" :aria-label="`Effort for ${item.title}`" placeholder="2h" />
+                  <input
+                    v-model="item.effort"
+                    type="text"
+                    :disabled="msg.proposal.status !== 'pending'"
+                    :aria-label="`Effort for ${item.title}`"
+                    placeholder="2h"
+                    @change="item.effortEditedByUser = true"
+                  />
+                  <select
+                    v-model="item.priority"
+                    :disabled="msg.proposal.status !== 'pending'"
+                    :aria-label="`Priority for ${item.title}`"
+                    class="syncy-prop-priority"
+                    @change="item.editedByUser = true"
+                  >
+                    <option value="High">High</option>
+                    <option value="Medium">Medium</option>
+                    <option value="Low">Low</option>
+                  </select>
                 </div>
               </div>
             </div>
@@ -860,6 +934,69 @@ async function leave() {
             <div v-if="msg.proposal.status === 'pending'" class="syncy-proposal-actions">
               <button type="button" class="button secondary" @click="discardSyncyProposal(msg.id)">Discard</button>
               <button type="button" class="button primary" @click="confirmSyncyProposal(msg.id)">Confirm &amp; Apply</button>
+            </div>
+          </div>
+
+          <!-- Interactive Project Action Confirmation Card (Mode 3) -->
+          <div v-if="msg.pendingAction" class="syncy-action-card">
+            <div class="syncy-action-head">
+              <strong>{{ msg.pendingAction.previewTitle || 'Confirm Action' }}</strong>
+              <span class="syncy-action-status" :class="`act-${String(msg.pendingAction.status || 'PENDING').toLowerCase()}`">
+                {{
+                  msg.pendingAction.status === 'EXECUTED'
+                    ? 'Executed'
+                    : msg.pendingAction.status === 'CANCELLED'
+                      ? 'Cancelled'
+                      : msg.pendingAction.status === 'EXPIRED'
+                        ? 'Expired'
+                        : msg.pendingAction.status === 'FAILED'
+                          ? 'Needs Refresh'
+                          : 'Awaiting Confirmation'
+                }}
+              </span>
+            </div>
+
+            <table v-if="msg.pendingAction.rows?.length" class="syncy-action-table">
+              <thead>
+                <tr>
+                  <th>Field</th>
+                  <th>Current</th>
+                  <th>Proposed</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="(r, rIdx) in msg.pendingAction.rows" :key="rIdx">
+                  <td><strong>{{ r.field }}</strong></td>
+                  <td>{{ r.current }}</td>
+                  <td class="syncy-action-proposed">{{ r.proposed }}</td>
+                </tr>
+              </tbody>
+            </table>
+
+            <ul v-if="msg.pendingAction.warnings?.length" class="syncy-prop-notes">
+              <li v-for="(w, wIdx) in msg.pendingAction.warnings" :key="wIdx">{{ w }}</li>
+            </ul>
+
+            <div v-if="msg.pendingAction.status === 'EXECUTED' && msg.pendingAction.resultMessage" class="syncy-action-result" v-html="renderMarkdown(msg.pendingAction.resultMessage)"></div>
+            <p v-else-if="msg.pendingAction.errorMessage" class="syncy-action-error">{{ msg.pendingAction.errorMessage }}</p>
+
+            <div v-if="msg.pendingAction.status === 'PENDING'" class="syncy-proposal-actions">
+              <button
+                type="button"
+                class="button secondary"
+                :disabled="actionExecutingId === msg.pendingAction.id"
+                @click="cancelSyncyAction(msg.id)"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                class="button primary"
+                :disabled="actionExecutingId === msg.pendingAction.id"
+                @click="confirmSyncyAction(msg.id)"
+              >
+                {{ actionExecutingId === msg.pendingAction.id ? 'Executing…' : 'Confirm & Execute' }}
+              </button>
             </div>
           </div>
 

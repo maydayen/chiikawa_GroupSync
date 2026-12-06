@@ -921,6 +921,12 @@ body:has(.workspace-shell){background:#f4f5f7}
   border: 1px solid #E9D5FF;
 }
 
+.syncy-pipeline-tag.pipe-action_management {
+  background: #ECFDF5;
+  color: #047857;
+  border: 1px solid #A7F3D0;
+}
+
 .syncy-pipeline-tag.pipe-general,
 .syncy-pipeline-tag.pipe-clarification {
   background: #F1F5F9;
@@ -1152,6 +1158,7 @@ body:has(.workspace-shell){background:#f4f5f7}
 
 .syncy-prop-controls {
   display: flex;
+  flex-wrap: wrap;
   gap: 6px;
 }
 
@@ -1166,11 +1173,15 @@ body:has(.workspace-shell){background:#f4f5f7}
 }
 
 .syncy-prop-controls select {
-  flex: 1;
+  flex: 1 1 110px;
+}
+
+.syncy-prop-controls select.syncy-prop-priority {
+  flex: 0 0 84px;
 }
 
 .syncy-prop-controls input {
-  width: 64px;
+  width: 58px;
 }
 
 .syncy-prop-notes {
@@ -1182,12 +1193,189 @@ body:has(.workspace-shell){background:#f4f5f7}
 
 .syncy-proposal-actions {
   display: flex;
+  flex-wrap: wrap;
   justify-content: flex-end;
   gap: 6px;
 }
 
 .syncy-proposal-actions .button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
   min-height: 30px;
   padding: 4px 10px;
   font-size: 11.5px;
+}
+
+/* Mode 3: AI Project Actions Confirmation Card & Audit Log */
+.syncy-header-actions .icon-button.is-active {
+  background: #EFF6FF;
+  color: #1D4ED8;
+}
+
+.syncy-action-card {
+  margin-top: 10px;
+  border: 1px solid #CBD5E1;
+  background: #F8FAFC;
+  border-radius: 10px;
+  padding: 10px;
+  display: grid;
+  gap: 8px;
+}
+
+.syncy-action-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11.5px;
+  color: #0F172A;
+}
+
+.syncy-action-status {
+  font-size: 10px;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 999px;
+}
+
+.syncy-action-status.act-pending {
+  background: #FEF3C7;
+  color: #92400E;
+}
+
+.syncy-action-status.act-executed {
+  background: #DCFCE7;
+  color: #166534;
+}
+
+.syncy-action-status.act-cancelled,
+.syncy-action-status.act-expired {
+  background: #F1F5F9;
+  color: #64748B;
+}
+
+.syncy-action-status.act-failed {
+  background: #FEE2E2;
+  color: #B91C1C;
+}
+
+.syncy-action-table {
+  width: 100%;
+  border-collapse: collapse;
+  background: #FFFFFF;
+  border-radius: 7px;
+  overflow: hidden;
+  font-size: 11px;
+  border: 1px solid #E2E8F0;
+}
+
+.syncy-action-table th,
+.syncy-action-table td {
+  padding: 5px 7px;
+  border-bottom: 1px solid #E2E8F0;
+  text-align: left;
+  vertical-align: top;
+}
+
+.syncy-action-table th {
+  background: #F1F5F9;
+  color: #475569;
+  font-weight: 700;
+}
+
+.syncy-action-proposed {
+  font-weight: 600;
+  color: #1D4ED8;
+}
+
+.syncy-action-result {
+  background: #ECFDF5;
+  border: 1px solid #A7F3D0;
+  color: #065F46;
+  border-radius: 7px;
+  padding: 7px 9px;
+  font-size: 11.5px;
+}
+
+.syncy-action-result p {
+  margin: 0;
+  color: #065F46;
+}
+
+.syncy-action-error {
+  margin: 0;
+  font-size: 11px;
+  color: #B91C1C;
+  font-weight: 600;
+}
+
+.syncy-audit-panel {
+  border: 1px solid #DCE5F2;
+  background: #FFFFFF;
+  border-radius: 10px;
+  padding: 9px 10px;
+  margin-bottom: 4px;
+  display: grid;
+  gap: 7px;
+}
+
+.syncy-audit-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11.5px;
+  color: #132B55;
+}
+
+.syncy-audit-list {
+  display: grid;
+  gap: 5px;
+  max-height: 150px;
+  overflow-y: auto;
+}
+
+.syncy-audit-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 7px;
+  background: #F8FAFC;
+  border: 1px solid #E2E8F0;
+  border-radius: 7px;
+  font-size: 11px;
+}
+
+.syncy-audit-row strong {
+  display: block;
+  color: #1E293B;
+}
+
+.syncy-audit-row small {
+  color: #64748B;
+  font-size: 10px;
+}
+
+.syncy-audit-status {
+  font-size: 9.5px;
+  font-weight: 700;
+  padding: 2px 6px;
+  border-radius: 999px;
+  flex-shrink: 0;
+}
+
+.syncy-audit-status.st-executed {
+  background: #DCFCE7;
+  color: #166534;
+}
+
+.syncy-audit-status.st-failed {
+  background: #FEE2E2;
+  color: #B91C1C;
+}
+
+.syncy-audit-status.st-cancelled {
+  background: #F1F5F9;
+  color: #64748B;
 }

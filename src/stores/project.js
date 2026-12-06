@@ -53,9 +53,9 @@ export const useProjectStore = defineStore('project', {
     invites: [],
     contexts: {},
     projects: [
-      { id: 'new-project', name: 'My project', course: 'Custom project', due: 'TBD', budget: 0, onboarded: false },
-      { id: 'campus', demo: true, onboarded: true, name: 'Sustainable Campus', course: 'ENV302 · Group assignment', due: 'Dec 08, 2026', budget: 500 },
-      { id: 'studio', demo: true, onboarded: true, name: 'Design Studio', course: 'DES201 · Team project', due: 'Dec 15, 2026', budget: 200 }
+      { id: 'new-project', name: 'My project', course: 'Custom project', due: 'TBD', budget: 0, status: 'To do', onboarded: false },
+      { id: 'campus', demo: true, onboarded: true, name: 'Sustainable Campus', course: 'ENV302 · Group assignment', due: 'Dec 08, 2026', budget: 500, status: 'To do' },
+      { id: 'studio', demo: true, onboarded: true, name: 'Design Studio', course: 'DES201 · Team project', due: 'Dec 15, 2026', budget: 200, status: 'In progress' }
     ],    tasks: [
       { id: 1, project: 'campus', title: 'Complete student survey analysis', owner: 'Amelia', due: '2026-11-30', status: 'In progress', priority: 'High' },
       { id: 2, project: 'campus', title: 'Design the final presentation', owner: 'You', due: '2026-12-03', status: 'In progress', priority: 'High' },
@@ -174,16 +174,24 @@ export const useProjectStore = defineStore('project', {
 
     async loadProjects() {
       // Projects the user belongs to, plus ones they were invited to.
-      const { data, error } = await supabase
+      let res = await supabase
         .from('projects')
-        .select('id,name,course,due_date,budget,project_members(user_id)')
+        .select('id,name,course,due_date,budget,status,project_members(user_id)')
+      if (res.error && /status/i.test(res.error.message || '')) {
+        res = await supabase
+          .from('projects')
+          .select('id,name,course,due_date,budget,project_members(user_id)')
+      }
+      const { data, error } = res
       if (error) { this.notify(dbError('load projects', error)); return }
+      const statusMap = { todo: 'To do', in_progress: 'In progress', review: 'Review', done: 'Done' }
       this.projects = data.map((p) => ({
         id: p.id,
         name: p.name,
         course: p.course || 'Custom project',
         due: p.due_date || 'TBD',
         budget: Number(p.budget) || 0,
+        status: statusMap[p.status] || 'To do',
         onboarded: true
       }))
       // Shared projects are always fully onboarded: dashboard stage per project.
@@ -353,6 +361,18 @@ export const useProjectStore = defineStore('project', {
         if (error) { this.notify(dbError('save the budget', error)); return false }
       }
       this.notify(`Project budget set to RM ${value.toFixed(2)}.`)
+      return true
+    },
+
+    async updateProjectStatus(status) {
+      if (!['To do', 'In progress', 'Review', 'Done'].includes(status)) return false
+      if (this.project) this.project.status = status
+      if (!isDemoMode) {
+        const dbStatus = { 'To do': 'todo', 'In progress': 'in_progress', Review: 'review', Done: 'done' }[status]
+        const { error } = await supabase.from('projects').update({ status: dbStatus }).eq('id', this.selected)
+        if (error) { this.notify(dbError('update project status', error)); return false }
+      }
+      this.notify(`Project status updated to ${status}.`)
       return true
     },
 
@@ -575,6 +595,8 @@ export const useProjectStore = defineStore('project', {
         const remaining = this.tasks.filter((t) => t.project !== this.selected)
         this.tasks = [...remaining, ...mapped]
       } else {
+        const { error: deleteErr } = await supabase.from('tasks').delete().eq('project_id', this.selected)
+        if (deleteErr) { this.notify(dbError('replace the previous tasks')); return }
         const { error } = await supabase.from('tasks').insert(
           mapped.map((t) => ({ project_id: this.selected, ...taskToDb(t, this.memberByName) }))
         )
