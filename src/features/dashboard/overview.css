@@ -305,7 +305,7 @@
   background: var(--ov-surf-red);
 }
 
-/* ===== 2. Three Asymmetric Summary Cards (2:1:1 desktop) ===== */
+/* ===== 2. Three Asymmetric Summary Cards (2:1:1 desktop, interactive mesh gradients) ===== */
 .overview-page .overview-metrics {
   display: grid;
   grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr);
@@ -315,32 +315,110 @@
 }
 
 .overview-page .metric-card {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
   gap: 8px;
   min-width: 0;
-  border-radius: 13px;
+  border-radius: 14px;
   padding: 13px 16px;
   border: 1px solid var(--ov-border-soft);
-  transition: border-color 0.15s ease;
+  transition:
+    transform 200ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 200ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 200ms ease;
 }
 
-.overview-page .metric-card:hover {
-  border-color: var(--ov-border-hover);
+.overview-page .metric-card::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 200ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.overview-page .metric-card > * {
+  position: relative;
+  z-index: 1;
+}
+
+.overview-page .metric-card.is-interactive {
+  cursor: pointer;
+}
+
+.overview-page .metric-card.is-interactive:hover {
+  transform: translateY(-3px);
+}
+
+.overview-page .metric-card.is-interactive:hover::before,
+.overview-page .metric-card.is-interactive:focus-visible::before {
+  opacity: 1;
+}
+
+.overview-page .metric-card.is-interactive:focus-visible {
+  outline: 2px solid #4F6E9C;
+  outline-offset: 2px;
+  transform: translateY(-2px);
+}
+
+.overview-page .card-top-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.overview-page .card-nav-arrow {
+  color: var(--ov-ink-muted);
+  opacity: 0.45;
+  flex-shrink: 0;
+  transition:
+    transform 200ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 200ms ease,
+    color 200ms ease;
+}
+
+.overview-page .metric-card.is-interactive:hover .card-nav-arrow,
+.overview-page .metric-card.is-interactive:focus-visible .card-nav-arrow {
+  opacity: 1;
+  color: var(--ov-navy);
+  transform: translate(2px, -2px);
 }
 
 .overview-page .metric-label {
   font-size: 11.5px;
   font-weight: 700;
   letter-spacing: 0.015em;
-  color: var(--ov-ink-muted);
+  color: #465468;
 }
 
-/* Card 1: Project Progress (~50%, soft pastel blue gradient fading to white) */
+/* Card 1: Project Progress (~50%, sky blue / cyan / periwinkle mesh fading to white) */
 .overview-page .metric-progress {
-  background: linear-gradient(155deg, #e6f0ff 0%, #f2f7ff 56%, #ffffff 100%);
-  border: 1px solid #cce0fb;
+  background-color: #ffffff;
+  background-image:
+    radial-gradient(66% 84% at 8% 0%, rgba(154, 214, 255, 0.56) 0%, rgba(154, 214, 255, 0) 70%),
+    radial-gradient(58% 72% at 52% -8%, rgba(164, 232, 240, 0.44) 0%, rgba(164, 232, 240, 0) 68%),
+    radial-gradient(62% 76% at 94% 4%, rgba(186, 198, 252, 0.50) 0%, rgba(186, 198, 252, 0) 70%),
+    linear-gradient(180deg, rgba(235, 244, 255, 0.72) 0%, rgba(247, 250, 255, 0.36) 52%, #ffffff 100%);
+  border-color: #cce0fb;
+}
+
+.overview-page .metric-progress::before {
+  background-image:
+    radial-gradient(68% 86% at 10% 0%, rgba(132, 203, 255, 0.42) 0%, rgba(132, 203, 255, 0) 72%),
+    radial-gradient(60% 74% at 54% -6%, rgba(145, 226, 238, 0.34) 0%, rgba(145, 226, 238, 0) 70%),
+    radial-gradient(64% 78% at 92% 4%, rgba(170, 185, 250, 0.38) 0%, rgba(170, 185, 250, 0) 72%);
+}
+
+.overview-page .metric-progress.is-interactive:hover,
+.overview-page .metric-progress.is-interactive:focus-visible {
+  border-color: #b4d1f7;
+  box-shadow: 0 10px 24px -10px rgba(72, 118, 186, 0.24), 0 2px 6px rgba(36, 53, 82, 0.05);
 }
 
 .overview-page .progress-card-top {
@@ -437,13 +515,13 @@
   font-size: 12px;
 }
 
-/* Proportional 4-status stacked horizontal bar (max 4 segments, zero min-width) */
+/* Proportional 4-status stacked horizontal bar (max 4 interactive segments) */
 .overview-page .status-dist-bar {
   display: flex;
   width: 100%;
-  height: 8px;
+  height: 9px;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.85);
+  background: rgba(255, 255, 255, 0.88);
   border: 1px solid rgba(36, 53, 82, 0.08);
   overflow: hidden;
   gap: 1px;
@@ -452,8 +530,25 @@
 .overview-page .status-dist-seg {
   display: block;
   height: 100%;
+  padding: 0;
+  border: 0;
   flex-shrink: 0;
-  transition: width 0.2s ease;
+  cursor: pointer;
+  transition: width 0.2s ease, opacity 0.14s ease, filter 0.14s ease;
+}
+
+.overview-page .status-dist-seg:hover {
+  filter: brightness(0.94);
+}
+
+.overview-page .status-dist-seg.is-selected {
+  filter: brightness(0.9);
+  box-shadow: inset 0 0 0 1px rgba(36, 53, 82, 0.25);
+}
+
+.overview-page .status-dist-seg:focus-visible {
+  outline: 2px solid var(--ov-navy);
+  outline-offset: -2px;
 }
 
 .overview-page .status-dist-seg.seg-done {
@@ -476,7 +571,7 @@
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 4px 12px;
+  gap: 3px 6px;
   font-size: 11px;
   color: var(--ov-ink-muted);
 }
@@ -485,7 +580,39 @@
   display: inline-flex;
   align-items: center;
   gap: 4px;
+  padding: 2px 6px;
+  border-radius: 999px;
   white-space: nowrap;
+}
+
+.overview-page .dist-legend-item.is-empty {
+  opacity: 0.72;
+}
+
+.overview-page .dist-legend-btn {
+  border: 1px solid transparent;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+
+.overview-page .dist-legend-btn:hover {
+  background: rgba(255, 255, 255, 0.8);
+  border-color: rgba(36, 53, 82, 0.1);
+  color: var(--ov-navy);
+}
+
+.overview-page .dist-legend-btn.active {
+  background: #ffffff;
+  border-color: rgba(36, 53, 82, 0.2);
+  color: var(--ov-navy);
+}
+
+.overview-page .dist-legend-btn:focus-visible {
+  outline: 2px solid #4F6E9C;
+  outline-offset: 1px;
 }
 
 .overview-page .dist-legend-item b {
@@ -501,10 +628,27 @@
   flex-shrink: 0;
 }
 
-/* Card 2: Upcoming Deadline (~25%, soft pastel yellow gradient fading to white) */
+/* Card 2: Upcoming Deadline (~25%, butter yellow / cream / peach mesh fading to white) */
 .overview-page .metric-deadline {
-  background: linear-gradient(155deg, #fef6d2 0%, #fffbef 58%, #ffffff 100%);
-  border: 1px solid #f4de97;
+  background-color: #ffffff;
+  background-image:
+    radial-gradient(66% 80% at 12% 0%, rgba(254, 235, 160, 0.62) 0%, rgba(254, 235, 160, 0) 70%),
+    radial-gradient(56% 70% at 55% -6%, rgba(255, 246, 204, 0.54) 0%, rgba(255, 246, 204, 0) 68%),
+    radial-gradient(60% 76% at 94% 6%, rgba(254, 212, 188, 0.48) 0%, rgba(254, 212, 188, 0) 70%),
+    linear-gradient(180deg, rgba(254, 248, 226, 0.68) 0%, rgba(255, 252, 242, 0.34) 54%, #ffffff 100%);
+  border-color: #f2dc98;
+}
+
+.overview-page .metric-deadline::before {
+  background-image:
+    radial-gradient(68% 82% at 12% 0%, rgba(253, 226, 132, 0.44) 0%, rgba(253, 226, 132, 0) 72%),
+    radial-gradient(60% 74% at 92% 6%, rgba(253, 198, 168, 0.36) 0%, rgba(253, 198, 168, 0) 72%);
+}
+
+.overview-page .metric-deadline.is-interactive:hover,
+.overview-page .metric-deadline.is-interactive:focus-visible {
+  border-color: #e6c873;
+  box-shadow: 0 10px 24px -10px rgba(196, 146, 54, 0.24), 0 2px 6px rgba(36, 53, 82, 0.05);
 }
 
 .overview-page .deadline-card-head {
@@ -621,17 +765,52 @@
   text-overflow: ellipsis;
 }
 
-/* Card 3: Budget Available (~25%, soft pastel lavender gradient fading to white) */
+/* Card 3: Budget Available (~25%, lavender / periwinkle / pink mesh fading to white) */
 .overview-page .metric-budget {
   container-type: inline-size;
   container-name: budgetcard;
-  background: linear-gradient(155deg, #f0e8ff 0%, #f7f3ff 58%, #ffffff 100%);
-  border: 1px solid #ded0fa;
+  background-color: #ffffff;
+  background-image:
+    radial-gradient(66% 80% at 10% 0%, rgba(214, 198, 252, 0.58) 0%, rgba(214, 198, 252, 0) 70%),
+    radial-gradient(56% 72% at 54% -8%, rgba(194, 207, 252, 0.46) 0%, rgba(194, 207, 252, 0) 68%),
+    radial-gradient(62% 76% at 94% 6%, rgba(244, 206, 232, 0.48) 0%, rgba(244, 206, 232, 0) 70%),
+    linear-gradient(180deg, rgba(243, 238, 255, 0.68) 0%, rgba(250, 248, 255, 0.34) 54%, #ffffff 100%);
+  border-color: #dcd0f7;
+}
+
+.overview-page .metric-budget::before {
+  background-image:
+    radial-gradient(68% 82% at 10% 0%, rgba(200, 180, 250, 0.42) 0%, rgba(200, 180, 250, 0) 72%),
+    radial-gradient(60% 74% at 54% -6%, rgba(178, 194, 250, 0.34) 0%, rgba(178, 194, 250, 0) 70%),
+    radial-gradient(64% 78% at 94% 6%, rgba(240, 188, 224, 0.36) 0%, rgba(240, 188, 224, 0) 72%);
+}
+
+.overview-page .metric-budget.is-interactive:hover,
+.overview-page .metric-budget.is-interactive:focus-visible {
+  border-color: #c8b6f2;
+  box-shadow: 0 10px 24px -10px rgba(132, 108, 186, 0.24), 0 2px 6px rgba(36, 53, 82, 0.05);
 }
 
 .overview-page .metric-budget.is-over {
-  background: linear-gradient(155deg, #fdf0f0 0%, #fef6f6 58%, #ffffff 100%);
+  background-color: #ffffff;
+  background-image:
+    radial-gradient(66% 80% at 10% 0%, rgba(244, 196, 196, 0.56) 0%, rgba(244, 196, 196, 0) 70%),
+    radial-gradient(58% 72% at 56% -6%, rgba(248, 212, 224, 0.44) 0%, rgba(248, 212, 224, 0) 68%),
+    radial-gradient(62% 76% at 94% 6%, rgba(232, 206, 245, 0.36) 0%, rgba(232, 206, 245, 0) 70%),
+    linear-gradient(180deg, rgba(253, 241, 241, 0.72) 0%, rgba(254, 248, 248, 0.36) 54%, #ffffff 100%);
   border-color: #ecc6c6;
+}
+
+.overview-page .metric-budget.is-over::before {
+  background-image:
+    radial-gradient(68% 82% at 10% 0%, rgba(236, 174, 174, 0.4) 0%, rgba(236, 174, 174, 0) 72%),
+    radial-gradient(64% 78% at 92% 6%, rgba(240, 192, 208, 0.34) 0%, rgba(240, 192, 208, 0) 72%);
+}
+
+.overview-page .metric-budget.is-over.is-interactive:hover,
+.overview-page .metric-budget.is-over.is-interactive:focus-visible {
+  border-color: #dfa9a9;
+  box-shadow: 0 10px 24px -10px rgba(186, 98, 98, 0.22), 0 2px 6px rgba(36, 53, 82, 0.05);
 }
 
 .overview-page .budget-card-head {
@@ -858,6 +1037,7 @@
   font-weight: 600;
   color: var(--ov-navy);
   white-space: nowrap;
+  cursor: pointer;
   transition: background-color 0.14s ease, border-color 0.14s ease;
 }
 
@@ -945,6 +1125,39 @@
 /* --- Left Column: Project Tasks (Dynamic height + internal scroll cap) --- */
 .overview-page .desk-tasks-head {
   margin-bottom: 8px;
+}
+
+.overview-page .desk-tasks-title-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.overview-page .active-status-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid #CFD9E8;
+  background: var(--ov-surf-blue);
+  color: var(--ov-navy);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.14s ease, border-color 0.14s ease;
+}
+
+.overview-page .active-status-chip:hover {
+  background: #E2EBF6;
+  border-color: #B7C7DE;
+}
+
+.overview-page .active-status-chip:focus-visible {
+  outline: 2px solid #4F6E9C;
+  outline-offset: 2px;
 }
 
 .overview-page .desk-tasks-toolbar {
@@ -2081,5 +2294,21 @@
 
   .overview-page .contrib-note {
     display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .overview-page .metric-card,
+  .overview-page .metric-card::before,
+  .overview-page .card-nav-arrow,
+  .overview-page .status-dist-seg {
+    transition: none;
+  }
+
+  .overview-page .metric-card.is-interactive:hover,
+  .overview-page .metric-card.is-interactive:focus-visible,
+  .overview-page .metric-card.is-interactive:hover .card-nav-arrow,
+  .overview-page .metric-card.is-interactive:focus-visible .card-nav-arrow {
+    transform: none;
   }
 }
