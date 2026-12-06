@@ -2,6 +2,34 @@
    Strictly scoped under .overview-page so Sidebar and all other modules stay untouched. */
 
 .overview-page {
+  --ov-navy: #243552;
+  --ov-navy-hover: #1C2B44;
+  --ov-slate: #637FA6;
+  --ov-slate-text: #3A577E;
+  --ov-sage: #83AC98;
+  --ov-sage-text: #2B5742;
+  --ov-amber: #C7A363;
+  --ov-amber-text: #6B4E1B;
+  --ov-lavender: #A394BB;
+  --ov-lavender-text: #4F4066;
+  --ov-neutral: #A5AEBB;
+  --ov-neutral-text: #434E5E;
+  --ov-red: #B86B6B;
+  --ov-red-text: #8C3B3B;
+
+  --ov-surf-blue: #EDF2F8;
+  --ov-surf-green: #EAF2ED;
+  --ov-surf-amber: #F6F1E7;
+  --ov-surf-lavender: #F0EDF5;
+  --ov-surf-neutral: #F1F3F5;
+  --ov-surf-red: #F7ECEC;
+
+  --ov-border: #E2E6EC;
+  --ov-border-soft: rgba(36, 53, 82, 0.08);
+  --ov-border-hover: rgba(36, 53, 82, 0.18);
+  --ov-ink-muted: #5A6678;
+  --ov-ink-soft: #758192;
+
   container-type: inline-size;
   container-name: overview;
   padding-bottom: 16px;
@@ -34,12 +62,12 @@
   line-height: 1.15;
   margin: 0 0 2px;
   letter-spacing: -0.03em;
-  color: #172650;
+  color: var(--ov-navy);
 }
 
 .overview-page .overview-heading p {
   font-size: 13px;
-  color: #64748b;
+  color: var(--ov-ink-muted);
   margin: 0;
   line-height: 1.35;
   white-space: nowrap;
@@ -48,7 +76,7 @@
 }
 
 .overview-page .overview-heading p > span {
-  color: #cbd5e1;
+  color: #C5CDD8;
   margin: 0 5px;
 }
 
@@ -61,16 +89,25 @@
 }
 
 .overview-page .button.primary {
-  background: #25316d;
-  box-shadow: 0 3px 10px rgba(37, 49, 109, 0.2);
+  background: var(--ov-navy);
+  color: #ffffff;
+  border: 1px solid transparent;
+  box-shadow: none;
   padding: 8px 14px;
   font-size: 13px;
-  border-radius: 10px;
+  border-radius: 9px;
+  transition: background-color 0.14s ease;
 }
 
 .overview-page .button.primary:hover {
-  background: #1e2859;
-  box-shadow: 0 5px 14px rgba(37, 49, 109, 0.26);
+  background: var(--ov-navy-hover);
+  box-shadow: none;
+}
+
+.overview-page .button.primary:focus-visible,
+.overview-page .button.secondary:focus-visible {
+  outline: 2px solid var(--ov-slate);
+  outline-offset: 2px;
 }
 
 /* Compact Rubric check pill & expandable drawer */
@@ -79,35 +116,44 @@
   align-items: center;
   gap: 6px;
   padding: 7px 12px;
-  border-radius: 10px;
-  border: 1px solid #dbe3ef;
-  background: #f8fafc;
+  border-radius: 9px;
+  border: 1px solid var(--ov-border);
+  background: var(--ov-surf-neutral);
   font-size: 12.5px;
   font-weight: 600;
-  color: #475569;
+  color: var(--ov-neutral-text);
   cursor: pointer;
-  transition: background 0.15s ease, border-color 0.15s ease;
+  transition: background-color 0.14s ease, border-color 0.14s ease;
 }
 
 .overview-page .rubric-pill:hover {
-  background: #f1f5f9;
-  border-color: #cbd5e1;
+  background: #E8ECF0;
+  border-color: #D2D8E1;
+}
+
+.overview-page .rubric-pill:focus-visible {
+  outline: 2px solid var(--ov-slate);
+  outline-offset: 2px;
 }
 
 .overview-page .rubric-pill.ok {
-  background: #f0fdf4;
-  border-color: #bbf7d0;
-  color: #166534;
+  background: var(--ov-surf-green);
+  border-color: #D2E1D8;
+  color: var(--ov-sage-text);
+}
+
+.overview-page .rubric-pill.ok:hover {
+  background: #E1ECE5;
 }
 
 .overview-page .rubric-pill.missing {
-  background: #f8fafc;
-  border-color: #e2e8f0;
-  color: #64748b;
+  background: var(--ov-surf-neutral);
+  border-color: var(--ov-border);
+  color: var(--ov-ink-muted);
 }
 
 .overview-page .rubric-pill-chevron {
-  transition: transform 0.18s ease;
+  transition: transform 0.16s ease;
   opacity: 0.72;
 }
 
@@ -122,9 +168,9 @@
   gap: 14px;
   padding: 11px 15px;
   margin-bottom: 12px;
-  border-radius: 13px;
-  background: linear-gradient(180deg, rgba(241, 245, 249, 0.85), rgba(248, 250, 252, 0.55) 60%, #ffffff);
-  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  background: var(--ov-surf-neutral);
+  border: 1px solid var(--ov-border);
 }
 
 .overview-page .rubric-drawer-main {
@@ -140,7 +186,7 @@
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.05em;
-  color: #64748b;
+  color: var(--ov-ink-soft);
 }
 
 .overview-page .rubric-status {
@@ -152,23 +198,23 @@
 }
 
 .overview-page .rubric-status.ok {
-  color: #15803d;
+  color: var(--ov-sage-text);
 }
 
 .overview-page .rubric-status.missing {
-  color: #64748b;
+  color: var(--ov-ink-muted);
 }
 
 .overview-page .rubric-title {
   font-size: 12.5px;
   font-weight: 600;
-  color: #334155;
+  color: var(--ov-navy);
 }
 
 .overview-page .rubric-hint {
   margin: 0;
   font-size: 12.5px;
-  color: #64748b;
+  color: var(--ov-ink-muted);
 }
 
 .overview-page .rubric-points {
@@ -183,12 +229,12 @@
 
 .overview-page .rubric-points li {
   font-size: 12px;
-  color: #475569;
+  color: var(--ov-neutral-text);
 }
 
 .overview-page .rubric-points li::before {
   content: "•";
-  color: #434ce6;
+  color: var(--ov-slate);
   margin-right: 5px;
 }
 
@@ -201,8 +247,8 @@
 
 .overview-page .rubric-link {
   font-size: 12.5px;
-  font-weight: 700;
-  color: #3f51b5;
+  font-weight: 650;
+  color: var(--ov-slate-text);
   white-space: nowrap;
 }
 
@@ -214,9 +260,9 @@
 .overview-page .overview-quick-form {
   margin-bottom: 14px;
   padding: 14px 16px;
-  border-radius: 14px;
-  border: 1px solid #dbe4f2;
-  background: #f9fbff;
+  border-radius: 12px;
+  border: 1px solid var(--ov-border);
+  background: #F8F9FB;
 }
 
 .overview-page .quick-form-head {
@@ -229,7 +275,7 @@
 .overview-page .quick-form-head h2 {
   font-size: 14.5px;
   margin: 0;
-  color: #172650;
+  color: var(--ov-navy);
 }
 
 .overview-page .quick-form-actions {
@@ -249,14 +295,14 @@
   border: 0;
   border-radius: 8px;
   background: transparent;
-  color: #b91c1c;
+  color: var(--ov-red-text);
   font-size: 12.5px;
   font-weight: 600;
   cursor: pointer;
 }
 
 .overview-page .task-delete-link:hover {
-  background: #fee2e2;
+  background: var(--ov-surf-red);
 }
 
 /* ===== 2. Three Asymmetric Summary Cards (2:1:1 desktop) ===== */
@@ -274,27 +320,27 @@
   justify-content: space-between;
   gap: 8px;
   min-width: 0;
-  border-radius: 15px;
+  border-radius: 13px;
   padding: 13px 16px;
-  transition: box-shadow 0.2s ease, transform 0.2s ease;
+  border: 1px solid var(--ov-border-soft);
+  transition: border-color 0.15s ease;
 }
 
 .overview-page .metric-card:hover {
-  transform: translateY(-1px);
-  box-shadow: 0 6px 18px rgba(37, 49, 109, 0.08);
+  border-color: var(--ov-border-hover);
 }
 
 .overview-page .metric-label {
   font-size: 11.5px;
   font-weight: 700;
   letter-spacing: 0.015em;
-  color: #475569;
+  color: var(--ov-ink-muted);
 }
 
-/* Card 1: Project Progress (~50%, soft pastel periwinkle-blue) */
+/* Card 1: Project Progress (~50%, flat muted blue surface) */
 .overview-page .metric-progress {
-  background: linear-gradient(148deg, #e6f0ff 0%, #f1f6ff 56%, #ffffff 100%);
-  border: 1px solid #c7ddfb;
+  background: var(--ov-surf-blue);
+  border-color: #DCE4EE;
 }
 
 .overview-page .progress-card-top {
@@ -318,30 +364,30 @@
   padding: 2px 8px;
   border-radius: 999px;
   font-size: 11px;
-  font-weight: 700;
+  font-weight: 650;
   line-height: 1.3;
   white-space: nowrap;
 }
 
 .overview-page .project-status-badge.ok {
-  background: #dcfce7;
-  color: #166534;
+  background: var(--ov-surf-green);
+  color: var(--ov-sage-text);
 }
 
 .overview-page .project-status-badge.warn {
-  background: #ffedd5;
-  color: #c2410c;
+  background: var(--ov-surf-red);
+  color: var(--ov-red-text);
 }
 
 .overview-page .project-status-badge.neutral {
-  background: #e2e8f0;
-  color: #475569;
+  background: #E4E8EE;
+  color: var(--ov-neutral-text);
 }
 
 .overview-page .metric-shortcut {
   font-size: 12px;
   font-weight: 600;
-  color: #3f51b5;
+  color: var(--ov-slate-text);
   white-space: nowrap;
 }
 
@@ -362,13 +408,13 @@
   font-weight: 800;
   letter-spacing: -0.04em;
   line-height: 1;
-  color: #172650;
+  color: var(--ov-navy);
 }
 
 .overview-page .progress-hero-val small {
   font-size: 16px;
   font-weight: 700;
-  color: #5b6d96;
+  color: var(--ov-slate);
   margin-left: 1px;
 }
 
@@ -378,16 +424,16 @@
   gap: 10px;
   flex-wrap: wrap;
   font-size: 12.5px;
-  color: #475569;
+  color: var(--ov-ink-muted);
 }
 
 .overview-page .progress-count-primary b {
-  color: #172650;
+  color: var(--ov-navy);
   font-weight: 700;
 }
 
 .overview-page .progress-count-sub {
-  color: #64748b;
+  color: var(--ov-ink-soft);
   font-size: 12px;
 }
 
@@ -397,8 +443,8 @@
   width: 100%;
   height: 8px;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.92);
-  border: 1px solid rgba(199, 221, 251, 0.8);
+  background: rgba(255, 255, 255, 0.85);
+  border: 1px solid rgba(36, 53, 82, 0.08);
   overflow: hidden;
   gap: 1px;
 }
@@ -407,23 +453,23 @@
   display: block;
   height: 100%;
   flex-shrink: 0;
-  transition: width 0.25s ease;
+  transition: width 0.2s ease;
 }
 
 .overview-page .status-dist-seg.seg-done {
-  background: #7fc9a1;
+  background: var(--ov-sage);
 }
 
 .overview-page .status-dist-seg.seg-progress {
-  background: #8fa3e8;
+  background: var(--ov-slate);
 }
 
 .overview-page .status-dist-seg.seg-review {
-  background: #e6bc63;
+  background: var(--ov-amber);
 }
 
 .overview-page .status-dist-seg.seg-todo {
-  background: #e9969a;
+  background: var(--ov-neutral);
 }
 
 .overview-page .status-dist-legend {
@@ -432,7 +478,7 @@
   flex-wrap: wrap;
   gap: 4px 12px;
   font-size: 11px;
-  color: #526176;
+  color: var(--ov-ink-muted);
 }
 
 .overview-page .dist-legend-item {
@@ -443,7 +489,7 @@
 }
 
 .overview-page .dist-legend-item b {
-  color: #1e293b;
+  color: var(--ov-navy);
   font-weight: 700;
 }
 
@@ -455,10 +501,10 @@
   flex-shrink: 0;
 }
 
-/* Card 2: Upcoming Deadline (~25%, calendar-inspired soft pastel yellow) */
+/* Card 2: Upcoming Deadline (~25%, flat muted amber surface) */
 .overview-page .metric-deadline {
-  background: linear-gradient(150deg, #fef7d2 0%, #fffbeb 58%, #ffffff 100%);
-  border: 1px solid #f7df8c;
+  background: var(--ov-surf-amber);
+  border-color: #E7DEC9;
 }
 
 .overview-page .deadline-card-head {
@@ -474,25 +520,25 @@
   padding: 2px 7px;
   border-radius: 999px;
   font-size: 10.5px;
-  font-weight: 700;
+  font-weight: 650;
   white-space: nowrap;
 }
 
 .overview-page .deadline-urgency.urgent {
-  background: #ffedd5;
-  color: #c2410c;
+  background: var(--ov-surf-red);
+  color: var(--ov-red-text);
 }
 
 .overview-page .deadline-urgency.calm {
-  background: rgba(255, 255, 255, 0.85);
-  color: #854d0e;
-  border: 1px solid #fde68a;
+  background: rgba(255, 255, 255, 0.72);
+  color: var(--ov-amber-text);
+  border: 1px solid rgba(107, 78, 27, 0.14);
 }
 
 .overview-page .deadline-urgency.neutral {
-  background: rgba(255, 255, 255, 0.85);
-  color: #64748b;
-  border: 1px solid #e2e8f0;
+  background: rgba(255, 255, 255, 0.72);
+  color: var(--ov-ink-muted);
+  border: 1px solid var(--ov-border);
 }
 
 .overview-page .deadline-cal-body {
@@ -506,23 +552,21 @@
 .overview-page .deadline-cal-badge {
   flex-shrink: 0;
   width: 48px;
-  border-radius: 11px;
+  border-radius: 10px;
   background: #ffffff;
-  border: 1px solid #f3d678;
-  box-shadow: 0 2px 6px rgba(180, 122, 14, 0.08);
+  border: 1px solid #E3DAC6;
   overflow: hidden;
   text-align: center;
 }
 
 .overview-page .deadline-cal-badge.muted {
-  border-color: #cbd5e1;
-  box-shadow: none;
+  border-color: #D7DCE3;
 }
 
 .overview-page .cal-badge-month {
   display: block;
-  background: #f59e0b;
-  color: #ffffff;
+  background: var(--ov-amber);
+  color: var(--ov-navy);
   font-size: 9.5px;
   font-weight: 800;
   letter-spacing: 0.07em;
@@ -531,7 +575,8 @@
 }
 
 .overview-page .deadline-cal-badge.muted .cal-badge-month {
-  background: #94a3b8;
+  background: var(--ov-neutral);
+  color: var(--ov-navy);
 }
 
 .overview-page .cal-badge-day {
@@ -540,7 +585,7 @@
   font-size: 18px;
   font-weight: 800;
   line-height: 1.05;
-  color: #172650;
+  color: var(--ov-navy);
 }
 
 .overview-page .deadline-meta {
@@ -556,37 +601,37 @@
   font-size: 13px;
   font-weight: 700;
   line-height: 1.3;
-  color: #1e293b;
+  color: var(--ov-navy);
 }
 
 .overview-page .deadline-focus-empty {
   display: block;
   font-size: 12.5px;
   font-weight: 600;
-  color: #64748b;
+  color: var(--ov-ink-muted);
   line-height: 1.3;
 }
 
 .overview-page .deadline-date-sub {
   margin: 3px 0 0;
   font-size: 11.5px;
-  color: #786a44;
+  color: #706041;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
-/* Card 3: Budget Available (~25%, soft pastel lavender, card container query safe) */
+/* Card 3: Budget Available (~25%, flat dusty lavender surface, container query safe) */
 .overview-page .metric-budget {
   container-type: inline-size;
   container-name: budgetcard;
-  background: linear-gradient(150deg, #f1e9ff 0%, #f7f4ff 58%, #ffffff 100%);
-  border: 1px solid #dfd1fc;
+  background: var(--ov-surf-lavender);
+  border-color: #E1DCE9;
 }
 
 .overview-page .metric-budget.is-over {
-  background: linear-gradient(150deg, #fef2f2 0%, #fdf2f8 58%, #ffffff 100%);
-  border-color: #fca5a5;
+  background: var(--ov-surf-red);
+  border-color: #E6D2D2;
 }
 
 .overview-page .budget-card-head {
@@ -599,8 +644,8 @@
 .overview-page .budget-over-pill {
   padding: 2px 7px;
   border-radius: 999px;
-  background: #fee2e2;
-  color: #b91c1c;
+  background: rgba(184, 107, 107, 0.16);
+  color: var(--ov-red-text);
   font-size: 10.5px;
   font-weight: 700;
   white-space: nowrap;
@@ -623,7 +668,7 @@
   font-family: inherit;
   font-size: 12.5px;
   font-weight: 700;
-  fill: #172650;
+  fill: var(--ov-navy);
 }
 
 .overview-page .budget-donut-info {
@@ -637,29 +682,29 @@
   font-weight: 800;
   letter-spacing: -0.03em;
   line-height: 1.1;
-  color: #172650;
+  color: var(--ov-navy);
   white-space: nowrap;
 }
 
 .overview-page .budget-donut-info strong.budget-over-val {
-  color: #b91c1c;
+  color: var(--ov-red-text);
 }
 
 .overview-page .budget-donut-info strong small {
   font-size: 12.5px;
   font-weight: 600;
-  color: #64748b;
+  color: var(--ov-ink-muted);
   letter-spacing: 0;
 }
 
 .overview-page .budget-donut-info strong.budget-over-val small {
-  color: #dc2626;
+  color: var(--ov-red-text);
 }
 
 .overview-page .budget-donut-info p {
   margin: 3px 0 4px;
   font-size: 11.5px;
-  color: #5b6378;
+  color: var(--ov-ink-muted);
   line-height: 1.25;
   white-space: nowrap;
   overflow: hidden;
@@ -671,7 +716,7 @@
   width: 100%;
   height: 6px;
   border-radius: 999px;
-  background: #dce5f8;
+  background: #DCE2EC;
   overflow: hidden;
   margin: 4px 0 4px;
 }
@@ -687,7 +732,7 @@
   align-items: center;
   gap: 4px;
   font-size: 10.5px;
-  color: #64748b;
+  color: var(--ov-ink-muted);
   white-space: nowrap;
 }
 
@@ -716,19 +761,19 @@
   gap: 11px;
   padding: 7px 14px;
   margin-bottom: 16px;
-  border-radius: 12px;
-  background: linear-gradient(95deg, #f4f6fe 0%, #f8f6ff 55%, #ffffff 100%);
-  border: 1px solid #e3e8f8;
+  border-radius: 11px;
+  background: var(--ov-surf-neutral);
+  border: 1px solid var(--ov-border);
 }
 
 .overview-page .syncy-inline-strip.is-alert {
-  background: linear-gradient(95deg, #fff7ed 0%, #fef5e7 42%, #f5f3ff 100%);
-  border-color: #fdba74;
+  background: var(--ov-surf-red);
+  border-color: #E6D2D2;
 }
 
 .overview-page .syncy-inline-strip.is-success {
-  background: linear-gradient(95deg, #f0fdf4 0%, #f5f9ff 65%, #ffffff 100%);
-  border-color: #bbf7d0;
+  background: var(--ov-surf-green);
+  border-color: #D5E2DA;
 }
 
 .overview-page .syncy-strip-art {
@@ -748,17 +793,21 @@
   margin: 0;
   font-size: 12.5px;
   line-height: 1.4;
-  color: #475569;
+  color: var(--ov-neutral-text);
 }
 
 .overview-page .syncy-strip-text strong {
-  color: #1e293b;
+  color: var(--ov-navy);
   font-weight: 700;
   margin-right: 4px;
 }
 
 .overview-page .syncy-inline-strip.is-alert .syncy-strip-text strong {
-  color: #9a3412;
+  color: var(--ov-red-text);
+}
+
+.overview-page .syncy-inline-strip.is-success .syncy-strip-text strong {
+  color: var(--ov-sage-text);
 }
 
 .overview-page .syncy-strip-action {
@@ -766,28 +815,32 @@
   display: inline-flex;
   align-items: center;
   padding: 5px 11px;
-  border-radius: 9px;
-  border: 1px solid #d5dcf4;
+  border-radius: 8px;
+  border: 1px solid #D5DCE6;
   background: #ffffff;
   font-size: 12px;
-  font-weight: 650;
-  color: #3f51b5;
+  font-weight: 600;
+  color: var(--ov-navy);
   white-space: nowrap;
-  transition: background 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease;
+  transition: background-color 0.14s ease, border-color 0.14s ease;
 }
 
 .overview-page .syncy-strip-action:hover {
-  background: #f8faff;
-  border-color: #b4c2f0;
-  box-shadow: 0 2px 8px rgba(63, 81, 181, 0.12);
+  background: var(--ov-surf-blue);
+  border-color: #BCC9DB;
 }
 
 .overview-page .syncy-inline-strip.is-alert .syncy-strip-action {
-  border-color: #fb923c;
-  color: #9a3412;
+  border-color: #DEC2C2;
+  color: var(--ov-red-text);
 }
 
-/* ===== 4. Open Asymmetric Working Desk (~60% Tasks | ~40% Schedule) ===== */
+.overview-page .syncy-inline-strip.is-alert .syncy-strip-action:hover {
+  background: #FCF6F6;
+  border-color: #CFA8A8;
+}
+
+/* ===== 4. Open Asymmetric Working Desk (~60% Tasks + Resources | ~40% Schedule) ===== */
 .overview-page .working-desk {
   display: grid;
   grid-template-columns: minmax(0, 1.48fr) minmax(0, 1fr);
@@ -796,13 +849,32 @@
   min-width: 0;
 }
 
+.overview-page .desk-left-col {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+  align-self: start;
+  height: auto;
+}
+
 .overview-page .desk-tasks,
 .overview-page .desk-schedule {
   min-width: 0;
 }
 
+.overview-page .desk-tasks {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: auto;
+  min-height: 0;
+  flex: 0 0 auto;
+}
+
 .overview-page .desk-schedule {
-  border-left: 1px solid #e9eef6;
+  align-self: start;
+  border-left: 1px solid #E6EAF0;
   padding-left: 20px;
 }
 
@@ -819,14 +891,14 @@
   font-size: 15.5px;
   font-weight: 750;
   letter-spacing: -0.02em;
-  color: #172650;
+  color: var(--ov-navy);
   margin: 0;
 }
 
 .overview-page .text-link {
   font-size: 12px;
   font-weight: 600;
-  color: #4459b8;
+  color: var(--ov-slate-text);
   white-space: nowrap;
 }
 
@@ -834,7 +906,7 @@
   text-decoration: underline;
 }
 
-/* --- Left Column: Project Tasks --- */
+/* --- Left Column: Project Tasks (Dynamic height + internal scroll cap) --- */
 .overview-page .desk-tasks-head {
   margin-bottom: 8px;
 }
@@ -853,8 +925,8 @@
   align-items: center;
   gap: 3px;
   padding: 3px;
-  border-radius: 10px;
-  background: #f1f5f9;
+  border-radius: 9px;
+  background: var(--ov-surf-neutral);
   flex-wrap: wrap;
 }
 
@@ -864,24 +936,29 @@
   gap: 5px;
   border: 0;
   background: transparent;
-  border-radius: 8px;
+  border-radius: 7px;
   padding: 4px 10px;
   font-size: 12px;
   font-weight: 600;
-  color: #64748b;
+  color: var(--ov-ink-muted);
   cursor: pointer;
   white-space: nowrap;
-  transition: background 0.14s ease, color 0.14s ease, box-shadow 0.14s ease;
+  transition: background-color 0.14s ease, color 0.14s ease;
 }
 
 .overview-page .task-filter-tabs button:hover {
-  color: #1e293b;
+  color: var(--ov-navy);
+}
+
+.overview-page .task-filter-tabs button:focus-visible {
+  outline: 2px solid var(--ov-slate);
+  outline-offset: 1px;
 }
 
 .overview-page .task-filter-tabs button.active {
   background: #ffffff;
-  color: #172650;
-  box-shadow: 0 1px 4px rgba(23, 38, 80, 0.08);
+  color: var(--ov-navy);
+  box-shadow: 0 1px 2px rgba(36, 53, 82, 0.08);
 }
 
 .overview-page .tab-count {
@@ -892,46 +969,52 @@
   height: 17px;
   padding: 0 5px;
   border-radius: 999px;
-  background: #e2e8f0;
-  color: #475569;
+  background: #E2E6EC;
+  color: var(--ov-neutral-text);
   font-size: 10.5px;
   font-weight: 700;
 }
 
 .overview-page .task-filter-tabs button.active .tab-count {
-  background: #e8eefc;
-  color: #25316d;
+  background: var(--ov-surf-blue);
+  color: var(--ov-navy);
 }
 
-.overview-page .tab-count.warn {
-  background: #ffedd5;
-  color: #c2410c;
+.overview-page .tab-count.warn,
+.overview-page .task-filter-tabs button.active .tab-count.warn {
+  background: var(--ov-surf-red);
+  color: var(--ov-red-text);
 }
 
 .overview-page .desk-tasks-controls {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   flex-wrap: wrap;
 }
 
 .overview-page .subtle-action-btn {
   padding: 4px 9px;
   border-radius: 8px;
-  border: 1px solid #e2e8f0;
+  border: 1px solid var(--ov-border);
   background: #ffffff;
-  color: #475569;
+  color: var(--ov-ink-muted);
   font-size: 11.5px;
   font-weight: 600;
   cursor: pointer;
   white-space: nowrap;
-  transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+  transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease;
 }
 
 .overview-page .subtle-action-btn:hover {
-  background: #f8fafc;
-  border-color: #cbd5e1;
-  color: #1e293b;
+  background: var(--ov-surf-neutral);
+  border-color: #CFD6E0;
+  color: var(--ov-navy);
+}
+
+.overview-page .subtle-action-btn:focus-visible {
+  outline: 2px solid var(--ov-slate);
+  outline-offset: 2px;
 }
 
 .overview-page .desk-empty-state {
@@ -939,82 +1022,119 @@
   align-items: center;
   flex-wrap: wrap;
   gap: 8px;
-  padding: 18px 14px;
-  border-radius: 12px;
-  background: #f8fafc;
-  border: 1px dashed #dbe3ef;
-  color: #64748b;
-  font-size: 13px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: var(--ov-surf-neutral);
+  border: 1px dashed #D3D9E2;
+  color: var(--ov-ink-muted);
+  font-size: 12.5px;
+  line-height: 1.4;
 }
 
 .overview-page .empty-switch-btn {
   margin-left: auto;
-  padding: 5px 11px;
-  border-radius: 8px;
-  border: 1px solid #cbd5e1;
+  padding: 4px 10px;
+  border-radius: 7px;
+  border: 1px solid #CFD6E0;
   background: #ffffff;
-  color: #25316d;
-  font-size: 12px;
-  font-weight: 650;
+  color: var(--ov-navy);
+  font-size: 11.5px;
+  font-weight: 600;
   cursor: pointer;
+  transition: background-color 0.14s ease;
 }
 
 .overview-page .empty-switch-btn:hover {
-  background: #f1f5fc;
+  background: var(--ov-surf-blue);
 }
 
+/* Content-sized task list that scrolls vertically only after reaching responsive max-height */
 .overview-page .desk-task-list {
   display: flex;
   flex-direction: column;
-  gap: 7px;
+  gap: 6px;
+  height: auto;
+  min-height: 0;
+  max-height: clamp(240px, 34vh, 320px);
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  scroll-padding-block: 6px;
+  padding: 1px 2px 2px 0;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(165, 174, 187, 0.75) transparent;
 }
 
-/* Pastel task rows matching Tasks list view status gradients */
+.overview-page .desk-task-list:focus-visible {
+  outline: 2px solid var(--ov-slate);
+  outline-offset: 2px;
+  border-radius: 10px;
+}
+
+.overview-page .desk-task-list::-webkit-scrollbar {
+  width: 6px;
+}
+
+.overview-page .desk-task-list::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.overview-page .desk-task-list::-webkit-scrollbar-thumb {
+  background: rgba(165, 174, 187, 0.55);
+  border-radius: 999px;
+}
+
+.overview-page .desk-task-list::-webkit-scrollbar-thumb:hover {
+  background: rgba(99, 127, 166, 0.65);
+}
+
+/* Flat natural pastel task rows (semantic palette, no gradients or glowing borders) */
 .overview-page .task-row-card {
   display: flex;
   align-items: center;
   gap: 11px;
   padding: 8px 12px;
-  border-radius: 12px;
-  background: #ffffff !important;
-  color: #1e293b !important;
-  border: 1px solid #e7edf5;
-  box-shadow: 0 2px 8px rgba(37, 49, 109, 0.03);
-  transition: border-color 0.15s ease, box-shadow 0.15s ease, transform 0.15s ease;
+  border-radius: 10px;
+  background: var(--ov-surf-neutral);
+  color: var(--ov-navy);
+  border: 1px solid var(--ov-border-soft);
+  box-shadow: none;
+  min-width: 0;
+  max-width: 100%;
+  flex-shrink: 0;
+  transition: border-color 0.14s ease, background-color 0.14s ease;
 }
 
 .overview-page .task-row-card:hover {
-  border-color: #cbd7ea;
-  box-shadow: 0 5px 14px rgba(37, 49, 109, 0.08);
-  transform: translateY(-1px);
+  border-color: var(--ov-border-hover);
 }
 
 .overview-page .task-row-card.status-todo {
-  background: linear-gradient(90deg, rgba(255, 228, 230, 0.7), rgba(255, 255, 255, 0.9) 55%) !important;
-  border-color: rgba(254, 205, 211, 0.85);
+  background: var(--ov-surf-neutral);
+  border-color: #E2E6EC;
 }
 
 .overview-page .task-row-card.status-progress {
-  background: linear-gradient(90deg, rgba(224, 231, 255, 0.7), rgba(255, 255, 255, 0.9) 55%) !important;
-  border-color: rgba(199, 210, 254, 0.85);
+  background: var(--ov-surf-blue);
+  border-color: #DDE5EE;
 }
 
 .overview-page .task-row-card.status-review {
-  background: linear-gradient(90deg, rgba(254, 243, 199, 0.65), rgba(255, 255, 255, 0.9) 55%) !important;
-  border-color: rgba(253, 230, 138, 0.85);
+  background: var(--ov-surf-amber);
+  border-color: #E7DEC9;
 }
 
 .overview-page .task-row-card.status-done {
-  background: linear-gradient(90deg, rgba(209, 250, 229, 0.5), rgba(255, 255, 255, 0.92) 55%) !important;
-  border-color: rgba(167, 243, 208, 0.85);
+  background: var(--ov-surf-green);
+  border-color: #D7E4DC;
 }
 
-/* Unchecked open circle vs. filled green completed checkmark */
+/* Unchecked open circle vs. filled sage completed checkmark */
 .overview-page .task-check {
-  width: 19px;
-  height: 19px;
+  width: 18px;
+  height: 18px;
   border-radius: 50%;
-  border: 1.8px solid #b8c5d6;
+  border: 1.6px solid #AEB8C6;
   background: #ffffff;
   flex-shrink: 0;
   cursor: pointer;
@@ -1022,33 +1142,38 @@
   place-items: center;
   padding: 0;
   position: relative;
-  transition: border-color 0.15s ease, background 0.15s ease, transform 0.15s ease;
+  transition: border-color 0.14s ease, background-color 0.14s ease;
 }
 
 .overview-page .task-check:hover {
-  border-color: #22c55e;
-  background: #f0fdf4;
-  transform: scale(1.06);
+  border-color: var(--ov-sage);
+  background: var(--ov-surf-green);
+}
+
+.overview-page .task-check:focus-visible {
+  outline: 2px solid var(--ov-slate);
+  outline-offset: 2px;
 }
 
 .overview-page .task-check.checked {
-  border-color: #22c55e;
-  background: #22c55e;
+  border-color: var(--ov-sage);
+  background: var(--ov-sage);
 }
 
 .overview-page .task-check.checked::after {
   content: "";
-  width: 9px;
-  height: 5px;
-  border-left: 2px solid #ffffff;
-  border-bottom: 2px solid #ffffff;
-  transform: rotate(-45deg) translate(1px, -1px);
+  width: 8px;
+  height: 4.5px;
+  border-left: 1.9px solid #ffffff;
+  border-bottom: 1.9px solid #ffffff;
+  transform: rotate(-45deg) translate(0.5px, -1px);
   display: block;
 }
 
 .overview-page .task-row-info {
   flex: 1;
   min-width: 0;
+  overflow: hidden;
   display: flex;
   flex-direction: column;
   gap: 2px;
@@ -1060,9 +1185,9 @@
   padding: 0;
   margin: 0;
   text-align: left;
-  font-size: 13.5px;
+  font-size: 13px;
   font-weight: 650;
-  color: #172650;
+  color: var(--ov-navy);
   line-height: 1.3;
   cursor: pointer;
   white-space: nowrap;
@@ -1072,14 +1197,20 @@
 }
 
 .overview-page .task-title-btn:hover {
-  color: #2f439e;
+  color: var(--ov-slate-text);
   text-decoration: underline;
   text-underline-offset: 2px;
 }
 
+.overview-page .task-title-btn:focus-visible {
+  outline: 2px solid var(--ov-slate);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
 .overview-page .task-row-card.is-completed .task-title-btn {
   text-decoration: line-through;
-  color: #64748b;
+  color: var(--ov-ink-muted);
   font-weight: 500;
 }
 
@@ -1089,15 +1220,15 @@
   gap: 6px;
   flex-wrap: wrap;
   font-size: 11.5px;
-  color: #64748b;
+  color: var(--ov-ink-muted);
 }
 
 .overview-page .meta-sep {
-  color: #cbd5e1;
+  color: #C2CAD5;
 }
 
 .overview-page .late-text {
-  color: #b91c1c;
+  color: var(--ov-red-text);
   font-weight: 650;
 }
 
@@ -1105,41 +1236,47 @@
   padding: 1px 6px;
   border-radius: 999px;
   font-size: 10px;
-  font-weight: 700;
+  font-weight: 650;
   line-height: 1.4;
 }
 
 .overview-page .prio-tag.prio-high {
-  background: #fee2e2;
-  color: #b91c1c;
+  background: var(--ov-surf-red);
+  color: var(--ov-red-text);
 }
 
 .overview-page .prio-tag.prio-medium {
-  background: #fef3c7;
-  color: #b45309;
+  background: #EFE6D4;
+  color: var(--ov-amber-text);
 }
 
 .overview-page .prio-tag.prio-low {
-  background: #e0f2fe;
-  color: #0369a1;
+  background: #E2ECF6;
+  color: var(--ov-slate-text);
 }
 
 .overview-page .overdue-chip {
   font-style: normal;
   padding: 1px 7px;
   border-radius: 999px;
-  background: #fee2e2;
-  color: #b91c1c;
+  background: var(--ov-surf-red);
+  color: var(--ov-red-text);
   font-size: 10px;
   font-weight: 700;
 }
 
+/* Footer stays outside the scrollable task list */
 .overview-page .desk-task-footer {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  padding-top: 4px;
+  margin-top: 8px;
+}
+
+.overview-page .task-list-count {
+  font-size: 11.5px;
+  color: var(--ov-ink-soft);
 }
 
 .overview-page .quick-add-inline {
@@ -1149,19 +1286,93 @@
   gap: 4px;
   padding: 5px 10px;
   border-radius: 999px;
-  border: 1px dashed #cbd5e1;
+  border: 1px dashed #C7D0DC;
   background: transparent;
-  color: #475569;
+  color: var(--ov-neutral-text);
   font-size: 11.5px;
   font-weight: 600;
   cursor: pointer;
-  transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+  transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease;
 }
 
 .overview-page .quick-add-inline:hover {
-  background: #f1f5f9;
-  border-color: #94a3b8;
-  color: #172650;
+  background: var(--ov-surf-neutral);
+  border-color: var(--ov-neutral);
+  color: var(--ov-navy);
+}
+
+.overview-page .quick-add-inline:focus-visible {
+  outline: 2px solid var(--ov-slate);
+  outline-offset: 2px;
+}
+
+/* --- Left Column (below Project Tasks): Compact Project Resources --- */
+.overview-page .desk-resources {
+  padding-top: 12px;
+  border-top: 1px solid #E6EAF0;
+  min-width: 0;
+}
+
+.overview-page .resources-strip {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  min-width: 0;
+}
+
+.overview-page .resources-label {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.045em;
+  color: var(--ov-ink-soft);
+}
+
+.overview-page .resources-links {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px;
+  min-width: 0;
+}
+
+.overview-page .resource-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  padding: 5px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--ov-border);
+  background: #F8F9FB;
+  font-size: 12px;
+  font-weight: 550;
+  color: var(--ov-neutral-text);
+  transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+
+.overview-page .resource-chip span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.overview-page .resource-chip:hover {
+  background: var(--ov-surf-neutral);
+  border-color: #CBD3DE;
+  color: var(--ov-navy);
+}
+
+.overview-page .resource-chip.linked {
+  background: var(--ov-surf-blue);
+  border-color: #D2DCE8;
+  color: var(--ov-navy);
+  font-weight: 600;
+}
+
+.overview-page .resource-chip.linked:hover {
+  background: #E4ECF5;
+  border-color: #BCCBDB;
 }
 
 /* --- Right Column: Compact Weekly Schedule --- */
@@ -1175,7 +1386,7 @@
 
 .overview-page .schedule-range {
   font-size: 12px;
-  color: #7c8999;
+  color: var(--ov-ink-soft);
   margin: 2px 0 0;
   line-height: 1.3;
 }
@@ -1191,7 +1402,7 @@
   font-size: 18px;
   width: 26px;
   height: 26px;
-  color: #64748b;
+  color: var(--ov-ink-muted);
   border-radius: 999px;
   border: 0;
   background: transparent;
@@ -1201,25 +1412,26 @@
 }
 
 .overview-page .week-navigation .icon-button:hover {
-  background: #f1f5f9;
-  color: #172650;
+  background: var(--ov-surf-neutral);
+  color: var(--ov-navy);
 }
 
 .overview-page .preview-today {
   padding: 4px 10px;
   font-size: 11.5px;
   font-weight: 600;
-  border: 1px solid #e2e8f0;
+  border: 1px solid var(--ov-border);
   border-radius: 999px;
   background: #ffffff;
-  color: #334155;
+  color: var(--ov-neutral-text);
   cursor: pointer;
-  transition: background 0.14s ease, border-color 0.14s ease;
+  transition: background-color 0.14s ease, border-color 0.14s ease;
 }
 
 .overview-page .preview-today:hover {
-  background: #f8fafc;
-  border-color: #cbd5e1;
+  background: var(--ov-surf-neutral);
+  border-color: #CFD6E0;
+  color: var(--ov-navy);
 }
 
 .overview-page .preview-filters {
@@ -1232,30 +1444,30 @@
 
 .overview-page .preview-filters button {
   padding: 4px 10px;
-  background: #f1f5f9;
-  color: #64748b;
+  background: var(--ov-surf-neutral);
+  color: var(--ov-ink-muted);
   border: 0;
   border-radius: 999px;
   font-size: 11.5px;
   font-weight: 600;
   cursor: pointer;
-  transition: background 0.14s ease, color 0.14s ease;
+  transition: background-color 0.14s ease, color 0.14s ease;
 }
 
 .overview-page .preview-filters button:hover {
-  background: #e2e8f0;
-  color: #1e293b;
+  background: #E4E8EE;
+  color: var(--ov-navy);
 }
 
 .overview-page .preview-filters button.active {
-  background: #25316d;
+  background: var(--ov-navy);
   color: #ffffff;
 }
 
 .overview-page .preview-filters > span {
   margin-left: auto;
   font-size: 10.5px;
-  color: #94a3b8;
+  color: var(--ov-ink-soft);
   white-space: nowrap;
 }
 
@@ -1264,9 +1476,9 @@
   grid-template-columns: repeat(7, minmax(0, 1fr));
   gap: 3px;
   padding: 4px;
-  border-radius: 12px;
-  background: #f8fafc;
-  border: 1px solid #edf2f7;
+  border-radius: 11px;
+  background: var(--ov-surf-neutral);
+  border: 1px solid #E5E9EF;
   margin-bottom: 10px;
 }
 
@@ -1277,38 +1489,37 @@
   gap: 1px;
   padding: 5px 2px 4px;
   border: 1px solid transparent;
-  border-radius: 9px;
+  border-radius: 8px;
   background: transparent;
   cursor: pointer;
   min-width: 0;
-  transition: background 0.14s ease, border-color 0.14s ease;
+  transition: background-color 0.14s ease, border-color 0.14s ease;
 }
 
 .overview-page .compact-day-btn:hover {
-  background: #eef2f7;
+  background: #E7EBF0;
 }
 
 .overview-page .compact-day-btn.is-today:not(.selected) {
-  border-color: #c7d2fe;
+  border-color: #C7D4E5;
   background: #ffffff;
 }
 
 .overview-page .compact-day-btn.selected {
-  background: #25316d;
+  background: var(--ov-navy);
   color: #ffffff;
-  box-shadow: 0 3px 9px rgba(37, 49, 109, 0.24);
 }
 
 .overview-page .compact-day-name {
   font-size: 10.5px;
   font-weight: 500;
-  color: #7c8999;
+  color: var(--ov-ink-soft);
 }
 
 .overview-page .compact-day-num {
   font-size: 13px;
   font-weight: 700;
-  color: #1e293b;
+  color: var(--ov-navy);
   line-height: 1.2;
 }
 
@@ -1330,16 +1541,24 @@
   width: 5px;
   height: 5px;
   border-radius: 50%;
-  background: #94a3b8;
+  background: var(--ov-neutral);
 }
 
-.overview-page .day-dot.team { background: #8b5cf6; }
+.overview-page .day-dot.team {
+  background: var(--ov-lavender);
+}
+
 .overview-page .day-dot.personal,
-.overview-page .day-dot.focus { background: #38bdf8; }
-.overview-page .day-dot.deadline { background: #f59e0b; }
+.overview-page .day-dot.focus {
+  background: var(--ov-slate);
+}
+
+.overview-page .day-dot.deadline {
+  background: var(--ov-amber);
+}
 
 .overview-page .compact-day-btn.selected .day-dot {
-  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.6);
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.55);
 }
 
 .overview-page .agenda-day-bar {
@@ -1360,12 +1579,12 @@
 .overview-page .agenda-day-title strong {
   font-size: 13px;
   font-weight: 700;
-  color: #172650;
+  color: var(--ov-navy);
 }
 
 .overview-page .agenda-day-title span {
   font-size: 11.5px;
-  color: #7c8999;
+  color: var(--ov-ink-soft);
 }
 
 .overview-page .agenda-add-link {
@@ -1374,35 +1593,35 @@
   gap: 4px;
   padding: 4px 10px;
   border-radius: 999px;
-  border: 1px dashed #cbd5e1;
+  border: 1px dashed #C7D0DC;
   font-size: 11.5px;
   font-weight: 600;
-  color: #475569;
+  color: var(--ov-neutral-text);
   white-space: nowrap;
-  transition: background 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+  transition: background-color 0.14s ease, color 0.14s ease, border-color 0.14s ease;
 }
 
 .overview-page .agenda-add-link:hover {
-  background: #f1f5f9;
-  color: #172650;
-  border-color: #94a3b8;
+  background: var(--ov-surf-neutral);
+  color: var(--ov-navy);
+  border-color: var(--ov-neutral);
 }
 
 .overview-page .agenda-list {
   display: flex;
   flex-direction: column;
   gap: 7px;
-  min-height: 92px;
+  min-height: 0;
 }
 
 .overview-page .agenda-empty {
   margin: 0;
-  padding: 20px 14px;
-  border-radius: 12px;
-  background: #f8fafc;
-  border: 1px dashed #e2e8f0;
+  padding: 16px 14px;
+  border-radius: 10px;
+  background: var(--ov-surf-neutral);
+  border: 1px dashed #D7DDE6;
   font-size: 12.5px;
-  color: #7c8999;
+  color: var(--ov-ink-soft);
   text-align: center;
 }
 
@@ -1410,27 +1629,30 @@
   display: flex;
   align-items: center;
   gap: 10px;
-  border-radius: 12px;
+  border-radius: 10px;
   padding: 9px 11px;
-  transition: transform 0.16s ease, box-shadow 0.16s ease;
+  border: 1px solid var(--ov-border-soft);
+  transition: border-color 0.14s ease;
 }
 
 .overview-page .overview-agenda-item.team {
-  background: #eee8f9;
+  background: var(--ov-surf-lavender);
+  border-color: #E1DCE9;
 }
 
 .overview-page .overview-agenda-item.personal,
 .overview-page .overview-agenda-item.focus {
-  background: rgba(224, 242, 254, 0.85);
+  background: var(--ov-surf-blue);
+  border-color: #DCE4EE;
 }
 
 .overview-page .overview-agenda-item.deadline {
-  background: #fef3c7;
+  background: var(--ov-surf-amber);
+  border-color: #E7DEC9;
 }
 
 .overview-page .overview-agenda-item:hover {
-  transform: translateY(-1px);
-  box-shadow: 0 4px 12px rgba(37, 49, 109, 0.08);
+  border-color: var(--ov-border-hover);
 }
 
 .overview-page .agenda-item-body {
@@ -1449,7 +1671,7 @@
   font-size: 12.5px;
   font-weight: 650;
   line-height: 1.3;
-  color: #1e293b;
+  color: var(--ov-navy);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1462,13 +1684,13 @@
   background: rgba(255, 255, 255, 0.78);
   font-size: 10px;
   font-weight: 650;
-  color: #475569;
+  color: var(--ov-neutral-text);
 }
 
 .overview-page .overview-agenda-item small.agenda-location {
   display: block;
   font-size: 11px;
-  color: #5b6878;
+  color: var(--ov-ink-muted);
   margin-top: 2px;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1482,20 +1704,19 @@
   padding: 4px 9px;
   border-radius: 999px;
   background: rgba(255, 255, 255, 0.88);
-  color: #334155;
+  color: var(--ov-navy);
   white-space: nowrap;
-  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.06);
 }
 
 /* Expanded hourly timetable (explicit Expand toggle) */
 .overview-page .preview-scroll {
   overflow: auto;
   max-height: 360px;
-  border: 1px solid #e6edf5;
-  border-radius: 13px;
-  background: #fffdfb;
+  border: 1px solid var(--ov-border);
+  border-radius: 12px;
+  background: #ffffff;
   scrollbar-width: thin;
-  scrollbar-color: #d5dfe4 transparent;
+  scrollbar-color: rgba(165, 174, 187, 0.7) transparent;
 }
 
 .overview-page .preview-timetable {
@@ -1506,11 +1727,11 @@
   display: grid;
   grid-template-columns: 46px repeat(7, minmax(0, 1fr));
   height: 44px;
-  border-bottom: 1px solid #f1f4f5;
+  border-bottom: 1px solid #ECEFF4;
   padding: 4px 6px;
   position: sticky;
   top: 0;
-  background: #fffdfb;
+  background: #ffffff;
   z-index: 3;
 }
 
@@ -1522,23 +1743,23 @@
   justify-content: center;
   gap: 4px;
   font-size: 11.5px;
-  color: #899398;
+  color: var(--ov-ink-soft);
   border-radius: 999px;
   cursor: pointer;
 }
 
 .overview-page .preview-weekdays button:hover {
-  background: #f1f6f8;
+  background: var(--ov-surf-neutral);
 }
 
 .overview-page .preview-weekdays button strong {
   font-weight: 600;
-  color: #45555f;
+  color: var(--ov-navy);
 }
 
 .overview-page .preview-weekdays button.selected {
   color: #ffffff;
-  background: #25316d;
+  background: var(--ov-navy);
   font-weight: 600;
 }
 
@@ -1556,21 +1777,21 @@
   height: 50px;
   display: block;
   font-size: 10px;
-  color: #98a2a8;
+  color: var(--ov-ink-soft);
   padding: 3px 7px 0 0;
   text-align: right;
   white-space: nowrap;
 }
 
 .overview-page .preview-day {
-  border-left: 1px dashed #f0f2f4;
+  border-left: 1px dashed #ECEFF4;
   position: relative;
   min-width: 0;
-  background: repeating-linear-gradient(to bottom, transparent 0, transparent 49px, #f5f3ef 49px, #f5f3ef 50px);
+  background: repeating-linear-gradient(to bottom, transparent 0, transparent 49px, #F2F4F7 49px, #F2F4F7 50px);
 }
 
 .overview-page .preview-day.selected {
-  background-color: #f8fafc;
+  background-color: #F7F9FB;
 }
 
 .overview-page .preview-day-open {
@@ -1585,16 +1806,27 @@
   justify-content: center;
   gap: 2px;
   padding: 4px 7px;
-  border-radius: 9px;
-  border: 1px solid #ffffffaa;
+  border-radius: 8px;
+  border: 1px solid rgba(36, 53, 82, 0.08);
   overflow: hidden;
   z-index: 2;
 }
 
-.overview-page .preview-event.team { background: #eee8f9; color: #581c87; }
+.overview-page .preview-event.team {
+  background: var(--ov-surf-lavender);
+  color: var(--ov-lavender-text);
+}
+
 .overview-page .preview-event.personal,
-.overview-page .preview-event.focus { background: rgba(224, 242, 254, 0.85); border-color: #bae6fd; color: #0c4a6e; }
-.overview-page .preview-event.deadline { background: #fef3c7; color: #78350f; }
+.overview-page .preview-event.focus {
+  background: var(--ov-surf-blue);
+  color: var(--ov-navy);
+}
+
+.overview-page .preview-event.deadline {
+  background: var(--ov-surf-amber);
+  color: var(--ov-amber-text);
+}
 
 .overview-page .preview-event strong {
   font-size: 11px;
@@ -1621,16 +1853,16 @@
   gap: 10px;
   margin-top: 10px;
   padding-top: 8px;
-  border-top: 1px solid #f1f5f9;
+  border-top: 1px solid #ECEFF4;
   font-size: 11.5px;
-  color: #8b96a4;
+  color: var(--ov-ink-soft);
 }
 
-/* ===== 5. Full-Width Bottom Strip: Team Contributions + Secondary Project Resources ===== */
+/* ===== 5. Full-Width Bottom Strip: Team Contributions ===== */
 .overview-page .desk-contributions {
-  margin-top: 20px;
+  margin-top: 18px;
   padding-top: 14px;
-  border-top: 1px solid #e9eef6;
+  border-top: 1px solid #E6EAF0;
 }
 
 .overview-page .contrib-head {
@@ -1654,13 +1886,13 @@
   font-size: 14.5px;
   font-weight: 750;
   letter-spacing: -0.02em;
-  color: #172650;
+  color: var(--ov-navy);
   margin: 0;
 }
 
 .overview-page .team-count-meta {
   font-size: 12px;
-  color: #64748b;
+  color: var(--ov-ink-muted);
 }
 
 .overview-page .team-info-tip {
@@ -1670,20 +1902,20 @@
   width: 20px;
   height: 20px;
   border-radius: 999px;
-  color: #94a3b8;
+  color: var(--ov-neutral);
   cursor: help;
 }
 
 .overview-page .team-info-tip:hover,
 .overview-page .team-info-tip:focus-visible {
-  background: #f1f5f9;
-  color: #475569;
+  background: var(--ov-surf-neutral);
+  color: var(--ov-neutral-text);
   outline: none;
 }
 
 .overview-page .contrib-note {
   font-size: 11.5px;
-  color: #94a3b8;
+  color: var(--ov-ink-soft);
 }
 
 .overview-page .contrib-members-row {
@@ -1697,9 +1929,9 @@
   align-items: center;
   gap: 9px;
   padding: 7px 11px;
-  border-radius: 11px;
-  background: #f8fafc;
-  border: 1px solid #edf2f7;
+  border-radius: 10px;
+  background: var(--ov-surf-neutral);
+  border: 1px solid #E4E8EE;
   min-width: 0;
 }
 
@@ -1718,7 +1950,7 @@
 .overview-page .member-name {
   font-size: 12.5px;
   font-weight: 600;
-  color: #1e293b;
+  color: var(--ov-navy);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1730,7 +1962,7 @@
   min-width: 36px;
   height: 6px;
   border-radius: 999px;
-  background: #e2e8f0;
+  background: #DCE1E8;
   overflow: hidden;
 }
 
@@ -1738,61 +1970,14 @@
   display: block;
   height: 100%;
   border-radius: 999px;
-  transition: width 0.25s ease;
+  transition: width 0.2s ease;
 }
 
 .overview-page .overview-member small {
   font-size: 11.5px;
   font-weight: 650;
-  color: #475569;
+  color: var(--ov-neutral-text);
   white-space: nowrap;
-}
-
-/* Secondary Project resources strip */
-.overview-page .resources-strip {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-top: 12px;
-  padding-top: 10px;
-  border-top: 1px dashed #e9eef6;
-}
-
-.overview-page .resources-label {
-  font-size: 11px;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-  color: #94a3b8;
-  margin-right: 4px;
-}
-
-.overview-page .resource-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 5px 10px;
-  border-radius: 9px;
-  border: 1px solid #e2e8f0;
-  background: #ffffff;
-  font-size: 12px;
-  font-weight: 550;
-  color: #64748b;
-  transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
-}
-
-.overview-page .resource-chip:hover {
-  background: #f8fafc;
-  border-color: #cbd5e1;
-  color: #172650;
-}
-
-.overview-page .resource-chip.linked {
-  background: #f4f7ff;
-  border-color: #c7d6fa;
-  color: #25316d;
-  font-weight: 600;
 }
 
 /* ===== 6. Container-Query Responsive Breakpoints =====
@@ -1821,7 +2006,7 @@
   .overview-page .desk-schedule {
     border-left: 0;
     padding-left: 0;
-    border-top: 1px solid #e9eef6;
+    border-top: 1px solid #E6EAF0;
     padding-top: 14px;
   }
 }

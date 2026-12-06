@@ -3,10 +3,10 @@
  */
 
 export const STATUS_SEGMENTS = [
-  { key: 'Done', label: 'Complete', className: 'seg-done', color: '#7fc9a1' },
-  { key: 'In progress', label: 'In progress', className: 'seg-progress', color: '#8fa3e8' },
-  { key: 'Review', label: 'Review', className: 'seg-review', color: '#e6bc63' },
-  { key: 'To do', label: 'To do', className: 'seg-todo', color: '#e9969a' }
+  { key: 'Done', label: 'Complete', className: 'seg-done', color: '#83AC98' },
+  { key: 'In progress', label: 'In progress', className: 'seg-progress', color: '#637FA6' },
+  { key: 'Review', label: 'Review', className: 'seg-review', color: '#C7A363' },
+  { key: 'To do', label: 'To do', className: 'seg-todo', color: '#A5AEBB' }
 ]
 
 /**
@@ -75,8 +75,8 @@ export function computeBudgetSummary(rawBudget, rawSpent) {
   const INNER = 19
   const GAP = total > 0 && clampedSpent > 0 && clampedRemaining > 0 ? 0.04 : 0
   const COLORS = {
-    spent: overBudget ? '#f87171' : '#9FD682',
-    remaining: '#DCE5F8'
+    spent: overBudget ? '#B86B6B' : '#A394BB',
+    remaining: '#DCE2EC'
   }
 
   const arcs = []

@@ -23,7 +23,6 @@ const category = ref('all')
 const taskFilter = ref('mine') // 'mine' | 'team' | 'overdue'
 const taskSort = ref('due')    // 'due' | 'priority'
 const showCompleted = ref(false)
-const showAllTasks = ref(false)
 const weekExpanded = ref(false)
 const showRubricPanel = ref(false)
 
@@ -37,7 +36,6 @@ const formPriority = ref('Medium')
 const formStatus = ref('To do')
 
 watch(() => s.selected, () => {
-  showAllTasks.value = false
   showTaskForm.value = false
   editingTaskId.value = null
 })
@@ -200,14 +198,6 @@ const filteredTasksAll = computed(() => {
   }
   return sortTasks(s.projectTasks.filter((t) => showCompleted.value || t.status !== 'Done'))
 })
-
-const INITIAL_TASK_LIMIT = 5
-const displayedTasks = computed(() =>
-  showAllTasks.value ? filteredTasksAll.value : filteredTasksAll.value.slice(0, INITIAL_TASK_LIMIT)
-)
-const hiddenTaskCount = computed(() =>
-  Math.max(0, filteredTasksAll.value.length - displayedTasks.value.length)
-)
 
 const range = computed(
   () => `${format(days.value[0], { month: 'short', day: 'numeric' })} – ${format(days.value[6], { month: 'short', day: 'numeric' })}`
@@ -529,7 +519,7 @@ const priorityClass = (p) =>
               cy="32"
               r="23.5"
               fill="none"
-              stroke="#E7ECF8"
+              stroke="#DCE2EC"
               stroke-width="9"
             />
             <template v-for="(arc, i) in budgetInfo.arcs" :key="i">
@@ -569,11 +559,11 @@ const priorityClass = (p) =>
               <template v-else>No budget allocated</template>
             </p>
             <div class="budget-mini-bar" aria-hidden="true">
-              <i :style="{ width: budgetInfo.spentPct + '%', background: budgetInfo.overBudget ? '#f87171' : '#9FD682' }"></i>
+              <i :style="{ width: budgetInfo.spentPct + '%', background: budgetInfo.overBudget ? '#B86B6B' : '#A394BB' }"></i>
             </div>
             <span class="budget-donut-legend">
-              <i class="dot" :style="{ background: budgetInfo.overBudget ? '#f87171' : '#9FD682' }"></i>spent
-              <i class="dot" style="background: #DCE5F8; margin-left: 6px;"></i>left
+              <i class="dot" :style="{ background: budgetInfo.overBudget ? '#B86B6B' : '#A394BB' }"></i>spent
+              <i class="dot" style="background: #DCE2EC; margin-left: 6px;"></i>left
             </span>
           </div>
         </div>
@@ -603,165 +593,195 @@ const priorityClass = (p) =>
       </RouterLink>
     </div>
 
-    <!-- OPEN ASYMMETRIC WORKING DESK (Left ~60% Project tasks | Right ~40% Weekly schedule) -->
+    <!-- OPEN ASYMMETRIC WORKING DESK (Left ~60% Tasks + Resources | Right ~40% Weekly schedule) -->
     <div class="working-desk">
-      <!-- LEFT COLUMN (~60%): Project tasks -->
-      <section class="desk-tasks" aria-label="Project tasks">
-        <header class="desk-section-head desk-tasks-head">
-          <h2>Project tasks</h2>
-          <RouterLink to="/tasks" class="text-link">View all tasks</RouterLink>
-        </header>
+      <!-- LEFT COLUMN (~60%): Independently sized Project tasks + Project resources -->
+      <div class="desk-left-col">
+        <section class="desk-tasks" aria-label="Project tasks">
+          <header class="desk-section-head desk-tasks-head">
+            <h2>Project tasks</h2>
+            <RouterLink to="/tasks" class="text-link">View all tasks</RouterLink>
+          </header>
 
-        <div class="desk-tasks-toolbar">
-          <div class="task-filter-tabs" role="tablist" aria-label="Filter project tasks">
-            <button
-              type="button"
-              role="tab"
-              :class="{ active: taskFilter === 'mine' }"
-              :aria-selected="taskFilter === 'mine'"
-              @click="taskFilter = 'mine'; showAllTasks = false"
-            >
-              My work <span class="tab-count">{{ myOpenCount }}</span>
-            </button>
-            <button
-              type="button"
-              role="tab"
-              :class="{ active: taskFilter === 'team' }"
-              :aria-selected="taskFilter === 'team'"
-              @click="taskFilter = 'team'; showAllTasks = false"
-            >
-              Team tasks <span class="tab-count">{{ teamOpenCount }}</span>
-            </button>
-            <button
-              type="button"
-              role="tab"
-              :class="{ active: taskFilter === 'overdue' }"
-              :aria-selected="taskFilter === 'overdue'"
-              @click="taskFilter = 'overdue'; showAllTasks = false"
-            >
-              Needs attention <span class="tab-count warn">{{ s.late.length }}</span>
-            </button>
-          </div>
-
-          <div class="desk-tasks-controls">
-            <button
-              type="button"
-              class="subtle-action-btn"
-              :title="taskSort === 'due' ? 'Sorted by upcoming due date — click to sort by priority' : 'Sorted by priority — click to sort by upcoming due date'"
-              @click="taskSort = taskSort === 'due' ? 'priority' : 'due'"
-            >
-              Sort: {{ taskSort === 'due' ? 'Upcoming' : 'Priority' }}
-            </button>
-            <button
-              v-if="taskFilter !== 'overdue'"
-              type="button"
-              class="subtle-action-btn"
-              :aria-pressed="showCompleted"
-              @click="showCompleted = !showCompleted"
-            >
-              {{ showCompleted ? 'Hide done' : 'Show done' }}
-            </button>
-          </div>
-        </div>
-
-        <div v-if="!displayedTasks.length" class="desk-empty-state">
-          <Icon name="CheckCircle2" :size="18" />
-          <span v-if="taskFilter === 'mine'">You have no unfinished tasks assigned right now.</span>
-          <span v-else-if="taskFilter === 'overdue'">Nothing overdue — everything is on track.</span>
-          <span v-else-if="!s.projectTasks.length">No tasks in this project yet.</span>
-          <span v-else>All project tasks are complete.</span>
-          <button
-            v-if="taskFilter === 'mine' && teamOpenCount"
-            type="button"
-            class="empty-switch-btn"
-            @click="taskFilter = 'team'"
-          >
-            View team tasks ({{ teamOpenCount }})
-          </button>
-          <button
-            v-else-if="!s.projectTasks.length"
-            type="button"
-            class="empty-switch-btn"
-            @click="openCreateTask"
-          >
-            Add first task
-          </button>
-        </div>
-
-        <div v-else class="desk-task-list">
-          <article
-            v-for="task in displayedTasks"
-            :key="task.id"
-            class="task-row-card"
-            :class="[
-              statusClass(task),
-              {
-                'is-completed': task.status === 'Done',
-                'task-late': task.status !== 'Done' && task.due < s.today
-              }
-            ]"
-          >
-            <button
-              type="button"
-              class="task-check"
-              :class="{ checked: task.status === 'Done' }"
-              :aria-pressed="task.status === 'Done'"
-              :aria-label="task.status === 'Done' ? `Mark ${task.title} incomplete` : `Mark ${task.title} complete`"
-              @click="toggleComplete(task)"
-            ></button>
-
-            <div class="task-row-info">
+          <div class="desk-tasks-toolbar">
+            <div class="task-filter-tabs" role="tablist" aria-label="Filter project tasks">
               <button
                 type="button"
-                class="task-title-btn"
-                :title="`Edit ${task.title}`"
-                @click="openEditTask(task)"
+                role="tab"
+                :class="{ active: taskFilter === 'mine' }"
+                :aria-selected="taskFilter === 'mine'"
+                @click="taskFilter = 'mine'"
               >
-                {{ task.title }}
+                My work <span class="tab-count">{{ myOpenCount }}</span>
               </button>
-              <span class="task-row-meta">
-                <span>{{ task.owner }}</span>
-                <span class="meta-sep">·</span>
-                <span :class="{ 'late-text': task.status !== 'Done' && task.due < s.today }">
-                  {{ format(task.due, { month: 'short', day: 'numeric' }) }}
-                </span>
-                <span v-if="task.priority" class="prio-tag" :class="priorityClass(task.priority)">
-                  {{ task.priority }}
-                </span>
-                <em v-if="task.status !== 'Done' && task.due < s.today" class="overdue-chip">Overdue</em>
-              </span>
+              <button
+                type="button"
+                role="tab"
+                :class="{ active: taskFilter === 'team' }"
+                :aria-selected="taskFilter === 'team'"
+                @click="taskFilter = 'team'"
+              >
+                Team tasks <span class="tab-count">{{ teamOpenCount }}</span>
+              </button>
+              <button
+                type="button"
+                role="tab"
+                :class="{ active: taskFilter === 'overdue' }"
+                :aria-selected="taskFilter === 'overdue'"
+                @click="taskFilter = 'overdue'"
+              >
+                Needs attention <span class="tab-count" :class="{ warn: s.late.length > 0 }">{{ s.late.length }}</span>
+              </button>
             </div>
 
-            <OverviewStatusMenu
-              :model-value="task.status"
-              :task-title="task.title"
-              @change="(val) => setTaskStatus(task, val)"
-            />
-          </article>
+            <div class="desk-tasks-controls">
+              <button
+                type="button"
+                class="subtle-action-btn"
+                :title="taskSort === 'due' ? 'Sorted by upcoming due date — click to sort by priority' : 'Sorted by priority — click to sort by upcoming due date'"
+                @click="taskSort = taskSort === 'due' ? 'priority' : 'due'"
+              >
+                Sort: {{ taskSort === 'due' ? 'Upcoming' : 'Priority' }}
+              </button>
+              <button
+                v-if="taskFilter !== 'overdue'"
+                type="button"
+                class="subtle-action-btn"
+                :aria-pressed="showCompleted"
+                @click="showCompleted = !showCompleted"
+              >
+                {{ showCompleted ? 'Hide done' : 'Show done' }}
+              </button>
+            </div>
+          </div>
+
+          <div v-if="!filteredTasksAll.length" class="desk-empty-state">
+            <Icon name="CheckCircle2" :size="16" />
+            <span v-if="taskFilter === 'mine'">You have no unfinished tasks assigned right now.</span>
+            <span v-else-if="taskFilter === 'overdue'">Nothing overdue — everything is on track.</span>
+            <span v-else-if="!s.projectTasks.length">No tasks in this project yet.</span>
+            <span v-else>All project tasks are complete.</span>
+            <button
+              v-if="taskFilter === 'mine' && teamOpenCount"
+              type="button"
+              class="empty-switch-btn"
+              @click="taskFilter = 'team'"
+            >
+              View team tasks ({{ teamOpenCount }})
+            </button>
+          </div>
+
+          <div
+            v-else
+            class="desk-task-list"
+            tabindex="0"
+            role="region"
+            aria-label="Visible project tasks"
+          >
+            <article
+              v-for="task in filteredTasksAll"
+              :key="task.id"
+              class="task-row-card"
+              :class="[
+                statusClass(task),
+                {
+                  'is-completed': task.status === 'Done',
+                  'task-late': task.status !== 'Done' && task.due < s.today
+                }
+              ]"
+            >
+              <button
+                type="button"
+                class="task-check"
+                :class="{ checked: task.status === 'Done' }"
+                :aria-pressed="task.status === 'Done'"
+                :aria-label="task.status === 'Done' ? `Mark ${task.title} incomplete` : `Mark ${task.title} complete`"
+                @click="toggleComplete(task)"
+              ></button>
+
+              <div class="task-row-info">
+                <button
+                  type="button"
+                  class="task-title-btn"
+                  :title="`Edit ${task.title}`"
+                  @click="openEditTask(task)"
+                >
+                  {{ task.title }}
+                </button>
+                <span class="task-row-meta">
+                  <span>{{ task.owner }}</span>
+                  <span class="meta-sep">·</span>
+                  <span :class="{ 'late-text': task.status !== 'Done' && task.due < s.today }">
+                    {{ format(task.due, { month: 'short', day: 'numeric' }) }}
+                  </span>
+                  <span v-if="task.priority" class="prio-tag" :class="priorityClass(task.priority)">
+                    {{ task.priority }}
+                  </span>
+                  <em v-if="task.status !== 'Done' && task.due < s.today" class="overdue-chip">Overdue</em>
+                </span>
+              </div>
+
+              <OverviewStatusMenu
+                :model-value="task.status"
+                :task-title="task.title"
+                @change="(val) => setTaskStatus(task, val)"
+              />
+            </article>
+          </div>
 
           <div class="desk-task-footer">
-            <button
-              v-if="hiddenTaskCount > 0"
-              type="button"
-              class="subtle-action-btn"
-              @click="showAllTasks = true"
-            >
-              Show {{ hiddenTaskCount }} more {{ hiddenTaskCount === 1 ? 'task' : 'tasks' }}
-            </button>
-            <button
-              v-else-if="showAllTasks && filteredTasksAll.length > INITIAL_TASK_LIMIT"
-              type="button"
-              class="subtle-action-btn"
-              @click="showAllTasks = false"
-            >
-              Show fewer
-            </button>
+            <span v-if="filteredTasksAll.length" class="task-list-count">
+              {{ filteredTasksAll.length }} {{ filteredTasksAll.length === 1 ? 'task' : 'tasks' }}
+            </span>
             <button type="button" class="quick-add-inline" @click="openCreateTask">
               <Icon name="Plus" :size="13" />Add task
             </button>
           </div>
-        </div>
-      </section>
+        </section>
+
+        <!-- Compact Project resources directly underneath Project tasks -->
+        <section class="desk-resources" aria-label="Project resources">
+          <div class="resources-strip">
+            <span class="resources-label">Project resources</span>
+            <div class="resources-links">
+              <a
+                v-if="linkedRepo?.htmlUrl"
+                :href="linkedRepo.htmlUrl"
+                target="_blank"
+                rel="noopener noreferrer"
+                class="resource-chip linked"
+              >
+                <Icon name="GitBranch" :size="13" />
+                <span>{{ linkedRepo.fullName || linkedRepo.name }}</span>
+              </a>
+              <RouterLink v-else to="/assistant" class="resource-chip">
+                <Icon name="GitBranch" :size="13" />
+                <span>Link GitHub repo</span>
+              </RouterLink>
+
+              <a
+                v-if="linkedDoc?.url"
+                :href="linkedDoc.url"
+                target="_blank"
+                rel="noopener noreferrer"
+                class="resource-chip linked"
+              >
+                <Icon name="FileText" :size="13" />
+                <span>{{ linkedDoc.title || 'Google Docs report' }}</span>
+              </a>
+              <RouterLink v-else to="/assistant" class="resource-chip">
+                <Icon name="FileText" :size="13" />
+                <span>Link Google Docs</span>
+              </RouterLink>
+
+              <RouterLink to="/analysis" class="resource-chip" :class="{ linked: rubricReady }">
+                <Icon name="FileCode" :size="13" />
+                <span>{{ rubricReady ? rubricTitle : 'Add assignment brief' }}</span>
+              </RouterLink>
+            </div>
+          </div>
+        </section>
+      </div>
 
       <!-- RIGHT COLUMN (~40%): Compact Weekly Schedule (separated by subtle hairline divider) -->
       <section class="desk-schedule" aria-label="Weekly schedule">
@@ -905,7 +925,7 @@ const priorityClass = (p) =>
       </section>
     </div>
 
-    <!-- FULL-WIDTH BOTTOM STRIP: Team contributions + Secondary Project resources -->
+    <!-- FULL-WIDTH BOTTOM STRIP: Team contributions -->
     <section class="desk-contributions" aria-label="Team contributions">
       <header class="contrib-head">
         <div class="contrib-head-left">
@@ -933,45 +953,6 @@ const priorityClass = (p) =>
           </div>
           <small>{{ member.done }}/{{ member.assigned }}</small>
         </div>
-      </div>
-
-      <!-- Compact secondary Project resources strip (real store state only) -->
-      <div class="resources-strip" aria-label="Project resources">
-        <span class="resources-label">Project resources</span>
-        <a
-          v-if="linkedRepo?.htmlUrl"
-          :href="linkedRepo.htmlUrl"
-          target="_blank"
-          rel="noopener noreferrer"
-          class="resource-chip linked"
-        >
-          <Icon name="GitBranch" :size="13" />
-          <span>{{ linkedRepo.fullName || linkedRepo.name }}</span>
-        </a>
-        <RouterLink v-else to="/assistant" class="resource-chip">
-          <Icon name="GitBranch" :size="13" />
-          <span>Link GitHub repo</span>
-        </RouterLink>
-
-        <a
-          v-if="linkedDoc?.url"
-          :href="linkedDoc.url"
-          target="_blank"
-          rel="noopener noreferrer"
-          class="resource-chip linked"
-        >
-          <Icon name="FileText" :size="13" />
-          <span>{{ linkedDoc.title || 'Google Docs report' }}</span>
-        </a>
-        <RouterLink v-else to="/assistant" class="resource-chip">
-          <Icon name="FileText" :size="13" />
-          <span>Link Google Docs</span>
-        </RouterLink>
-
-        <RouterLink to="/analysis" class="resource-chip" :class="{ linked: rubricReady }">
-          <Icon name="FileCode" :size="13" />
-          <span>{{ rubricReady ? rubricTitle : 'Add assignment brief' }}</span>
-        </RouterLink>
       </div>
     </section>
   </div>

@@ -10,10 +10,10 @@ const props = defineProps({
 const emit = defineEmits(['update:modelValue', 'change'])
 
 const options = [
-  { value: 'To do', label: 'To Do', tone: 'tone-todo', dot: '#e9969a' },
-  { value: 'In progress', label: 'In Progress', tone: 'tone-progress', dot: '#8fa3e8' },
-  { value: 'Review', label: 'Review', tone: 'tone-review', dot: '#e6bc63' },
-  { value: 'Done', label: 'Complete', tone: 'tone-done', dot: '#7fc9a1' }
+  { value: 'To do', label: 'To Do', tone: 'tone-todo', dot: '#A5AEBB' },
+  { value: 'In progress', label: 'In Progress', tone: 'tone-progress', dot: '#637FA6' },
+  { value: 'Review', label: 'Review', tone: 'tone-review', dot: '#C7A363' },
+  { value: 'Done', label: 'Complete', tone: 'tone-done', dot: '#83AC98' }
 ]
 
 const open = ref(false)
@@ -181,45 +181,49 @@ onBeforeUnmount(() => {
   min-width: 98px;
   padding: 4px 10px;
   border-radius: 999px;
-  border: 1px solid rgba(148, 163, 184, 0.36);
-  background: #f1f5f9;
-  color: #475569;
+  border: 1px solid rgba(36, 53, 82, 0.12);
+  background: #F1F3F5;
+  color: #434E5E;
   font-size: 11.5px;
   font-weight: 600;
   line-height: 1.3;
   white-space: nowrap;
   flex-shrink: 0;
   cursor: pointer;
-  transition: filter 0.14s ease, box-shadow 0.14s ease;
+  transition: background-color 0.14s ease, border-color 0.14s ease;
 }
 
 .ov-status-trigger:hover {
   filter: brightness(0.97);
-  box-shadow: 0 2px 6px rgba(23, 38, 80, 0.08);
+}
+
+.ov-status-trigger:focus-visible {
+  outline: 2px solid #637FA6;
+  outline-offset: 2px;
 }
 
 .ov-status-trigger.tone-done {
-  background: #ecfdf5;
-  border-color: #a7f3d0;
-  color: #047857;
+  background: #DFECE4;
+  border-color: rgba(45, 92, 70, 0.16);
+  color: #2B5742;
 }
 
 .ov-status-trigger.tone-progress {
-  background: #eef2ff;
-  border-color: #c7d2fe;
-  color: #4338ca;
+  background: #E1EAF4;
+  border-color: rgba(46, 75, 115, 0.16);
+  color: #2E4B73;
 }
 
 .ov-status-trigger.tone-review {
-  background: #fffbeb;
-  border-color: #fde68a;
-  color: #b45309;
+  background: #EFE6D4;
+  border-color: rgba(107, 78, 27, 0.18);
+  color: #6B4E1B;
 }
 
 .ov-status-trigger.tone-todo {
-  background: #fff1f2;
-  border-color: #fecdd3;
-  color: #be123c;
+  background: #E7EBEF;
+  border-color: rgba(67, 78, 94, 0.16);
+  color: #434E5E;
 }
 
 .ov-status-caret {
@@ -239,10 +243,10 @@ onBeforeUnmount(() => {
   z-index: 120;
   width: 152px;
   padding: 5px;
-  border-radius: 12px;
+  border-radius: 10px;
   background: #ffffff;
-  border: 1px solid #dce4f2;
-  box-shadow: 0 12px 30px rgba(23, 38, 80, 0.14), 0 2px 6px rgba(23, 38, 80, 0.06);
+  border: 1px solid #DDE3EC;
+  box-shadow: 0 8px 20px rgba(36, 53, 82, 0.1), 0 1px 3px rgba(36, 53, 82, 0.05);
   display: grid;
   gap: 2px;
 }
@@ -254,25 +258,25 @@ onBeforeUnmount(() => {
   width: 100%;
   padding: 7px 9px;
   border: 0;
-  border-radius: 8px;
+  border-radius: 7px;
   background: transparent;
-  color: #1e293b;
+  color: #243552;
   font-size: 12.5px;
   font-weight: 500;
   text-align: left;
   cursor: pointer;
-  transition: background 0.12s ease;
+  transition: background-color 0.12s ease;
 }
 
 .ov-status-option:hover,
 .ov-status-option:focus-visible {
-  background: #f1f5fc;
+  background: #F1F3F5;
   outline: none;
 }
 
 .ov-status-option.active {
-  background: #eef2ff;
-  color: #1d2e5f;
+  background: #EDF2F8;
+  color: #243552;
   font-weight: 650;
 }
 
@@ -288,7 +292,7 @@ onBeforeUnmount(() => {
 }
 
 .ov-opt-check {
-  color: #3858c8;
+  color: #637FA6;
   flex-shrink: 0;
 }
 
