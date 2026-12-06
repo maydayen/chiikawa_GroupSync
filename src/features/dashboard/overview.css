@@ -1103,6 +1103,22 @@
 }
 
 .overview-page .desk-tasks,
+/* Middle-row cards share the KPI cards' hover language: gentle lift,
+   soft shadow, border deepen. */
+.overview-page .desk-tasks,
+.overview-page .desk-schedule,
+.overview-page .desk-syncy {
+  transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.2s ease, border-color 0.2s ease;
+}
+
+.overview-page .desk-tasks:hover,
+.overview-page .desk-schedule:hover,
+.overview-page .desk-syncy:hover {
+  transform: translateY(-3px);
+  box-shadow: 0 12px 28px rgba(15, 23, 42, 0.08);
+  border-color: #cbd5e1;
+}
+
 .overview-page .desk-schedule {
   min-width: 0;
 }
@@ -1436,11 +1452,14 @@
   min-width: 0;
   max-width: 100%;
   flex-shrink: 0;
-  transition: border-color 0.14s ease, background-color 0.14s ease;
+  cursor: pointer;
+  transition: transform 0.18s ease, box-shadow 0.18s ease, filter 0.18s ease, border-color 0.14s ease, background-color 0.14s ease;
 }
 
 .overview-page .task-row-card:hover {
-  border-color: var(--ov-border-hover);
+  transform: translateY(-1px);
+  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.06);
+  filter: brightness(0.985);
 }
 
 /* Status tint gradients + matching borders mirror the List view rows
@@ -1996,7 +2015,14 @@
   border-radius: 10px;
   padding: 9px 11px;
   border: 1px solid var(--ov-border-soft);
-  transition: border-color 0.14s ease;
+  cursor: pointer;
+  transition: background-color 0.18s ease, transform 0.18s ease, border-color 0.18s ease;
+}
+
+.overview-page .overview-agenda-item:hover {
+  background-color: #eef2ff;
+  border-color: #c7d2fe;
+  transform: translateX(2px);
 }
 
 .overview-page .overview-agenda-item.team {
