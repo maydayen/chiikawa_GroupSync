@@ -283,9 +283,17 @@ const router = useRouter()
 const menu = ref(false)
 const notifications = ref(false)
 const profile = ref(false)
-const teamPanel = ref(false)
-const inviteEmail = ref('')
-const inviting = ref(false)
+const workspaceModalOpen = ref(false)
+const selectedWorkspaceId = ref('')
+const workspaceInviteEmail = ref('')
+const workspaceInviting = ref(false)
+const newWorkspaceName = ref('')
+
+const joinedWorkspaces = computed(() => store.joinedWorkspaces)
+const activeTeamWorkspace = computed(() => {
+  const list = joinedWorkspaces.value
+  return list.find((w) => w.id === selectedWorkspaceId.value) || list[0] || null
+})
 
 const sidebarWidth = ref(loadSavedWidth())
 const sidebarCollapsed = ref(loadSavedCollapsed())
@@ -323,7 +331,6 @@ watch(sidebarWidth, (val) => {
 })
 
 watch(sidebarCollapsed, (collapsed) => {
-  if (collapsed) teamPanel.value = false
   tooltip.visible = false
   try {
     window.localStorage.setItem(COLLAPSED_STORAGE_KEY, collapsed ? '1' : '0')
@@ -430,12 +437,52 @@ async function confirmDelete() {
   await store.deleteProject(store.selected)
 }
 
-async function sendInvite() {
-  if (!inviteEmail.value.trim()) return
-  inviting.value = true
-  const ok = await store.inviteMember(inviteEmail.value.trim())
-  inviting.value = false
-  if (ok) inviteEmail.value = ''
+async function openWorkspaceManager(targetWorkspaceId = '') {
+  await store.loadTeamWorkspaces()
+  const explicitId = typeof targetWorkspaceId === 'string' ? targetWorkspaceId : ''
+  if (explicitId && joinedWorkspaces.value.some((w) => w.id === explicitId)) {
+    selectedWorkspaceId.value = explicitId
+  } else {
+    const activeWs = joinedWorkspaces.value.find((w) => w.linkedProjectId === store.selected)
+    if (activeWs) {
+      selectedWorkspaceId.value = activeWs.id
+    } else if (!selectedWorkspaceId.value && joinedWorkspaces.value.length) {
+      selectedWorkspaceId.value = joinedWorkspaces.value[0].id
+    }
+  }
+  workspaceModalOpen.value = true
+}
+
+async function createNewWorkspace() {
+  const clean = newWorkspaceName.value.trim()
+  if (!clean) return
+  const ws = await store.createTeamWorkspace({ name: clean })
+  if (ws) {
+    selectedWorkspaceId.value = ws.id
+    newWorkspaceName.value = ''
+  }
+}
+
+async function invitePersonToWorkspace() {
+  const ws = activeTeamWorkspace.value
+  const email = workspaceInviteEmail.value.trim()
+  if (!ws || !email || workspaceInviting.value) return
+  workspaceInviting.value = true
+  try {
+    const ok = await store.inviteToWorkspace({ workspaceId: ws.id, email })
+    if (ok) workspaceInviteEmail.value = ''
+  } finally {
+    workspaceInviting.value = false
+  }
+}
+
+async function confirmDeleteTeam(ws) {
+  if (!ws) return
+  if (!window.confirm(`Delete team "${ws.name}"? All members and pending invitations in this team will be removed.`)) return
+  const ok = await store.deleteTeamWorkspace(ws.id)
+  if (ok) {
+    selectedWorkspaceId.value = joinedWorkspaces.value[0]?.id || ''
+  }
 }
 
 // Signed-in users load the team's shared content on mount and right after login.
@@ -454,6 +501,7 @@ onMounted(async () => {
   window.addEventListener('pointerdown', onDocumentPointerDown)
   if (!auth.ready && !isDemoMode) await auth.init()
   await syncSharedWorkspace()
+  if (!store.workspacesLoaded) await store.loadTeamWorkspaces()
 })
 
 watch(() => auth.isSignedIn, () => {
@@ -603,25 +651,27 @@ async function leave() {
           }}<template v-if="store.invites.length"> · {{ store.invites.length }} invited</template> · Shared space
         </span>
         <div v-if="!sidebarCollapsed" class="team-manage">
-          <button type="button" class="sidebar-help" @click="teamPanel = !teamPanel">
-            <Icon :name="teamPanel ? 'X' : 'UserPlus'" :size="15" />
-            <span class="sidebar-label">{{ teamPanel ? 'Close' : 'Add member' }}</span>
+          <div v-if="joinedWorkspaces.length" class="sidebar-team-list" role="list" aria-label="Created and joined teams">
+            <button
+              v-for="ws in joinedWorkspaces"
+              :key="ws.id"
+              type="button"
+              role="listitem"
+              class="sidebar-team-item"
+              :class="{ active: ws.linkedProjectId === store.selected }"
+              :title="`Open ${ws.name} (${ws.members.length} ${ws.members.length === 1 ? 'person' : 'people'})`"
+              @click="openWorkspaceManager(ws.id)"
+            >
+              <Icon :name="ws.source === 'workspace' ? 'Users' : 'Folder'" :size="13" />
+              <span class="sidebar-team-name">{{ ws.name }}</span>
+              <span class="sidebar-team-count">{{ ws.members.length }}</span>
+            </button>
+          </div>
+          <p v-else class="sidebar-team-empty">No created teams yet</p>
+          <button type="button" class="sidebar-help" @click="openWorkspaceManager()">
+            <Icon name="Plus" :size="15" />
+            <span class="sidebar-label">Create team</span>
           </button>
-          <form v-if="teamPanel" class="invite-form" @submit.prevent="sendInvite">
-            <label>
-              Add by email
-              <input v-model="inviteEmail" type="email" required placeholder="teammate@gmail.com" />
-            </label>
-            <button class="button primary" type="submit" :disabled="inviting">{{ inviting ? 'Inviting…' : 'Send invite' }}</button>
-            <p v-if="store.invites.length" class="invite-list">
-              <span v-for="i in store.invites" :key="i.id" class="invite-chip">
-                {{ i.email }}
-                <button type="button" class="invite-remove" :aria-label="`Remove invite for ${i.email}`" @click="store.removeInvite(i.id)">
-                  <Icon name="X" :size="12" />
-                </button>
-              </span>
-            </p>
-          </form>
         </div>
       </div>
 
@@ -1050,6 +1100,124 @@ async function leave() {
         @activate="openSyncyChat"
       />
       <span aria-hidden="true">Ask Syncy</span>
+    </div>
+
+    <!-- Reusable Team Workspaces Modal ("Your team") -->
+    <div
+      v-if="workspaceModalOpen"
+      class="ws-modal-backdrop"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Manage team workspaces"
+      @click.self="workspaceModalOpen = false"
+      @keydown.esc="workspaceModalOpen = false"
+    >
+      <div class="ws-modal-card">
+        <header class="ws-modal-head">
+          <div>
+            <h2>Your Team Workspaces</h2>
+            <p>Workspaces you created or joined before. Invite teammates to any workspace and assign them in Project Setup.</p>
+          </div>
+          <button type="button" class="icon-button" aria-label="Close workspace manager" @click="workspaceModalOpen = false">
+            <Icon name="X" :size="18" />
+          </button>
+        </header>
+
+        <div class="ws-modal-grid">
+          <div class="ws-list-col">
+            <form class="ws-create-form" @submit.prevent="createNewWorkspace">
+              <input v-model="newWorkspaceName" type="text" placeholder="New workspace name…" aria-label="New workspace name" maxlength="50" />
+              <button type="submit" class="button secondary" :disabled="!newWorkspaceName.trim()">Create</button>
+            </form>
+
+            <div class="ws-list">
+              <button
+                v-for="ws in joinedWorkspaces"
+                :key="ws.id"
+                type="button"
+                class="ws-list-item"
+                :class="{ active: activeTeamWorkspace?.id === ws.id }"
+                @click="selectedWorkspaceId = ws.id"
+              >
+                <div class="ws-item-top">
+                  <strong>{{ ws.name }}</strong>
+                  <span class="ws-count-pill">{{ ws.members.length }} {{ ws.members.length === 1 ? 'person' : 'people' }}</span>
+                </div>
+                <div class="ws-item-avatars">
+                  <span v-for="m in ws.members.slice(0, 6)" :key="m.email || m.id || m.name" class="avatar" :style="{ background: m.color }" :title="m.name">
+                    {{ m.initials }}
+                  </span>
+                </div>
+              </button>
+            </div>
+          </div>
+
+          <div v-if="activeTeamWorkspace" class="ws-detail-col">
+            <div class="ws-detail-head">
+              <div>
+                <h3>{{ activeTeamWorkspace.name }}</h3>
+                <span>{{ activeTeamWorkspace.members.length }} {{ activeTeamWorkspace.members.length === 1 ? 'person' : 'people' }} in this workspace</span>
+              </div>
+              <div class="ws-detail-actions">
+                <span class="ws-source-tag">{{ activeTeamWorkspace.source === 'project' ? 'Joined Project' : 'Team Workspace' }}</span>
+                <button
+                  v-if="activeTeamWorkspace.source === 'workspace' && (!activeTeamWorkspace.ownerId || activeTeamWorkspace.ownerId === auth.user?.id)"
+                  type="button"
+                  class="ws-delete-team-btn"
+                  @click="confirmDeleteTeam(activeTeamWorkspace)"
+                >
+                  <Icon name="Trash2" :size="13" />
+                  <span>Delete team</span>
+                </button>
+              </div>
+            </div>
+
+            <form class="ws-invite-box" @submit.prevent="invitePersonToWorkspace">
+              <input
+                v-model="workspaceInviteEmail"
+                type="email"
+                required
+                placeholder="Invite person by email (e.g. teammate@gmail.com)"
+                aria-label="Invite email to workspace"
+              />
+              <button type="submit" class="button primary" :disabled="workspaceInviting || !workspaceInviteEmail.trim()">
+                <Icon name="UserPlus" :size="14" />
+                <span>{{ workspaceInviting ? 'Inviting…' : 'Invite to workspace' }}</span>
+              </button>
+            </form>
+
+            <div class="ws-member-rows">
+              <div v-for="m in activeTeamWorkspace.members" :key="m.email || m.id || m.name" class="ws-member-row">
+                <span class="avatar" :style="{ background: m.color }">{{ m.initials }}</span>
+                <div class="ws-member-info">
+                  <strong>{{ m.name }}</strong>
+                  <small>{{ ['invited', 'pending'].includes(m.status) ? `${m.email || 'Invited'} · Waiting to confirm` : (m.email || 'Member') }}</small>
+                </div>
+                <button
+                  v-if="['invited', 'pending'].includes(m.status) && auth.user?.email && m.email && m.email.toLowerCase() === auth.user.email.toLowerCase()"
+                  type="button"
+                  class="ws-confirm-btn"
+                  @click="store.confirmMyWorkspaceInvite({ workspaceId: activeTeamWorkspace.id, member: m })"
+                >
+                  Confirm
+                </button>
+                <span class="ws-status-pill" :class="['invited', 'pending'].includes(m.status) ? 'is-invited' : 'is-active'">
+                  {{ ['invited', 'pending'].includes(m.status) ? 'Pending' : (m.role === 'owner' ? 'Owner' : 'Member') }}
+                </span>
+                <button
+                  v-if="m.role !== 'owner'"
+                  type="button"
+                  class="icon-button"
+                  :aria-label="`Remove ${m.name} from workspace`"
+                  @click="store.removeWorkspaceMember({ workspaceId: activeTeamWorkspace.id, memberKey: m.email || m.id })"
+                >
+                  <Icon name="X" :size="14" />
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
     </div>
   </div>
 </template>

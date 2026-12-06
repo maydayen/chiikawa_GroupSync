@@ -21,6 +21,7 @@ const s = useProjectStore()
 const state = ref('checking') // checking | needs-signin | accepting | done | error
 const errorMessage = ref('')
 const acceptedProjectId = ref(null)
+const isWorkspaceInvite = ref(false)
 
 function saveToken(token) {
   if (token) sessionStorage.setItem(PENDING_TOKEN_KEY, token)
@@ -41,6 +42,13 @@ async function accept(token) {
   state.value = 'accepting'
   errorMessage.value = ''
   try {
+    if (String(token).startsWith('ws-') || String(token).startsWith('member-')) {
+      isWorkspaceInvite.value = true
+      await s.acceptWorkspaceInvite(token)
+      state.value = 'done'
+      router.replace('/dashboard')
+      return
+    }
     const { data, error } = await supabase.rpc('accept_invite_by_token', { invite_token: token })
     if (error) throw error
     acceptedProjectId.value = data
@@ -77,6 +85,7 @@ onMounted(async () => {
   const urlToken = route.query.token
   if (urlToken) saveToken(urlToken)
   const token = urlToken || takeStoredToken()
+  if (String(token || '').startsWith('ws-')) isWorkspaceInvite.value = true
 
   if (!auth.isSignedIn) {
     state.value = 'needs-signin'
@@ -96,8 +105,8 @@ onMounted(async () => {
       </template>
 
       <template v-else-if="state === 'needs-signin'">
-        <h1>You've been invited to a project</h1>
-        <p>Sign in with the Google account the invitation was sent to, and we'll add you to the workspace right away.</p>
+        <h1>{{ isWorkspaceInvite ? "You've been invited to a workspace" : "You've been invited to a project" }}</h1>
+        <p>Sign in with the Google account the invitation was sent to, and we'll confirm your membership right away.</p>
         <button type="button" class="button primary invite-cta" @click="continueWithGoogle">
           <Icon name="ArrowRight" :size="15" />
           Continue with Google
