@@ -866,7 +866,7 @@ async function leave() {
       ></span>
       <header class="analysis-pane-header syncy-drag-handle" title="Drag to move" @pointerdown="startSyncyDrag">
         <div class="analysis-chat-title">
-          <div class="analysis-mini-otter" style="color: #1d4ed8;"><Icon name="Sparkles" :size="18" /></div>
+          <div class="analysis-mini-otter syncy-spark-badge"><Icon name="Sparkles" :size="18" /></div>
           <div>
             <h2>Ask Syncy</h2>
             <span>{{ isDistributionPage ? 'AI Task Distribution Assistant' : 'Project Intelligence · Live RAG Assistant' }}</span>
@@ -1301,7 +1301,7 @@ async function leave() {
   font-size: 18px;
   font-weight: 800;
   letter-spacing: -0.04em;
-  color: #223457;
+  color: var(--theme-sidebar-brand, #223457);
 }
 
 .workspace-shell .brand-dot {
@@ -1312,14 +1312,14 @@ async function leave() {
   width: 28px;
   height: 28px;
   border-radius: 8px;
-  color: #4d5f84;
+  color: var(--theme-sidebar-link, #4d5f84);
   flex-shrink: 0;
   transition: background 150ms ease, color 150ms ease;
 }
 
 .sidebar-collapse-btn:hover {
-  background: rgba(255, 255, 255, 0.72);
-  color: #223457;
+  background: var(--theme-sidebar-hover-bg, rgba(255, 255, 255, 0.72));
+  color: var(--theme-sidebar-active-ink, #223457);
 }
 
 .sidebar-project-block {
@@ -1331,7 +1331,7 @@ async function leave() {
   font-weight: 650;
   letter-spacing: 0.07em;
   text-transform: uppercase;
-  color: #68789b;
+  color: var(--theme-sidebar-section, #68789b);
   margin: 2px 12px 8px;
 }
 
@@ -1351,23 +1351,23 @@ async function leave() {
   border: 1px solid transparent;
   font-size: 13.5px;
   font-weight: 500;
-  color: #3f4f74;
+  color: var(--theme-sidebar-link, #3f4f74);
   white-space: nowrap;
   overflow: hidden;
   transition: background 150ms ease, color 150ms ease, border-color 150ms ease, box-shadow 150ms ease;
 }
 
 .workspace-shell .sidebar nav a:hover {
-  background: rgba(255, 255, 255, 0.56);
-  color: #172650;
+  background: var(--theme-sidebar-hover-bg, rgba(255, 255, 255, 0.56));
+  color: var(--theme-sidebar-active-ink, #172650);
 }
 
 .workspace-shell .sidebar nav a.router-link-exact-active {
-  background: rgba(255, 255, 255, 0.9);
-  border-color: rgba(255, 255, 255, 0.98);
-  color: #172650;
+  background: var(--theme-sidebar-active-bg, rgba(255, 255, 255, 0.9));
+  border-color: var(--theme-sidebar-active-border, rgba(255, 255, 255, 0.98));
+  color: var(--theme-sidebar-active-ink, #172650);
   font-weight: 600;
-  box-shadow: 0 3px 12px rgba(34, 52, 87, 0.08), inset 0 1px 0 #ffffff;
+  box-shadow: var(--theme-sidebar-active-shadow, 0 3px 12px rgba(34, 52, 87, 0.08), inset 0 1px 0 #ffffff);
 }
 
 .workspace-shell .sidebar nav a.router-link-exact-active svg {
@@ -1378,8 +1378,8 @@ async function leave() {
   margin-left: auto;
   padding: 1px 6px;
   border-radius: 999px;
-  background: #fef3c7;
-  color: #92400e;
+  background: var(--theme-nav-count-bg, #fef3c7);
+  color: var(--theme-nav-count-ink, #92400e);
   font-size: 11px;
   font-weight: 650;
   flex-shrink: 0;
@@ -1403,7 +1403,7 @@ async function leave() {
   height: 26px;
   font-size: 9px;
   font-weight: 600;
-  border: 2px solid #eaf0fb;
+  border: 2px solid var(--theme-avatar-ring, #eaf0fb);
   margin-left: -4px;
 }
 
@@ -1411,7 +1411,7 @@ async function leave() {
   display: block;
   margin: 0 10px 6px;
   font-size: 11px;
-  color: #6b7d9d;
+  color: var(--theme-sidebar-section, #6b7d9d);
 }
 
 .workspace-shell .sidebar-help {
@@ -1424,7 +1424,7 @@ async function leave() {
   border: 0;
   border-radius: 999px;
   background: transparent;
-  color: #46577b;
+  color: var(--theme-sidebar-link, #46577b);
   font-size: 12.5px;
   font-weight: 500;
   text-align: left;
@@ -1434,8 +1434,8 @@ async function leave() {
 }
 
 .workspace-shell .sidebar-help:hover {
-  background: rgba(255, 255, 255, 0.58);
-  color: #172650;
+  background: var(--theme-sidebar-hover-bg, rgba(255, 255, 255, 0.58));
+  color: var(--theme-sidebar-active-ink, #172650);
 }
 
 .workspace-shell .sidebar-bottom {
@@ -1475,12 +1475,12 @@ async function leave() {
 .workspace-shell .sidebar.collapsed .sidebar-collapse-btn {
   width: 36px;
   height: 30px;
-  background: rgba(255, 255, 255, 0.62);
-  border: 1px solid rgba(206, 219, 241, 0.85);
+  background: var(--theme-sidebar-collapsed-btn-bg, rgba(255, 255, 255, 0.62));
+  border: 1px solid var(--theme-sidebar-collapsed-btn-border, rgba(206, 219, 241, 0.85));
 }
 
 .workspace-shell .sidebar.collapsed .sidebar-collapse-btn:hover {
-  background: #ffffff;
+  background: var(--theme-sidebar-collapsed-btn-hover, #ffffff);
 }
 
 .workspace-shell .sidebar.collapsed .sidebar-project-block {
@@ -1596,8 +1596,9 @@ async function leave() {
   pointer-events: none;
   padding: 5px 10px;
   border-radius: 7px;
-  background: #172650;
-  color: #ffffff;
+  background: var(--theme-tooltip-bg, #172650);
+  color: var(--theme-tooltip-ink, #ffffff);
+  border: 1px solid var(--theme-tooltip-border, transparent);
   font-size: 12px;
   font-weight: 500;
   white-space: nowrap;
@@ -1608,8 +1609,8 @@ async function leave() {
 .workspace-shell .app-main {
   border-radius: 20px;
   border: 1px solid var(--theme-border, #dce5f3);
-  background: #ffffff;
-  box-shadow: 0 6px 28px rgba(23, 38, 80, 0.055);
+  background: var(--theme-surface-canvas, #ffffff);
+  box-shadow: var(--theme-main-shadow, 0 6px 28px rgba(23, 38, 80, 0.055));
   overflow-y: auto;
   overflow-x: hidden;
   scrollbar-width: thin;
@@ -1620,8 +1621,8 @@ async function leave() {
 .workspace-shell .topbar {
   height: 52px;
   padding: 0 var(--page-gutter);
-  border-bottom: 1px solid #eef2f8;
-  background: rgba(255, 255, 255, 0.94);
+  border-bottom: 1px solid var(--theme-topbar-border, #eef2f8);
+  background: var(--theme-topbar-bg, rgba(255, 255, 255, 0.94));
   backdrop-filter: blur(10px);
   display: flex;
   align-items: center;
@@ -1634,7 +1635,7 @@ async function leave() {
   align-items: center;
   gap: 8px;
   font-size: 12.5px;
-  color: #6c7c9a;
+  color: var(--theme-ink-muted, #6c7c9a);
   min-width: 0;
 }
 
@@ -1646,7 +1647,7 @@ async function leave() {
 
 .workspace-shell .breadcrumb strong {
   font-weight: 600;
-  color: #172650;
+  color: var(--theme-ink, #172650);
   white-space: nowrap;
 }
 
@@ -1663,9 +1664,9 @@ async function leave() {
   gap: 6px;
   padding: 4px 10px;
   border-radius: 999px;
-  background: var(--theme-accent-soft, #f2f5fc);
+  background: var(--theme-pill-bg, var(--theme-accent-soft, #f2f5fc));
   border: 1px solid var(--theme-border, #e2e9f6);
-  color: #4c6084;
+  color: var(--theme-pill-ink, #4c6084);
   font-size: 11.5px;
   font-weight: 500;
   white-space: nowrap;
@@ -1686,12 +1687,12 @@ async function leave() {
   width: 34px;
   height: 34px;
   border-radius: 9px;
-  color: #4c6084;
+  color: var(--theme-ink-muted, #4c6084);
 }
 
 .top-icon-btn:hover {
-  background: #f1f5fc;
-  color: #172650;
+  background: var(--theme-surface-raised, #f1f5fc);
+  color: var(--theme-ink, #172650);
 }
 
 .topbar-account-btn {
@@ -1701,7 +1702,7 @@ async function leave() {
   padding: 3px 10px 3px 4px;
   border: 1px solid var(--theme-border, #e2e9f6);
   border-radius: 999px;
-  background: var(--theme-accent-soft, #f8fafe);
+  background: var(--theme-pill-bg, var(--theme-accent-soft, #f8fafe));
   color: var(--theme-ink, #1b2d58);
   font-size: 12.5px;
   font-weight: 600;
@@ -1709,7 +1710,7 @@ async function leave() {
 }
 
 .topbar-account-btn:hover {
-  background: var(--theme-accent-soft-hover, #eef3fc);
+  background: var(--theme-surface-raised, var(--theme-accent-soft-hover, #eef3fc));
   border-color: var(--theme-border-strong, #cfdcf2);
 }
 
@@ -1719,7 +1720,7 @@ async function leave() {
   border-radius: 50%;
   border: 0;
   background: var(--theme-avatar-bg, linear-gradient(135deg, #d7e4fc, #e6ddfc));
-  color: var(--theme-primary, #213770);
+  color: var(--theme-avatar-ink, var(--theme-primary, #213770));
   font-size: 10.5px;
   font-weight: 700;
   display: grid;
@@ -1734,9 +1735,10 @@ async function leave() {
 }
 
 .workspace-shell .popover {
-  background: #ffffff;
-  border: 1px solid #dce5f4;
-  box-shadow: 0 14px 36px rgba(23, 38, 80, 0.14);
+  background: var(--theme-surface-overlay, #ffffff);
+  border: 1px solid var(--theme-border, #dce5f4);
+  box-shadow: var(--theme-overlay-shadow, 0 14px 36px rgba(23, 38, 80, 0.14));
+  color: var(--theme-ink, #172650);
 }
 
 .topbar-profile-popover {
@@ -1746,7 +1748,7 @@ async function leave() {
 .profile-sub {
   display: block;
   font-size: 11.5px;
-  color: #6b7d9d;
+  color: var(--theme-ink-muted, #6b7d9d);
   margin-top: 2px;
 }
 
@@ -1756,13 +1758,13 @@ async function leave() {
   gap: 8px;
   margin-top: 12px;
   padding-top: 10px;
-  border-top: 1px solid #edf1f8;
+  border-top: 1px solid var(--theme-border, #edf1f8);
 }
 
 .profile-popover-links a {
   font-size: 13px;
   font-weight: 600;
-  color: var(--theme-accent, #2f55c7);
+  color: var(--theme-accent-text, var(--theme-accent, #2f55c7));
 }
 
 .workspace-shell main {
@@ -1771,8 +1773,8 @@ async function leave() {
 
 .workspace-shell .page-footer {
   padding: 16px var(--page-gutter) 22px;
-  border-top: 1px solid #f1f4fa;
-  color: #8b99b2;
+  border-top: 1px solid var(--theme-topbar-border, #f1f4fa);
+  color: var(--theme-ink-soft, #8b99b2);
 }
 
 @media (max-width: 760px) {
@@ -1895,9 +1897,9 @@ async function leave() {
   bottom: calc(100% + 6px);
   right: 2px;
   white-space: nowrap;
-  background: #ffffff;
-  color: #172d50;
-  border: 1px solid #dbe4f0;
+  background: var(--theme-surface-overlay, #ffffff);
+  color: var(--theme-ink, #172d50);
+  border: 1px solid var(--theme-border, #dbe4f0);
   border-radius: 14px 14px 4px 14px;
   padding: 6px 11px;
   font-size: 11.5px;
@@ -1916,9 +1918,9 @@ async function leave() {
   right: 16px;
   width: 10px;
   height: 10px;
-  background: #ffffff;
-  border-right: 1px solid #dbe4f0;
-  border-bottom: 1px solid #dbe4f0;
+  background: var(--theme-surface-overlay, #ffffff);
+  border-right: 1px solid var(--theme-border, #dbe4f0);
+  border-bottom: 1px solid var(--theme-border, #dbe4f0);
   transform: rotate(45deg);
 }
 
@@ -2000,7 +2002,7 @@ async function leave() {
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.06em;
-  color: #475569;
+  color: var(--theme-ink-muted, #475569);
   margin-bottom: 7px;
 }
 
@@ -2012,7 +2014,7 @@ async function leave() {
 }
 
 .starter-dot.rag {
-  background: #2563EB;
+  background: var(--theme-accent, #2563EB);
 }
 
 .starter-dot.dist {
@@ -2032,10 +2034,10 @@ async function leave() {
   gap: 10px;
   width: 100%;
   padding: 8px 12px;
-  border: 1px solid #DCE5F2;
+  border: 1px solid var(--theme-border, #DCE5F2);
   border-radius: 10px;
-  background: linear-gradient(180deg, #FFFFFF 0%, #F8FAFF 100%);
-  color: #1E293B;
+  background: var(--theme-starter-bg, linear-gradient(180deg, #FFFFFF 0%, #F8FAFF 100%));
+  color: var(--theme-ink, #1E293B);
   font-family: inherit;
   font-size: 12px;
   font-weight: 600;
@@ -2048,15 +2050,15 @@ async function leave() {
 
 .syncy-starter-btn svg {
   flex-shrink: 0;
-  color: #2563EB;
-  opacity: 0.65;
+  color: var(--theme-accent, #2563EB);
+  opacity: 0.8;
   transition: transform 0.15s ease, opacity 0.15s ease;
 }
 
 .syncy-starter-btn:hover {
-  background: #EFF6FF;
-  border-color: #93C5FD;
-  color: #1D4ED8;
+  background: var(--theme-surface-raised, #EFF6FF);
+  border-color: var(--theme-accent, #93C5FD);
+  color: var(--theme-ink, #1D4ED8);
   transform: translateY(-1px);
   box-shadow: 0 4px 10px rgba(37, 99, 235, 0.1);
 }
@@ -2067,18 +2069,18 @@ async function leave() {
 }
 
 .syncy-starter-btn.dist {
-  border-color: #E9D5FF;
-  background: linear-gradient(180deg, #FFFFFF 0%, #FAF7FF 100%);
+  border-color: var(--theme-border, #E9D5FF);
+  background: var(--theme-starter-dist-bg, linear-gradient(180deg, #FFFFFF 0%, #FAF7FF 100%));
 }
 
 .syncy-starter-btn.dist svg {
-  color: #7C3AED;
+  color: var(--theme-accent, #7C3AED);
 }
 
 .syncy-starter-btn.dist:hover {
-  background: #F5F3FF;
-  border-color: #C4B5FD;
-  color: #6D28D9;
+  background: var(--theme-surface-raised, #F5F3FF);
+  border-color: var(--theme-accent, #C4B5FD);
+  color: var(--theme-ink, #6D28D9);
   box-shadow: 0 4px 10px rgba(124, 58, 237, 0.1);
 }
 </style>

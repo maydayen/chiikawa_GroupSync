@@ -287,7 +287,7 @@ input,textarea,select{transition:box-shadow .18s var(--ease),border-color .18s v
   transform: scale(1.1);
 }
 
-/* White text for customized/colored blocks on the grid */
+/* Readable text for customized/colored blocks on the grid (inherits computed contrast color) */
 .calendar-event {
   color: #FFFFFF;
 }
@@ -295,7 +295,7 @@ input,textarea,select{transition:box-shadow .18s var(--ease),border-color .18s v
 .calendar-event strong,
 .calendar-event span,
 .calendar-event small {
-  color: #FFFFFF;
+  color: inherit;
 }
 
 /* Member pill on colored blocks: white bg pill with dark initials for contrast */

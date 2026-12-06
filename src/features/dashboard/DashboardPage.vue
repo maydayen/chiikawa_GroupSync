@@ -682,7 +682,7 @@ const priorityClass = (p) =>
               cy="32"
               r="23.5"
               fill="none"
-              stroke="#D2CAE5"
+              class="budget-donut-empty-ring"
               stroke-width="6"
               stroke-dasharray="5 4"
             />
@@ -713,10 +713,11 @@ const priorityClass = (p) =>
                 cy="32"
                 r="23.5"
                 fill="none"
+                :class="arc.key === 'remaining' ? 'budget-arc-remaining-stroke' : ''"
                 :stroke="arc.color"
                 stroke-width="9"
               />
-              <path v-else :d="arc.d" :fill="arc.color" />
+              <path v-else :d="arc.d" :class="arc.key === 'remaining' ? 'budget-arc-remaining-fill' : ''" :fill="arc.color" />
             </template>
             <text x="32" y="36" text-anchor="middle" class="budget-donut-value">
               {{
@@ -742,7 +743,7 @@ const priorityClass = (p) =>
             </div>
             <span class="budget-donut-legend">
               <i class="dot" :style="{ background: budgetInfo.overBudget ? '#C86D6D' : '#7FC9A1' }"></i>spent
-              <i class="dot" style="background: #DCE4F5; margin-left: 6px;"></i>left
+              <i class="dot dot-left"></i>left
             </span>
           </div>
         </div>

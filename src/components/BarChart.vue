@@ -51,7 +51,7 @@ function pick(label){emit('select',label)}
      <line :x1="PAD.left" :x2="WIDTH-PAD.right" :y1="PAD.top+chartH-(equalShare/maxValue)*chartH" :y2="PAD.top+chartH-(equalShare/maxValue)*chartH" class="equal-share-line"/>
      <text :x="WIDTH-PAD.right" :y="PAD.top+chartH-(equalShare/maxValue)*chartH-4" text-anchor="end" class="equal-share-label">Equal share · {{money(equalShare)}}</text>
     </g>
-    <line v-for="(g,i) in gridlines" :key="'g'+i" :x1="PAD.left" :y1="g.y" :x2="WIDTH-PAD.right" :y2="g.y" stroke="#EEF1F5" stroke-width="1"/>
+    <line v-for="(g,i) in gridlines" :key="'g'+i" :x1="PAD.left" :y1="g.y" :x2="WIDTH-PAD.right" :y2="g.y" class="bar-gridline" stroke-width="1"/>
     <g v-for="(b,i) in barGeometry" :key="i" class="bar-group"
       :class="{active:activeLabel===b.label, dim:hover&&hover!==b.label}"
       @click="pick(b.label)" @mouseenter="hover=b.label" @mouseleave="hover=''">

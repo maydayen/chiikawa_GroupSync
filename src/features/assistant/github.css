@@ -554,6 +554,12 @@
   display: block;
 }
 
+.gh-chart-axis { stroke: #e2e8f0; }
+.gh-chart-grid { stroke: #f1f5f9; }
+.gh-chart-line { stroke: #172d50; }
+.gh-chart-dot { fill: #1d4ed8; stroke: #ffffff; }
+.gh-chart-label { fill: #64748b; }
+
 .gh-stacked-bar {
   display: flex;
   height: 18px;
