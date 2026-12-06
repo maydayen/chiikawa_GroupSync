@@ -36,6 +36,25 @@ function dbError(action) {
 }
 
 const TEAM_WORKSPACES_KEY = 'synkita:team-workspaces'
+const SELECTED_PROJECT_KEY = 'synkita:selected-project'
+
+function loadSelectedProject() {
+  if (typeof window === 'undefined') return ''
+  try {
+    return window.localStorage.getItem(SELECTED_PROJECT_KEY) || ''
+  } catch {
+    return ''
+  }
+}
+
+function saveSelectedProject(id) {
+  if (typeof window === 'undefined' || !id) return
+  try {
+    window.localStorage.setItem(SELECTED_PROJECT_KEY, String(id))
+  } catch {
+    // Ignore storage quota errors
+  }
+}
 
 function workspaceStorageKey(scope = '') {
   return scope ? `${TEAM_WORKSPACES_KEY}:${scope}` : TEAM_WORKSPACES_KEY
@@ -256,9 +275,14 @@ export const useProjectStore = defineStore('project', {
       try {
         await this.loadProjects()
         if (this.projects.length) {
-          if (!this.projects.some((p) => p.id === this.selected)) {
-            this.selected = this.projects[0].id
+          // Restore the project the user was last viewing (survives refresh);
+          // fall back to the first project only if it no longer exists.
+          const saved = loadSelectedProject()
+          if (!this.selected || this.selected === 'new-project' || !this.projects.some((p) => p.id === this.selected)) {
+            const restore = saved && this.projects.some((p) => p.id === saved) ? saved : this.projects[0].id
+            this.selected = restore
           }
+          saveSelectedProject(this.selected)
           await this.loadProjectData(this.selected)
         }
         await this.loadTeamWorkspaces()
@@ -390,10 +414,12 @@ export const useProjectStore = defineStore('project', {
         if (previous !== id) this.switchContext(previous)
         this.selected = id
         if (previous !== id) this.switchContext(null)
+        saveSelectedProject(id)
         return
       }
       this.unsubscribeRealtime()
       this.selected = id
+      saveSelectedProject(id)
       await this.loadProjectData(id)
       this.subscribeRealtime()
     },
@@ -1186,6 +1212,35 @@ export const useProjectStore = defineStore('project', {
       const target = ws.members.find((m) => m.email === memberKey || m.id === memberKey || m.rowId === memberKey)
       if (!target || target.role === 'owner') return false
       ws.members = ws.members.filter((m) => m !== target)
+      // Keep task distribution in sync: the roster there is project members +
+      // project invites, so drop this person's pending invite for the linked project.
+      const targetEmail = String(target.email || '').toLowerCase()
+      if (ws.linkedProjectId && targetEmail) {
+        const invite = this.invites.find((i) => String(i.email || '').toLowerCase() === targetEmail)
+        if (invite) {
+          this.invites = this.invites.filter((i) => i !== invite)
+          if (!isDemoMode && invite.id && !String(invite.id).startsWith('invite-')) {
+            await supabase.from('project_invites').delete().eq('id', invite.id)
+          }
+        }
+        // Reassign tasks that were still assigned to the removed member
+        const targetName = String(target.name || '')
+        for (const t of this.tasks) {
+          if (t.project === ws.linkedProjectId && (t.owner === targetName || (targetEmail && String(t.owner || '').toLowerCase() === targetEmail))) {
+            t.owner = 'Unassigned'
+            if (!isDemoMode && t.id) {
+              await supabase.from('tasks').update({ assignee_id: null }).eq('id', t.id)
+            }
+          }
+        }
+        if (this.selected === ws.linkedProjectId) {
+          this.distributedTasks = this.distributedTasks.map((t) =>
+            (t.owner === targetName || (targetEmail && String(t.owner || '').toLowerCase() === targetEmail))
+              ? { ...t, owner: 'Unassigned' }
+              : t
+          )
+        }
+      }
       if (isDemoMode) {
         saveStoredWorkspaces(this.teamWorkspaces)
         return true
