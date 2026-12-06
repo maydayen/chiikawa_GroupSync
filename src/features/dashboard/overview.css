@@ -1358,24 +1358,26 @@
   border-color: var(--ov-border-hover);
 }
 
+/* Status tint gradients + matching borders mirror the List view rows
+   (rose / lavender / amber / mint horizontal gradients). */
 .overview-page .task-row-card.status-todo {
-  background: var(--ov-surf-neutral);
-  border-color: #E2E6EC;
+  background: linear-gradient(90deg, rgba(255, 228, 230, 0.7), rgba(255, 255, 255, 0.9) 55%);
+  border-color: #F6CDD3;
 }
 
 .overview-page .task-row-card.status-progress {
-  background: var(--ov-surf-blue);
-  border-color: #DDE5EE;
+  background: linear-gradient(90deg, rgba(224, 231, 255, 0.7), rgba(255, 255, 255, 0.9) 55%);
+  border-color: #D3DAF5;
 }
 
 .overview-page .task-row-card.status-review {
-  background: var(--ov-surf-amber);
-  border-color: #E7DEC9;
+  background: linear-gradient(90deg, rgba(254, 243, 199, 0.65), rgba(255, 255, 255, 0.9) 55%);
+  border-color: #EFDCA8;
 }
 
 .overview-page .task-row-card.status-done {
-  background: var(--ov-surf-green);
-  border-color: #D7E4DC;
+  background: linear-gradient(90deg, rgba(209, 250, 229, 0.5), rgba(255, 255, 255, 0.92) 55%);
+  border-color: #BFEAD2;
 }
 
 /* Unchecked open circle vs. filled sage completed checkmark */
