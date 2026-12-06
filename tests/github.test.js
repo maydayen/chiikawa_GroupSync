@@ -14,7 +14,7 @@ import {
   handleGithubPayload,
   handleNodeGithubRequest
 } from '../server/github.js'
-import { handleAnalysisPayload } from '../server/gemini.js'
+import { handleAnalysisPayload } from '../server/ilmu.js'
 import {
   extractTaskCodes,
   matchGithubUserToMember,
@@ -284,18 +284,18 @@ test('webhook signature verification, deduplication, normalization, and unauthor
 })
 
 test('AI GitHub insights and weekly report require server API key and validate payload', async () => {
-  const prevKey = process.env.GEMINI_API_KEY
-  delete process.env.GEMINI_API_KEY
+  const prevKey = process.env.ILMU_API_KEY
+  delete process.env.ILMU_API_KEY
   try {
     await assert.rejects(
       () => handleAnalysisPayload({ action: 'github-insights', question: 'Who worked on auth?' }),
-      err => err.status === 500 && /GEMINI_API_KEY/.test(err.message)
+      err => err.status === 500 && /ILMU_API_KEY/.test(err.message)
     )
     await assert.rejects(
       () => handleAnalysisPayload({ action: 'github-report', githubContext: {} }),
-      err => err.status === 500 && /GEMINI_API_KEY/.test(err.message)
+      err => err.status === 500 && /ILMU_API_KEY/.test(err.message)
     )
   } finally {
-    if (prevKey !== undefined) process.env.GEMINI_API_KEY = prevKey
+    if (prevKey !== undefined) process.env.ILMU_API_KEY = prevKey
   }
 })

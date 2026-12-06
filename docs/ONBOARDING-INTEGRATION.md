@@ -24,10 +24,10 @@ Onboarding completion is project-specific. Project switching saves/restores each
 - Browser: blocked premature Tasks navigation; failed request stays in analysis with Retry; retry succeeds.
 - Browser: task status change survives reload; switching to sample and back preserves generated tasks, team and completion.
 - Browser: no console warnings/errors after successful flows.
-- AI success responses in browser QA came from a deterministic local fixture, not Gemini. No GEMINI_API_KEY was available. Live Gemini prompt/PDF generation must pass before merging. No merge has been performed.
+- AI success responses in browser QA came from a deterministic local fixture, not ILMU AI. No ILMU_API_KEY was available. Live ILMU AI prompt/PDF generation must pass before merging. No merge has been performed.
 
 ## Run
 
-Use Node.js 22+ and npm ci. Put GEMINI_API_KEY in an untracked .env file, then npm run dev. Open the printed URL, start a project, provide a brief, review generated tasks and choose Save to overview. Run npm test and npm run build.
+Use Node.js 22+ and npm ci. Put ILMU_API_KEY in an untracked .env file, then npm run dev. Open the printed URL, start a project, provide a brief, review generated tasks and choose Save to overview. Run npm test and npm run build.
 
-For deterministic browser QA only, run node tests/fixtures/analysis-server.mjs in one terminal. In another PowerShell terminal set $env:VITE_API_BASE_URL='http://127.0.0.1:5180' and run npm run dev -- --port 5177. Use tests/fixtures/project-brief.txt for upload. Remove the environment override before live Gemini verification. The fixture is never imported by the production app.
+For deterministic browser QA only, run node tests/fixtures/analysis-server.mjs in one terminal. In another PowerShell terminal set $env:VITE_API_BASE_URL='http://127.0.0.1:5180' and run npm run dev -- --port 5177. Use tests/fixtures/project-brief.txt for upload. Remove the environment override before live ILMU AI verification. The fixture is never imported by the production app.
