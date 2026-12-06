@@ -1,6 +1,6 @@
 import { defineConfig, loadEnv } from 'vite'
 import vue from '@vitejs/plugin-vue'
-import { handleNodeAnalysisRequest } from './server/gemini.js'
+import { handleNodeAnalysisRequest } from './server/ilmu.js'
 import { handleNodeGithubRequest } from './server/github.js'
 import { handleNodeGdocsRequest } from './server/gdocs.js'
 
@@ -8,7 +8,7 @@ function attachApiEndpoints(middlewares, resolveEnv) {
   middlewares.use('/api/analysis', (req, res) => {
     const env = resolveEnv()
     handleNodeAnalysisRequest(req, res, {
-      apiKey: env.GEMINI_API_KEY || env.VITE_GEMINI_API_KEY || process.env.GEMINI_API_KEY,
+      apiKey: env.ILMU_API_KEY || process.env.ILMU_API_KEY,
       supabaseUrl: env.VITE_SUPABASE_URL || process.env.VITE_SUPABASE_URL,
       supabaseAnonKey:
         env.VITE_SUPABASE_ANON_KEY ||

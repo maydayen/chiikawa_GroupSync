@@ -1,5 +1,4 @@
-import { GoogleGenAI } from '@google/genai'
-import { createWithFallback, getServerApiKey, HttpError, parseJsonResponse } from './gemini.js'
+import { createChatCompletionWithFallback, HttpError, parseJsonResponse } from './ilmu.js'
 import { fetchLiveProjectSnapshot } from './rag.js'
 
 const PROPOSAL_SCHEMA = {
@@ -201,7 +200,6 @@ export async function runTaskDistributionAssistant({
     }
   }
 
-  const ai = new GoogleGenAI({ apiKey: getServerApiKey(apiKey), apiVersion: 'v1beta' })
   const existingWorkload = members.map(m => {
     const owned = structured.tasks.filter(t => t.owner === m.name && t.status !== 'Done')
     const busyBlocks = (structured.availability || []).filter(a =>
@@ -251,8 +249,9 @@ export async function runTaskDistributionAssistant({
     `\nTASK DISTRIBUTION REQUEST:\n${cleanMessage}`
   ].filter(Boolean).join('\n\n')
 
-  const interaction = await createWithFallback(ai, {
-    system_instruction: [
+  const completion = await createChatCompletionWithFallback({
+    apiKey,
+    systemInstruction: [
       `You are Ask Syncy's General AI Task Distribution planner for "${structured.project?.name || 'the project'}".`,
       'Your job is to recommend fair, practical task allocations using ONLY the authorized team members, task complexity, estimated hours, deadlines, dependencies, skills, and availability.',
       'Rules:',
@@ -263,11 +262,12 @@ export async function runTaskDistributionAssistant({
       '5. Always explain the concrete `reason` behind every assignment.',
       '6. Clearly state in `reply` (in clean Markdown) that this is an AI-generated proposal awaiting user confirmation before any database changes are saved.'
     ].join('\n'),
-    input: prompt,
-    response_format: PROPOSAL_SCHEMA
+    prompt,
+    responseFormat: PROPOSAL_SCHEMA,
+    temperature: 0.4
   })
 
-  const parsed = parseJsonResponse(interaction.output_text)
+  const parsed = parseJsonResponse(completion.outputText)
   if (parsed.needsMoreInfo) {
     return {
       reply: String(parsed.clarificationQuestion || parsed.reply || 'Please share the tasks or requirements you want to distribute.').trim(),

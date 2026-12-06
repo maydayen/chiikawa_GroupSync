@@ -1,6 +1,5 @@
 import crypto from 'node:crypto'
-import { GoogleGenAI } from '@google/genai'
-import { createWithFallback, getServerApiKey, HttpError, parseJsonResponse } from './gemini.js'
+import { createChatCompletionWithFallback, HttpError, parseJsonResponse } from './ilmu.js'
 import { fetchLiveProjectSnapshot } from './rag.js'
 
 export const WORKFLOW_STATUSES = ['To do', 'In progress', 'Review', 'Done']
@@ -277,7 +276,7 @@ const ACTION_EXTRACTION_SCHEMA = {
 
 /**
  * Deterministic extractor for well-structured commands (supports offline execution & unit tests).
- * Returns null if nuanced parsing should use Gemini.
+ * Returns null if nuanced parsing should use ILMU AI.
  */
 export function extractActionDeterministic(message, snapshot = {}) {
   const clean = String(message || '').trim()
@@ -419,7 +418,6 @@ async function extractActionPlan({ message, history = [], snapshot = {}, apiKey 
   const fast = extractActionDeterministic(message, snapshot)
   if (fast) return fast
 
-  const ai = new GoogleGenAI({ apiKey: getServerApiKey(apiKey), apiVersion: 'v1beta' })
   const recent = (Array.isArray(history) ? history : [])
     .slice(-4)
     .map(m => `${m.role === 'user' ? 'User' : 'Ask Syncy'}: ${String(m.text || '').slice(0, 260)}`)
@@ -437,19 +435,21 @@ async function extractActionPlan({ message, history = [], snapshot = {}, apiKey 
     gdocsUrl: snapshot.gdocs?.documents?.[0]?.url || snapshot.uploadedLinks?.gdocs?.[0] || ''
   }
 
-  const interaction = await createWithFallback(ai, {
-    system_instruction: [
+  const completion = await createChatCompletionWithFallback({
+    apiKey,
+    systemInstruction: [
       'Extract the exact SyncKita Project Action requested by the user.',
       'Choose one actionType from ACTION_TYPES and populate only fields explicitly requested or unambiguously identifiable.',
       'If critical details are missing (e.g., which meeting, or no URL provided, or no price), set needsClarification: true with a polite clarificationQuestion.',
       'Project/task statuses in SyncKita are strictly: "To do", "In progress", "Review", "Done".',
       'Currency for budgets is RM (MYR).'
     ].join('\n'),
-    input: `WORKSPACE CONTEXT:\n${JSON.stringify(contextSummary, null, 2)}\n${recent ? `\nRECENT CHAT:\n${recent}\n` : ''}\nUSER REQUEST:\n${message}`,
-    response_format: ACTION_EXTRACTION_SCHEMA
+    prompt: `WORKSPACE CONTEXT:\n${JSON.stringify(contextSummary, null, 2)}\n${recent ? `\nRECENT CHAT:\n${recent}\n` : ''}\nUSER REQUEST:\n${message}`,
+    responseFormat: ACTION_EXTRACTION_SCHEMA,
+    temperature: 0.1
   })
 
-  return parseJsonResponse(interaction.output_text)
+  return parseJsonResponse(completion.outputText)
 }
 
 /**

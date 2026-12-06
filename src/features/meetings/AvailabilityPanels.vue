@@ -5,7 +5,7 @@ import { useAuthStore } from '../../stores/auth'
 import { useCalendarStore } from '../../stores/calendar'
 import { useAvailabilityStore } from '../../stores/availability'
 import { useMeetingsStore } from '../../stores/meetings'
-import { extractScheduleFromImage, suggestMeetingSlots } from '../../services/gemini'
+import { extractScheduleFromImage, suggestMeetingSlots } from '../../services/ilmuService'
 import { dateKey, parseDay, shiftDay, weekStart } from './calendar'
 import Icon from '../../components/Icon.vue'
 

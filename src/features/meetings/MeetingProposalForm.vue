@@ -4,7 +4,7 @@ import { useProjectStore } from '../../stores/project'
 import { useMeetingsStore } from '../../stores/meetings'
 import { useAvailabilityStore } from '../../stores/availability'
 import { useCalendarStore } from '../../stores/calendar'
-import { suggestMeetingSlots } from '../../services/gemini'
+import { suggestMeetingSlots } from '../../services/ilmuService'
 import { weekStart } from './calendar'
 import Icon from '../../components/Icon.vue'
 

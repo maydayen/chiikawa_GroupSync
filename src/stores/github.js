@@ -8,7 +8,7 @@ import {
   sendGithubWebhookEvent,
   getGithubOAuthStartUrl
 } from '../services/github.js'
-import { requestGithubInsights, requestWeeklyGithubReport } from '../services/gemini.js'
+import { requestGithubInsights, requestWeeklyGithubReport } from '../services/ilmuService.js'
 import {
   aggregateFileContributions,
   aggregateModuleContributions,

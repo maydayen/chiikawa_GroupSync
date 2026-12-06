@@ -306,7 +306,7 @@ test('Task Distribution Report builds all 9 sections, flags missing info without
   // Skill check flags Bob's missing skills without guessing
   assert.match(ctx.skillMatching.rows[1].matchStatus, /not recorded/i)
 
-  // Generate full report (deterministic offline fallback without Gemini key)
+  // Generate full report (deterministic offline fallback without ILMU API key)
   const report = await generateTaskDistributionReport({ proposal, projectId: 'p-rep', workspace, generatedBy: 'Alice' })
   assert.ok(report.narratives.executiveSummary.length > 20)
   assert.equal(report.meta.approvalStatus, 'pending')
