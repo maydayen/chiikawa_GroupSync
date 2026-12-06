@@ -203,7 +203,10 @@ export const useGithubStore = defineStore('github', {
       }
     },
 
-    startOAuthConnection() {
+    async startOAuthConnection() {
+      if (!this.oauthConfigured) {
+        await this.checkAccountStatus()
+      }
       if (!this.oauthConfigured) {
         this.accountError = 'GitHub OAuth credentials (GITHUB_CLIENT_ID / GITHUB_CLIENT_SECRET) are not set on the server. You can link a public GitHub repository URL or enable Demo Mode below.'
         return false

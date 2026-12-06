@@ -172,10 +172,17 @@ const deadlineInfo = computed(() => {
   const month = hasMonthDay ? parts[0].slice(0, 3).toUpperCase() : hasDue ? 'DUE' : 'TBD'
   const day = hasMonthDay ? parts[1] : hasDue ? mainPart : '—'
 
-  const openSorted = s.projectTasks
-    .filter((t) => t.status !== 'Done' && /^d{4}-d{2}-d{2}$/.test(String(t.due || '')))
-    .sort((a, b) => a.due.localeCompare(b.due))
-  const nextTask = s.late[0] || openSorted[0] || null
+  // Incomplete-task detection unified with the Project progress bar and the
+  // Syncy card: same completion check (status !== Done/Complete/complete and
+  // no task.completed flag), so "All done" only shows when truly 100% done.
+  const ISO = /^\d{4}-\d{2}-\d{2}$/
+  const openTasks = s.projectTasks.filter(
+    (t) => t.status !== 'Complete' && t.status !== 'complete' && t.status !== 'Done' && !t.completed
+  )
+  const openSorted = openTasks
+    .filter((t) => ISO.test(String(t.due || '')))
+    .sort((a, b) => a.due.localeCompare(b.due) || String(a.start || '').localeCompare(String(b.start || '')))
+  const nextTask = openSorted[0] || null
 
   // Badge shows the actual date of the highlighted deadline: the task's due
   // date when there is one, otherwise the project deadline; "No date" only
@@ -189,7 +196,7 @@ const deadlineInfo = computed(() => {
     // Accept an ISO task due date (YYYY-MM-DD) or the project deadline's
     // "Dec 08, 2026" format; resolve both to month/day for the badge tile.
     let d = null
-    if (/^d{4}-d{2}-d{2}$/.test(String(badgeSource))) {
+    if (ISO.test(String(badgeSource))) {
       d = parseDay(badgeSource)
     } else if (badgeSource) {
       const parsed = new Date(`${badgeSource}T12:00:00Z`)
@@ -206,8 +213,20 @@ const deadlineInfo = computed(() => {
 
   // Type chip: an open task due date is a task deadline; otherwise the project deadline.
   const deadlineType = nextTask
-    ? (s.late.length ? 'Overdue task deadline' : 'Task deadline')
+    ? (nextTask.due < s.today ? 'Overdue task deadline' : 'Task deadline')
     : hasDue ? 'Project deadline' : ''
+  // Relative urgency pill for the top-right of the card
+  const daysToNext = nextTask ? Math.round((parseDay(nextTask.due) - parseDay(s.today)) / 86400000) : null
+  const urgencyPill = nextTask
+    ? daysToNext < 0
+      ? { text: 'Overdue', tone: 'urgent' }
+      : daysToNext === 0
+        ? { text: 'Due today', tone: 'soon' }
+        : daysToNext === 1
+          ? { text: 'Due tomorrow', tone: 'soon' }
+          : { text: `In ${daysToNext} days`, tone: 'upcoming' }
+    : null
+
   return {
     hasDue,
     month,
@@ -218,18 +237,26 @@ const deadlineInfo = computed(() => {
     fullDate: hasDue ? raw : 'No project deadline set',
     deadlineType: nextTask ? deadlineType : hasDue ? 'Project deadline' : '',
     nextTask,
+    urgencyPill,
+    // Main value: formatted deadline date of the nearest task
+    nextDueLabel: nextTask ? format(nextTask.due, { month: 'short', day: 'numeric', year: 'numeric' }) : null,
     focusTitle: nextTask ? nextTask.title : null,
+    focusSubtitle: nextTask ? [nextTask.owner].filter(Boolean).join(' · ') : '',
     focusEmpty: !s.projectTasks.length
       ? 'No tasks scheduled yet'
-      : 'All tasks completed',
-    urgentText: s.late.length
-      ? `${s.late.length} overdue`
-      : s.projectTasks.length && !openSorted.length
-        ? 'All done'
-        : hasDue
-          ? 'On track'
-          : 'Unscheduled',
-    tone: s.late.length ? 'urgent' : hasDue ? 'calm' : 'neutral'
+      : openTasks.length
+        ? 'No due dates set on open tasks'
+        : 'All tasks completed',
+    urgentText: nextTask && nextTask.due < s.today
+      ? "Overdue"
+      : nextTask
+        ? urgencyPill.text
+        : !openTasks.length && s.projectTasks.length
+          ? 'All done'
+          : hasDue
+            ? 'On track'
+            : 'Unscheduled',
+    tone: nextTask && nextTask.due < s.today ? 'urgent' : hasDue ? 'calm' : 'neutral'
   }
 })
 
@@ -602,7 +629,12 @@ const priorityClass = (p) =>
         <div class="deadline-card-head">
           <span class="metric-label">Upcoming deadline</span>
           <div class="card-top-right">
-            <span class="deadline-urgency" :class="deadlineInfo.tone">{{ deadlineInfo.urgentText }}</span>
+            <span
+              v-if="deadlineInfo.urgencyPill"
+              class="deadline-urgency"
+              :class="deadlineInfo.urgencyPill.tone"
+            >{{ deadlineInfo.urgencyPill.text }}</span>
+            <span v-else class="deadline-urgency" :class="deadlineInfo.tone">{{ deadlineInfo.urgentText }}</span>
             <ArrowUpRight :size="14" :stroke-width="2" class="card-nav-arrow" aria-hidden="true" />
           </div>
         </div>
@@ -616,13 +648,15 @@ const priorityClass = (p) =>
             <Icon name="CalendarClock" :size="22" />
           </div>
           <div class="deadline-meta">
-            <strong
-              v-if="deadlineInfo.focusTitle"
-              class="deadline-focus-title"
-              :title="deadlineInfo.focusTitle"
-            >
-              {{ deadlineInfo.focusTitle }}
-            </strong>
+            <template v-if="deadlineInfo.nextTask">
+              <strong class="deadline-next-date">{{ deadlineInfo.nextDueLabel }}</strong>
+              <strong
+                class="deadline-focus-title"
+                :title="deadlineInfo.focusTitle"
+              >
+                {{ deadlineInfo.focusTitle }}<template v-if="deadlineInfo.focusSubtitle"> · {{ deadlineInfo.focusSubtitle }}</template>
+              </strong>
+            </template>
             <span v-else class="deadline-focus-empty">{{ deadlineInfo.focusEmpty }}</span>
             <p class="deadline-date-sub">
               <em v-if="deadlineInfo.deadlineType" class="deadline-type-chip">{{ deadlineInfo.deadlineType }}</em>
