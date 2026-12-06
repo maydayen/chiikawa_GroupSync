@@ -207,7 +207,7 @@ async function continueToAnalysis() {
         return
       }
     }
-    router.push('/analysis')
+    router.push({ path: '/distribution', query: { stage: 'analysis' } })
   } finally {
     saving.value = false
   }
