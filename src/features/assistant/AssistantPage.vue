@@ -3,6 +3,7 @@ import { formatTimestamp } from '../../utils/dateTime.js'
 import {computed, onMounted, ref, watch} from 'vue'
 import {useRoute, useRouter} from 'vue-router'
 import Otter from '../../components/Otter.vue'
+import AskSyncyConversation from '../../components/AskSyncyConversation.vue'
 import Panel from '../../components/Panel.vue'
 import Icon from '../../components/Icon.vue'
 import TaskDistributionReportBody from '../../components/TaskDistributionReportBody.vue'
@@ -26,6 +27,17 @@ const activeSection=ref(route.query.tab==='github'?'github':route.query.tab==='d
 watch(()=>route.query.tab,tab=>{if(tab==='github')activeSection.value='github';else if(tab==='docs')activeSection.value='docs';else if(tab==='assistant')activeSection.value='assistant'})
 function selectSection(section){activeSection.value=section;router.replace({path:'/assistant',query:section==='assistant'?{}:{tab:section}})}
 const preview=ref('')
+const askSyncyConversationRef=ref(null)
+const mascotPrompts=[
+ {prompt:'Give me a complete project overview.',icon:'Sparkles',tone:'blue'},
+ {prompt:'What tasks are overdue?',icon:'Clock3',tone:'rose'},
+ {prompt:'Are we on track?',icon:'ShieldCheck',tone:'mint'},
+ {prompt:'Who contributes the most?',icon:'BarChart3',tone:'lavender'},
+ {prompt:'Distribute tasks among our team members.',icon:'ListTodo',tone:'amber'}
+]
+function askFromMascotPill(prompt){
+ askSyncyConversationRef.value?.sendMessage(prompt)
+}
 
 /* Left panel: cross-tab signals + nudges */
 const signalsLoading=ref(false),signalsError=ref(''),alerts=ref([]),signalsReply=ref('')
@@ -509,7 +521,8 @@ function exportReport(format){
 <GithubDashboard v-if="activeSection==='github'"/>
 <GdocsDashboard v-else-if="activeSection==='docs'"/>
 <div v-else class="module-grid">
-<Panel><div class="assistant-intro"><Otter :state="preview || (signalsLoading?'thinking':s.mood)"/><h2>Hi, I’m Syncy.</h2><p>{{s.late.length?`I noticed ${s.late.length} overdue task. A quick check-in might help.`:'No overdue tasks right now. Keep building together.'}}</p><RouterLink to="/tasks" class="button secondary">Review project tasks</RouterLink><small class="assistant-disclosure">Live AI insight · Tap Syncy to replay a reaction</small></div>
+<Panel><div class="assistant-intro"><div class="assistant-mascot-stage"><Otter :state="preview || (signalsLoading?'thinking':s.mood)"/><button v-for="(item, idx) in mascotPrompts" :key="item.prompt" type="button" class="syncy-float-pill" :class="[`pill-pos-${idx + 1}`, `pill-tone-${item.tone}`]" :disabled="askSyncy.loading" @click="askFromMascotPill(item.prompt)"><span class="syncy-float-icon"><Icon :name="item.icon" :size="14"/></span><span class="syncy-float-text">{{item.prompt}}</span></button></div><h2>Hi, I’m Syncy.</h2><p>{{s.late.length?`I noticed ${s.late.length} overdue task. A quick check-in might help.`:'No overdue tasks right now. Keep building together.'}}</p><RouterLink to="/tasks" class="button secondary">Review project tasks</RouterLink><small class="assistant-disclosure">Live AI insight · Tap Syncy to replay a reaction</small></div>
+<AskSyncyConversation ref="askSyncyConversationRef" />
 <section class="signals-block" aria-label="Project risk signals">
  <header class="signals-header">
   <div class="signals-heading-group">
@@ -563,8 +576,8 @@ function exportReport(format){
  <p v-if="signalsError" class="verify-error">{{signalsError}}</p>
 </section>
 <details class="animation-preview"><summary>Preview Syncy’s expressions</summary><div class="tabs wrap"><button v-for="state in ['normal','thinking','success','warning','urgent','sleeping']" :class="{active:preview===state}" @click="preview=state">{{state}}</button><button @click="preview=''">Use project state</button></div></details>
-<section class="quick-prompts" aria-label="Ask Syncy quick actions">
- <header class="section-header"><h2>Ask Syncy</h2></header>
+<section class="quick-prompts" aria-label="Quick AI actions">
+ <header class="section-header"><h2>Quick actions</h2></header>
  <div class="quick-chips">
   <button class="quick-chip" :disabled="Boolean(quickBusy)" @click="runQuick('breakdown')"><Icon name="ListTodo" :size="14"/>{{quickBusy==='breakdown'?'Working…':'Break down assignment brief'}}</button>
   <button class="quick-chip" :disabled="Boolean(quickBusy)" @click="runQuick('summary')"><Icon name="Users" :size="14"/>{{quickBusy==='summary'?'Working…':'Summarize team progress'}}</button>
