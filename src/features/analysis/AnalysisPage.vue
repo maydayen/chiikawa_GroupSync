@@ -22,7 +22,7 @@ const quickPrompts = [
 ]
 
 const memberLoad = computed(() =>
-  s.members.map(m => ({
+  s.teamWithInvites.map(m => ({
     ...m,
     count: s.distributedTasks.filter(t => t.owner === m.name).length
   }))
@@ -48,7 +48,7 @@ async function runInitialAnalysis() {
     s.analysisMessages.push({
       id: `u-${Date.now()}`,
       role: 'user',
-      text: `Analyze ${docLabel} and distribute tasks across ${s.members.length} ${s.members.length === 1 ? 'person' : 'people'}.`
+      text: `Analyze ${docLabel} and distribute tasks across ${s.teamWithInvites.length} ${s.teamWithInvites.length === 1 ? 'person' : 'people'}.`
     })
   }
   await scrollChatToBottom()
@@ -59,7 +59,7 @@ async function runInitialAnalysis() {
       fileName: s.contributionDoc.fileName,
       fileMimeType: s.contributionDoc.fileMimeType,
       fileBase64: s.contributionDoc.fileBase64,
-      members: s.members,
+      members: s.teamWithInvites,
       projectName: s.project.name,
       projectDue: s.project.due,
       today: s.today
@@ -104,7 +104,7 @@ async function sendFollowUp(textOverride) {
     const result = await refineTasksInConversation({
       message: text,
       currentTasks: s.distributedTasks,
-      members: s.members,
+      members: s.teamWithInvites,
       previousInteractionId: s.analysisInteractionId,
       projectName: s.project.name,
       today: s.today
@@ -265,7 +265,7 @@ onMounted(() => {
             <h2>Task distribution</h2>
             <span>
               {{ s.distributedTasks.length }} {{ s.distributedTasks.length === 1 ? 'task' : 'tasks' }}
-              · {{ s.members.length }} {{ s.members.length === 1 ? 'person' : 'people' }}
+              · {{ s.teamWithInvites.length }} {{ s.teamWithInvites.length === 1 ? 'person' : 'people' }}
             </span>
           </div>
           <button type="button" class="button secondary" @click="s.addDistributedTask()">
@@ -280,7 +280,7 @@ onMounted(() => {
         </div>
 
         <div class="analysis-workload" aria-label="Team workload distribution">
-          <div v-for="member in memberLoad" :key="member.name" class="workload-pill">
+          <div v-for="member in memberLoad" :key="member.email || member.name" class="workload-pill">
             <span class="avatar" :style="{ background: member.color }">{{ member.initials }}</span>
             <span>{{ member.name }}</span>
             <strong>{{ member.count }}</strong>
@@ -328,7 +328,7 @@ onMounted(() => {
               <label>
                 <span>Assignee</span>
                 <select v-model="task.owner" :aria-label="`Assignee for task ${index + 1}`">
-                  <option v-for="m in s.members" :key="m.name" :value="m.name">{{ m.name }}</option>
+                  <option v-for="m in s.teamWithInvites" :key="m.email || m.name" :value="m.name">{{ m.name }}</option>
                 </select>
               </label>
 

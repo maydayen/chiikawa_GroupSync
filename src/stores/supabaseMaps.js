@@ -47,6 +47,13 @@ export function initialsFor(name) {
   return parts.slice(0, 2).map((p) => p[0].toUpperCase()).join('')
 }
 
+// Invited teammates are shown by email until they sign up, so initials come
+// from the local part (alice@gmail.com -> AL).
+export function initialsForEmail(email) {
+  const handle = String(email || '').split('@')[0] || ''
+  return (handle.slice(0, 2) || '??').toUpperCase()
+}
+
 // UI task (owner is a member name) -> DB row (assignee_id uuid)
 export function taskToDb(task, memberIdByName) {
   return {

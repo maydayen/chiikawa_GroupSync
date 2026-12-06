@@ -35,6 +35,12 @@ test('meetings propose seeds pending responses and confirm/reject updates them',
   const meetings = useMeetingsStore()
   const { useProjectStore } = await import('../src/stores/project.js')
   const project = useProjectStore()
+  // Seed team members so the proposal can fan out responses to attendees.
+  project.members = [
+    { id: 'u1', name: 'You', initials: 'YL', color: '#25316D' },
+    { id: 'u2', name: 'Amelia', initials: 'AT', color: '#A78BFA' },
+    { id: 'u3', name: 'Marcus', initials: 'ML', color: '#34D399' }
+  ]
   const meeting = await meetings.propose({ project: 'campus', title: 'Sprint planning', date: '2026-12-05', start: '14:00', end: '15:00' })
   assert.equal(meeting.status, 'proposed')
   const responses = meetings.responsesFor(meeting.id)

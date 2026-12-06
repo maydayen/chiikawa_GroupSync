@@ -5,7 +5,10 @@ import { PanelLeftClose, PanelLeftOpen } from 'lucide-vue-next'
 import { endDemoSession } from './stores/demoSession'
 import { isDemoMode } from './services/supabase'
 import { useProjectStore } from './stores/project'
+import { useCalendarStore } from './stores/calendar'
 import { useAuthStore } from './stores/auth'
+import { refineTasksInConversation } from './services/gemini'
+import { effortHours } from './stores/planner.js'
 import Icon from './components/Icon.vue'
 import Otter from './components/Otter.vue'
 import SynkitaLogo from './components/SynkitaLogo.vue'
@@ -17,6 +20,96 @@ const SIDEBAR_MAX = 320
 const SIDEBAR_COLLAPSED = 68
 const WIDTH_STORAGE_KEY = 'synkita:sidebar-width'
 const COLLAPSED_STORAGE_KEY = 'synkita:sidebar-collapsed'
+
+const calendar = useCalendarStore()
+const syncyChatInput = ref('')
+const syncyLoading = ref(false)
+const syncyError = ref('')
+const lastSyncyText = ref('')
+const syncyChatScroll = ref(null)
+const quickSyncyPrompts = [
+  'Balance workload evenly across the team',
+  'Add a final review and QA task',
+  'Break down the largest task into smaller steps'
+]
+
+async function scrollSyncyChat() {
+  await nextTick()
+  if (syncyChatScroll.value) syncyChatScroll.value.scrollTop = syncyChatScroll.value.scrollHeight
+}
+
+const showSyncyPoke = computed(() => route.path === '/distribution' && store.distributionStage === 'analysis' && !store.assistantOpen)
+
+function openSyncyChat() {
+  store.assistantOpen = !store.assistantOpen
+  if (store.assistantOpen) scrollSyncyChat()
+}
+
+async function sendSyncyMessage(textOverride) {
+  const text = String(typeof textOverride === 'string' ? textOverride : syncyChatInput.value).trim()
+  if (!text || syncyLoading.value) return
+  if (typeof textOverride !== 'string') syncyChatInput.value = ''
+  const baseTasks = store.distributedTasks.length ? store.distributedTasks : store.projectTasks
+  const before = baseTasks.map(t => ({ ...t }))
+  lastSyncyText.value = text
+  store.analysisMessages.push({ id: 'u-' + Date.now(), role: 'user', text })
+  syncyLoading.value = true
+  syncyError.value = ''
+  await scrollSyncyChat()
+  try {
+    const allTasks = [...store.projectTasks, ...store.distributedTasks]
+    const workloadSnapshot = {
+      today: store.today,
+      eventsCount: calendar.events.filter(e => e.project === store.selected).length,
+      members: store.members.map(m => {
+        const owned = allTasks.filter(t => t.owner === m.name)
+        return { member: m.name, taskCount: owned.length, totalPoints: owned.reduce((s, t) => s + effortHours(t?.effort), 0) }
+      })
+    }
+    const result = await refineTasksInConversation({
+      message: text,
+      currentTasks: baseTasks,
+      members: store.members,
+      previousInteractionId: store.analysisInteractionId,
+      projectName: store.project?.name || 'Project',
+      today: store.today,
+      workloadSnapshot
+    })
+    const changeLines = []
+    if (Array.isArray(result?.newTasks) && result.newTasks.length) {
+      for (const nt of result.newTasks) {
+        await store.addTask({ title: nt.title, owner: nt.owner, due: nt.due || store.today, priority: nt.priority || 'Medium', description: nt.description || '', effort: nt.effort || '2h' })
+        if (store.distributedTasks.length) store.distributedTasks.push({ ...nt, id: `ai-add-${Date.now()}-${Math.random().toString(36).slice(2, 7)}` })
+        changeLines.push(`+ Added "${nt.title}" (${nt.owner}, ${nt.priority || 'Medium'})`)
+      }
+    }
+    if (Array.isArray(result?.tasks) && result.tasks.length) {
+      const prevMap = new Map(before.map(t => [(t.title || '').toLowerCase(), t]))
+      for (const t of result.tasks) {
+        const prev = prevMap.get((t.title || '').toLowerCase())
+        if (!prev) changeLines.push(`+ "${t.title}" (${t.owner}, ${t.priority})`)
+        else {
+          const diffs = []
+          if (prev.owner !== t.owner) diffs.push(`owner: ${prev.owner} → ${t.owner}`)
+          if (prev.priority !== t.priority) diffs.push(`priority: ${prev.priority} → ${t.priority}`)
+          if (prev.due !== t.due) diffs.push(`due: ${prev.due || '—'} → ${t.due || '—'}`)
+          if (diffs.length) changeLines.push(`• "${t.title}" (${diffs.join(', ')})`)
+        }
+      }
+      store.distributedTasks = result.tasks.map(t => ({ ...t }))
+      store.analysisSummary = result.summary || store.analysisSummary
+    }
+    store.analysisInteractionId = result?.interactionId || store.analysisInteractionId
+    const header = changeLines.length ? `Modified:\n${changeLines.join('\n')}` : 'Reviewed current tasks.'
+    const body = result?.reply || result?.summary || ''
+    store.analysisMessages.push({ id: 'a-' + Date.now(), role: 'assistant', text: body ? `${header}\n\n${body}` : header })
+  } catch (err) {
+    syncyError.value = err?.message || 'Failed to update tasks with Gemini AI.'
+  } finally {
+    syncyLoading.value = false
+    await scrollSyncyChat()
+  }
+}
 
 function loadSavedWidth() {
   try {
@@ -61,8 +154,7 @@ const canDeleteProject = computed(() => store.projects.length > 1 && (!isDemoMod
 
 const nav = [
   ['/dashboard', 'LayoutDashboard', 'Overview'],
-  ['/analysis', 'MessageSquare', 'Task analysis'],
-  ['/tasks', 'ListTodo', 'Tasks'],
+  ['/distribution', 'ListTodo', 'Task distribution'],
   ['/meetings', 'CalendarDays', 'Schedule'],
   ['/budget', 'Wallet', 'Budget'],
   ['/assistant', 'Sparkles', 'Syncy assistant']
@@ -332,14 +424,14 @@ async function leave() {
           :aria-label="sidebarCollapsed ? label : undefined"
           :title="sidebarCollapsed ? label : undefined"
           @click="menu = false"
-          @mouseenter="showTooltip($event, path === '/tasks' && store.late.length ? `${label} (${store.late.length})` : label)"
+          @mouseenter="showTooltip($event, path === '/distribution' && store.late.length ? `${label} (${store.late.length})` : label)"
           @mouseleave="hideTooltip"
-          @focus="showTooltip($event, path === '/tasks' && store.late.length ? `${label} (${store.late.length})` : label)"
+          @focus="showTooltip($event, path === '/distribution' && store.late.length ? `${label} (${store.late.length})` : label)"
           @blur="hideTooltip"
         >
           <Icon :name="icon" :size="17" />
           <span class="sidebar-label nav-text">{{ label }}</span>
-          <span v-if="path === '/tasks' && store.late.length" class="nav-count">{{ store.late.length }}</span>
+          <span v-if="path === '/distribution' && store.late.length" class="nav-count">{{ store.late.length }}</span>
         </RouterLink>
       </nav>
 
@@ -347,8 +439,8 @@ async function leave() {
         <p class="workspace-label">Your team</p>
         <div
           class="sidebar-people"
-          :title="sidebarCollapsed ? `${store.members.length} team members` : undefined"
-          @mouseenter="showTooltip($event, `${store.members.length} ${store.members.length === 1 ? 'member' : 'members'}`)"
+          :title="sidebarCollapsed ? `${store.teamWithInvites.length} team members` : undefined"
+          @mouseenter="showTooltip($event, `${store.teamWithInvites.length} ${store.teamWithInvites.length === 1 ? 'member' : 'members'}`)"
           @mouseleave="hideTooltip"
         >
           <span v-for="m in store.members" :key="m.id || m.name" class="avatar" :style="{ background: m.color }" :title="m.name">
@@ -359,7 +451,7 @@ async function leave() {
           </span>
         </div>
         <span class="team-meta sidebar-label">
-          {{ store.members.length }} {{ store.members.length === 1 ? 'member' : 'members'
+          {{ store.teamWithInvites.length }} {{ store.teamWithInvites.length === 1 ? 'member' : 'members'
           }}<template v-if="store.invites.length"> · {{ store.invites.length }} invited</template> · Shared space
         </span>
         <div v-if="!sidebarCollapsed" class="team-manage">
@@ -532,29 +624,67 @@ async function leave() {
         <Icon name="X" :size="16" />
       </button>
     </div>
-    <aside v-if="store.assistantOpen" class="agent-popover" @keydown.esc="store.assistantOpen = false" aria-label="Syncy assistant">
-      <div class="panel-heading">
-        <h2>A little help from Syncy</h2>
+    <aside v-if="store.assistantOpen" class="agent-popover syncy-chat" @keydown.esc="store.assistantOpen = false" aria-label="Ask Syncy AI conversation">
+      <header class="analysis-pane-header">
+        <div class="analysis-chat-title">
+          <div class="analysis-mini-otter" style="color: #1d4ed8;"><Icon name="Sparkles" :size="18" /></div>
+          <div>
+            <h2>Ask Syncy</h2>
+            <span>AI conversation · Request task edits</span>
+          </div>
+        </div>
         <button type="button" class="icon-button" aria-label="Close assistant" @click="store.assistantOpen = false">
           <Icon name="X" />
         </button>
+      </header>
+
+      <div ref="syncyChatScroll" class="analysis-messages">
+        <div v-if="!store.analysisMessages.length && !syncyLoading" class="analysis-chat-empty">
+          <Icon name="MessageSquare" :size="20" />
+          <p>Ask Syncy what task information needs to be modified — reassign owners, adjust deadlines, priorities, or add tasks.</p>
+        </div>
+        <div v-for="msg in store.analysisMessages" :key="msg.id" class="chat-bubble" :class="msg.role">
+          <span class="chat-role">{{ msg.role === 'user' ? 'You' : 'Syncy AI' }}</span>
+          <p>{{ msg.text }}</p>
+        </div>
+        <div v-if="syncyLoading" class="chat-bubble assistant thinking">
+          <span class="chat-role">Syncy AI</span>
+          <p>Checking what needs to be modified…</p>
+        </div>
       </div>
-      <p>
-        {{
-          store.late.length
-            ? 'A task is past its due date. Check in with its owner and agree on a new deadline.'
-            : 'Your project has no overdue tasks. What would you like to tackle next?'
-        }}
-      </p>
-      <small>Based on {{ auth.isSignedIn ? 'shared project' : 'current workspace' }} activity</small>
-      <RouterLink to="/assistant" class="button primary" @click="store.assistantOpen = false">Open project assistant</RouterLink>
+
+      <div v-if="syncyError" class="analysis-error" role="alert">
+        <span>{{ syncyError }}</span>
+        <button type="button" class="text-link" @click="sendSyncyMessage(lastSyncyText || 'Balance workload evenly across the team')">Retry</button>
+      </div>
+
+      <div class="analysis-quick-prompts" aria-label="Quick edit suggestions">
+        <button v-for="q in quickSyncyPrompts" :key="q" type="button" :disabled="syncyLoading" @click="sendSyncyMessage(q)">{{ q }}</button>
+      </div>
+
+      <form class="analysis-chat-form" @submit.prevent="sendSyncyMessage()">
+        <input v-model="syncyChatInput" type="text" :disabled="syncyLoading" placeholder="Tell Syncy what to modify…" aria-label="Ask Syncy AI to modify task information" />
+        <button type="submit" class="syncy-send-btn" :disabled="syncyLoading || !syncyChatInput.trim()" aria-label="Send message">
+          <Icon name="Send" :size="16" />
+        </button>
+      </form>
+      <small>Changes update your Task Distribution board.</small>
     </aside>
     <div class="floating-agent">
+      <button
+        v-if="showSyncyPoke"
+        type="button"
+        class="syncy-poke-bubble"
+        aria-label="Redistribute? Poke me!"
+        @click="openSyncyChat"
+      >
+        Redistribute? Poke me!
+      </button>
       <Otter
-        :state="store.mood"
+        :state="syncyLoading ? 'thinking' : store.mood"
         :aria-expanded="store.assistantOpen"
         aria-label="Talk to Syncy, your project companion"
-        @activate="store.assistantOpen = !store.assistantOpen"
+        @activate="openSyncyChat"
       />
       <span aria-hidden="true">Ask Syncy</span>
     </div>
@@ -1209,8 +1339,53 @@ async function leave() {
 @media (prefers-reduced-motion: reduce) {
   .workspace-shell,
   .sidebar-label,
-  .sidebar-resizer::after {
+  .sidebar-resizer::after,
+  .syncy-poke-bubble {
     transition: none;
+    animation: none;
   }
+}
+
+.syncy-poke-bubble {
+  position: absolute;
+  bottom: calc(100% + 6px);
+  right: 2px;
+  white-space: nowrap;
+  background: #ffffff;
+  color: #172d50;
+  border: 1px solid #dbe4f0;
+  border-radius: 14px 14px 4px 14px;
+  padding: 6px 11px;
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  box-shadow: 0 6px 18px rgba(23, 45, 80, 0.14);
+  cursor: pointer;
+  animation: syncyPokeFloat 2.8s ease-in-out infinite;
+  transition: transform 0.16s ease, box-shadow 0.16s ease, border-color 0.16s ease;
+}
+
+.syncy-poke-bubble::after {
+  content: '';
+  position: absolute;
+  bottom: -6px;
+  right: 16px;
+  width: 10px;
+  height: 10px;
+  background: #ffffff;
+  border-right: 1px solid #dbe4f0;
+  border-bottom: 1px solid #dbe4f0;
+  transform: rotate(45deg);
+}
+
+.syncy-poke-bubble:hover {
+  border-color: #93b4e8;
+  box-shadow: 0 8px 22px rgba(29, 78, 216, 0.18);
+  transform: translateY(-2px);
+}
+
+@keyframes syncyPokeFloat {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-3px); }
 }
 </style>

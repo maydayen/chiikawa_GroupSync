@@ -60,6 +60,7 @@ export const useMeetingsStore = defineStore('meetings', {
         // In demo the acting user is the 'You' member; responses are keyed by name.
         const ids = new Set(auth.user?.id ? [auth.user.id] : [])
         for (const member of roster.members) ids.add(member.id || member.name)
+        if (!auth.user?.id) { const you = roster.members.find((m) => m.name === 'You'); if (you) { ids.delete(you.id || you.name); ids.add('You') } }
         for (const id of ids) {
           this.responses.push({ id: crypto.randomUUID(), meetingId: meeting.id, userId: id, response: 'pending', attended: false, respondedAt: null })
         }

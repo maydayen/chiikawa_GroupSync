@@ -28,7 +28,7 @@ async function loadSignals(){
  signalsLoading.value=true;signalsError.value='';alerts.value=[];nudgeText.value='';nudgeFor.value=null
  try{
   const result=await fetchProjectSignals({
-   tasks:s.projectTasks,members:s.members,expenses:s.projectExpenses,
+   tasks:s.projectTasks,members:s.teamWithInvites,expenses:s.projectExpenses,
    budget:s.project.budget,events:calendar.events.filter(e=>e.project===s.selected),
    due:s.project.due,today:s.today
   })
@@ -73,12 +73,12 @@ async function runQuick(action){
   if(action==='breakdown'){
    const source=(s.contributionDoc?.content||'').trim()
    if(!source&&!s.contributionDoc?.fileBase64){router.push('/setup');return}
-   const result=await refineTasksInConversation({message:'Break this assignment into tasks and assign them across the team.',currentTasks:[],members:s.members,projectName:s.project.name,today:s.today,rubricText:source,documentText:source,fileName:s.contributionDoc?.fileName||'',fileMimeType:s.contributionDoc?.fileMimeType||'',fileBase64:s.contributionDoc?.fileBase64||''})
+   const result=await refineTasksInConversation({message:'Break this assignment into tasks and assign them across the team.',currentTasks:[],members:s.teamWithInvites,projectName:s.project.name,today:s.today,rubricText:source,documentText:source,fileName:s.contributionDoc?.fileName||'',fileMimeType:s.contributionDoc?.fileMimeType||'',fileBase64:s.contributionDoc?.fileBase64||''})
    s.distributedTasks=result.tasks;s.analysisInteractionId=result.interactionId
    quickResult.value=result.reply
    router.push('/analysis')
   }else if(action==='summary'){
-   const result=await requestProgressSummary({tasks:s.projectTasks,members:s.members,expenses:s.projectExpenses,budget:s.project.budget,projectName:s.project.name,today:s.today})
+   const result=await requestProgressSummary({tasks:s.projectTasks,members:s.teamWithInvites,expenses:s.projectExpenses,budget:s.project.budget,projectName:s.project.name,today:s.today})
    quickResult.value=result.reply
   }else if(action==='meeting'){
    proposedSlots.value=findFreeSlots()
@@ -126,7 +126,7 @@ const reportLoading=ref(false),reportError=ref(''),overallReport=ref(null)
 function buildMemberDistributionRows(){
  const ghMap=Object.fromEntries(githubStore.memberStats.map(m=>[m.memberName,m]))
  const gdMap=Object.fromEntries(gdocsStore.memberStats.map(m=>[m.memberName,m]))
- return s.members.map(m=>{
+ return s.teamWithInvites.map(m=>{
   const tasks=s.projectTasks.filter(t=>t.owner===m.name)
   const completed=tasks.filter(t=>t.status==='Done').length
   const overdueCount=tasks.filter(t=>t.status!=='Done'&&t.due&&t.due<s.today).length

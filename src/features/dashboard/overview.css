@@ -14,6 +14,9 @@
 .metric-deadline{background:linear-gradient(180deg,rgba(254,249,195,0.75),rgba(254,252,232,0.35) 55%,#fff);border:1px solid #fde68a;border-radius:16px}
 .metric-deadline:hover{box-shadow:0 6px 18px rgba(37,49,109,0.08)}
 .metric-budget{background:linear-gradient(180deg,rgba(243,232,255,0.75),rgba(238,242,255,0.35) 55%,#fff);border:1px solid #e9d5ff;border-radius:16px}
+.metric-budget.metric-over{background:linear-gradient(180deg,rgba(255,228,230,0.8),rgba(255,241,242,0.4) 55%,#fff);border:1px solid #fecdd3}
+.budget-over-text{color:#e11d48}
+.budget-ok-text{color:#047857}
 .metric-budget:hover{box-shadow:0 6px 18px rgba(37,49,109,0.08)}
 .metric-card>span{display:block;font-size:12px;font-weight:600;letter-spacing:.02em;color:#4b5563;margin-bottom:9px}
 .metric-card strong{font-size:29px;font-weight:700;letter-spacing:-.8px;line-height:1.15;display:block;color:#111827}
