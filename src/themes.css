@@ -75,6 +75,9 @@
   --theme-card-accent-border: #dcd0f7;
   --theme-card-accent-border-hover: #c8b6f2;
   --theme-card-accent-shadow: 0 10px 24px -10px rgba(132, 108, 186, 0.24), 0 2px 6px rgba(36, 53, 82, 0.05);
+  --theme-mascot-bg:
+    radial-gradient(ellipse 74% 68% at 50% 40%, rgba(98, 150, 255, 0.28) 0%, rgba(149, 100, 246, 0.16) 34%, rgba(222, 212, 251, 0.05) 58%, rgba(255, 255, 255, 0) 76%),
+    radial-gradient(ellipse 56% 52% at 32% 28%, rgba(99, 150, 255, 0.18) 0%, rgba(255, 255, 255, 0) 72%);
 }
 
 /* ==========================================================================
@@ -132,6 +135,9 @@
   --theme-card-accent-border: #d4e5dd;
   --theme-card-accent-border-hover: #b8d4c7;
   --theme-card-accent-shadow: 0 10px 24px -10px rgba(62, 124, 102, 0.20), 0 2px 6px rgba(34, 62, 54, 0.05);
+  --theme-mascot-bg:
+    radial-gradient(ellipse 74% 68% at 50% 40%, rgba(126, 192, 162, 0.30) 0%, rgba(176, 214, 196, 0.18) 34%, rgba(234, 246, 240, 0.06) 58%, rgba(255, 255, 255, 0) 76%),
+    radial-gradient(ellipse 56% 52% at 32% 28%, rgba(128, 194, 162, 0.18) 0%, rgba(255, 255, 255, 0) 72%);
 }
 
 .workspace-shell[data-theme="slate"] {
@@ -184,6 +190,9 @@
   --theme-card-accent-border: #dce3ee;
   --theme-card-accent-border-hover: #c2cee0;
   --theme-card-accent-shadow: 0 10px 24px -10px rgba(66, 97, 135, 0.18), 0 2px 6px rgba(37, 52, 71, 0.05);
+  --theme-mascot-bg:
+    radial-gradient(ellipse 74% 68% at 50% 40%, rgba(144, 170, 204, 0.28) 0%, rgba(186, 202, 224, 0.16) 34%, rgba(238, 243, 249, 0.06) 58%, rgba(255, 255, 255, 0) 76%),
+    radial-gradient(ellipse 56% 52% at 32% 28%, rgba(144, 170, 204, 0.18) 0%, rgba(255, 255, 255, 0) 72%);
 }
 
 /* ==========================================================================
@@ -250,6 +259,9 @@
   --theme-card-accent-border: #d8e5ee;
   --theme-card-accent-border-hover: #bdd4e4;
   --theme-card-accent-shadow: 0 10px 24px -10px rgba(96, 138, 168, 0.22), 0 2px 6px rgba(57, 43, 78, 0.05);
+  --theme-mascot-bg:
+    radial-gradient(ellipse 74% 68% at 50% 40%, rgba(194, 178, 248, 0.28) 0%, rgba(249, 184, 216, 0.16) 34%, rgba(148, 228, 232, 0.06) 58%, rgba(255, 255, 255, 0) 76%),
+    radial-gradient(ellipse 56% 52% at 32% 28%, rgba(249, 182, 216, 0.22) 0%, rgba(255, 255, 255, 0) 72%);
 }
 
 /* Sunset Sorbet — peach, rose and butter yellow */
@@ -312,6 +324,9 @@
   --theme-card-accent-border: #f1d8df;
   --theme-card-accent-border-hover: #e3bcc8;
   --theme-card-accent-shadow: 0 10px 24px -10px rgba(176, 92, 108, 0.22), 0 2px 6px rgba(74, 48, 43, 0.05);
+  --theme-mascot-bg:
+    radial-gradient(ellipse 74% 68% at 50% 40%, rgba(253, 194, 158, 0.34) 0%, rgba(247, 174, 196, 0.18) 34%, rgba(254, 234, 162, 0.08) 58%, rgba(255, 255, 255, 0) 76%),
+    radial-gradient(ellipse 56% 52% at 32% 28%, rgba(254, 234, 162, 0.24) 0%, rgba(255, 255, 255, 0) 72%);
 }
 
 /* ==========================================================================
@@ -748,6 +763,57 @@ html[data-workspace-theme="midnight-aurora"] body {
   background: #222B40;
   border-color: #343E52;
   color: #E8EDF9;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .syncy-inline-chat {
+  background: #1A2233;
+  border-color: #343E52;
+  color: #E8EDF9;
+}
+.workspace-shell[data-theme="midnight-aurora"] .syncy-inline-chat:focus-within {
+  border-color: #8799DD;
+  box-shadow: 0 6px 20px rgba(82, 104, 178, 0.24);
+}
+.workspace-shell[data-theme="midnight-aurora"] .syncy-inline-chat.has-thread .syncy-inline-form {
+  border-top-color: #343E52;
+}
+.workspace-shell[data-theme="midnight-aurora"] .syncy-inline-bar-icon {
+  color: #A2B3F0;
+}
+.workspace-shell[data-theme="midnight-aurora"] .syncy-inline-tool {
+  color: #A7B3CB;
+}
+.workspace-shell[data-theme="midnight-aurora"] .syncy-inline-tool:hover,
+.workspace-shell[data-theme="midnight-aurora"] .syncy-inline-tool.is-active {
+  background: #28334D;
+  color: #E8EDF9;
+}
+.workspace-shell[data-theme="midnight-aurora"] .syncy-inline-form input {
+  background: transparent;
+  color: #E8EDF9;
+}
+.workspace-shell[data-theme="midnight-aurora"] .syncy-float-pill {
+  border-color: rgba(167, 179, 203, 0.26);
+  color: #E8EDF9;
+  box-shadow: 0 10px 24px rgba(8, 12, 24, 0.42);
+}
+.workspace-shell[data-theme="midnight-aurora"] .syncy-float-icon {
+  background: #1E273B;
+}
+.workspace-shell[data-theme="midnight-aurora"] .pill-tone-blue {
+  background: linear-gradient(105deg, rgba(36, 46, 70, 0.94) 18%, rgba(56, 82, 148, 0.88) 100%);
+}
+.workspace-shell[data-theme="midnight-aurora"] .pill-tone-rose {
+  background: linear-gradient(105deg, rgba(36, 46, 70, 0.94) 18%, rgba(120, 56, 78, 0.88) 100%);
+}
+.workspace-shell[data-theme="midnight-aurora"] .pill-tone-mint {
+  background: linear-gradient(105deg, rgba(36, 46, 70, 0.94) 18%, rgba(44, 104, 86, 0.88) 100%);
+}
+.workspace-shell[data-theme="midnight-aurora"] .pill-tone-lavender {
+  background: linear-gradient(105deg, rgba(36, 46, 70, 0.94) 18%, rgba(88, 66, 138, 0.88) 100%);
+}
+.workspace-shell[data-theme="midnight-aurora"] .pill-tone-amber {
+  background: linear-gradient(105deg, rgba(36, 46, 70, 0.94) 18%, rgba(122, 88, 42, 0.88) 100%);
 }
 
 .workspace-shell[data-theme="midnight-aurora"] .syncy-action-table,
@@ -1746,6 +1812,12 @@ html[data-workspace-theme="midnight-aurora"] body {
 .workspace-shell[data-theme="midnight-aurora"] .gh-empty-state h2,
 .workspace-shell[data-theme="midnight-aurora"] .gh-empty-state h3 {
   color: #E8EDF9;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .assistant-intro {
+  background: radial-gradient(ellipse 74% 68% at 50% 40%, rgba(78, 110, 184, 0.36) 0%, rgba(108, 76, 156, 0.18) 36%, rgba(34, 43, 64, 0) 76%);
+  border: 0;
+  box-shadow: none;
 }
 
 .workspace-shell[data-theme="midnight-aurora"] .signals-heading-group small,
