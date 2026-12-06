@@ -1024,7 +1024,46 @@ const priorityClass = (p) =>
       </aside>
     </div>
 
-    <!-- Project resources: full-width strip below the 3-column row -->
+    <!-- Team contributions: directly below the 3-column row -->
+    <section class="desk-contributions" aria-label="Team contributions">
+      <header class="contrib-head">
+        <div class="contrib-head-left">
+          <h2>Team contributions</h2>
+          <span class="team-count-meta">{{ roster.length }} {{ roster.length === 1 ? 'member' : 'members' }}</span>
+          <span
+            class="team-info-tip"
+            tabindex="0"
+            title="Completed task counts don't measure contribution quality."
+            aria-label="Completed task counts don't measure contribution quality."
+          >
+            <Icon name="Info" :size="13" />
+          </span>
+          <span class="contrib-note">Task counts don’t measure contribution quality.</span>
+        </div>
+        <RouterLink to="/assistant" class="text-link">Contribution report</RouterLink>
+      </header>
+
+      <div class="contrib-members-row">
+        <div v-for="member in teamLoad" :key="member.name" class="overview-member">
+          <span class="avatar" :style="{ background: member.color }">{{ member.initials }}</span>
+          <span class="member-name" :title="member.name">{{ member.name }}</span>
+          <div class="member-progress" :title="member.assigned ? `${member.done} of ${member.assigned} tasks completed` : 'No tasks assigned yet'">
+            <i :style="{ width: (member.assigned ? (member.done / member.assigned) * 100 : 0) + '%', background: member.color }"></i>
+          </div>
+          <small v-if="member.assigned">{{ member.done }}/{{ member.assigned }}</small>
+          <small v-else class="member-no-tasks">No tasks yet</small>
+
+          <span v-if="member.linkedCommits" class="member-verified" :title="member.linkedCommits + ' linked GitHub commit(s)'">
+            <Icon name="GitBranch" :size="11" />{{ member.linkedCommits }}
+          </span>
+          <span v-if="member.linkedDocs" class="member-verified" :title="member.linkedDocs + ' linked Google Docs revision(s)'">
+            <Icon name="FileText" :size="11" />{{ member.linkedDocs }}
+          </span>
+        </div>
+      </div>
+    </section>
+
+    <!-- PROJECT RESOURCES: bottom strip of the dashboard -->
       <!-- Compact Project resources underneath the 3-column row -->
     <section class="desk-resources" aria-label="Project resources">
       <div class="resources-strip">
@@ -1072,43 +1111,6 @@ const priorityClass = (p) =>
       </div>
     </section>
 
-    <!-- FULL-WIDTH BOTTOM STRIP: Team contributions -->
-    <section class="desk-contributions" aria-label="Team contributions">
-      <header class="contrib-head">
-        <div class="contrib-head-left">
-          <h2>Team contributions</h2>
-          <span class="team-count-meta">{{ roster.length }} {{ roster.length === 1 ? 'member' : 'members' }}</span>
-          <span
-            class="team-info-tip"
-            tabindex="0"
-            title="Completed task counts don't measure contribution quality."
-            aria-label="Completed task counts don't measure contribution quality."
-          >
-            <Icon name="Info" :size="13" />
-          </span>
-          <span class="contrib-note">Task counts don’t measure contribution quality.</span>
-        </div>
-        <RouterLink to="/assistant" class="text-link">Contribution report</RouterLink>
-      </header>
 
-      <div class="contrib-members-row">
-        <div v-for="member in teamLoad" :key="member.name" class="overview-member">
-          <span class="avatar" :style="{ background: member.color }">{{ member.initials }}</span>
-          <span class="member-name" :title="member.name">{{ member.name }}</span>
-          <div class="member-progress" :title="member.assigned ? `${member.done} of ${member.assigned} tasks completed` : 'No tasks assigned yet'">
-            <i :style="{ width: (member.assigned ? (member.done / member.assigned) * 100 : 0) + '%', background: member.color }"></i>
-          </div>
-          <small v-if="member.assigned">{{ member.done }}/{{ member.assigned }}</small>
-          <small v-else class="member-no-tasks">No tasks yet</small>
-
-          <span v-if="member.linkedCommits" class="member-verified" :title="member.linkedCommits + ' linked GitHub commit(s)'">
-            <Icon name="GitBranch" :size="11" />{{ member.linkedCommits }}
-          </span>
-          <span v-if="member.linkedDocs" class="member-verified" :title="member.linkedDocs + ' linked Google Docs revision(s)'">
-            <Icon name="FileText" :size="11" />{{ member.linkedDocs }}
-          </span>
-        </div>
-      </div>
-    </section>
   </div>
 </template>

@@ -1664,6 +1664,7 @@
 
 /* --- Left Column (below Project Tasks): Compact Project Resources --- */
 .overview-page .desk-resources {
+  margin-top: 14px;
   padding-top: 12px;
   border-top: 1px solid #E6EAF0;
   min-width: 0;
