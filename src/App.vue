@@ -1033,7 +1033,7 @@ async function leave() {
       <small v-if="isDistributionPage">Proposals save only after confirmation.</small>
       <small v-else>Powered by live project RAG across tasks, GitHub, Docs, meetings &amp; budget.</small>
     </aside>
-    <div class="floating-agent">
+    <div v-if="route.path !== '/dashboard' && route.path !== '/assistant'" class="floating-agent">
       <button
         v-if="showSyncyPoke"
         type="button"
