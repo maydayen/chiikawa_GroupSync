@@ -669,7 +669,6 @@ const priorityClass = (p) =>
           </div>
           <div class="deadline-meta">
             <template v-if="deadlineInfo.nextTask">
-              <strong class="deadline-next-date">{{ deadlineInfo.nextDueLabel }}</strong>
               <strong
                 class="deadline-focus-title"
                 :title="deadlineInfo.focusTitle"
