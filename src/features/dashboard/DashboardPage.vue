@@ -22,11 +22,11 @@ const quickOwner = ref('You')
 const quickDue = ref(s.today || '2026-12-04')
 const quickPriority = ref('Medium')
 
-const days = computed(() => Array.from({ length: 5 }, (_, i) => shiftDay(weekStart(selected.value), i)))
+const days = computed(() => Array.from({ length: 7 }, (_, i) => shiftDay(weekStart(selected.value), i)))
 const labels = [
   { id: 'all', name: 'All' },
   { id: 'team', name: 'Meetings' },
-  { id: 'focus', name: 'Focus' },
+  { id: 'personal', name: 'Personal' },
   { id: 'deadline', name: 'Milestones' }
 ]
 const hours = Array.from({ length: 10 }, (_, i) => i + 8)
@@ -52,8 +52,32 @@ function barColor(pct) {
   return '#34A853'                 // High -> Google Green
 }
 
+/* Budget-available mini donut: spent vs remaining, pastel palette like the Budget tab */
+const DONUT_COLORS = { spent: '#CBD5E1', remaining: '#34D399', over: '#FB7185' }
+const budgetDonut = computed(() => {
+  const budget = Math.max(0, Number(s.project.budget) || 0)
+  const spent = Math.max(0, Number(s.spent) || 0)
+  const remaining = budget - spent
+  const overBudget = remaining < 0
+  const usedPct = budget ? Math.min(100, Math.max(0, (spent / budget) * 100)) : 0
+  const ringColor = overBudget ? DONUT_COLORS.over : DONUT_COLORS.remaining
+  return { budget, spent, remaining, overBudget, usedPct, ringColor }
+})
+
+/* Rubric / requirements checking — pulls the pasted brief or uploaded doc name */
+const rubricReady = computed(() => Boolean(
+  (s.contributionDoc && (s.contributionDoc.fileName || s.contributionDoc.content.trim()))
+))
+const rubricTitle = computed(() => (s.contributionDoc && s.contributionDoc.fileName) || (s.contributionDoc && s.contributionDoc.content.trim() ? 'Pasted brief' : ''))
+const rubricCriteria = computed(() => {
+  const text = (s.contributionDoc && s.contributionDoc.content) || ''
+  const lines = text.split(/\r?\n/).map(l => l.trim()).filter(Boolean)
+  const numbered = lines.filter(l => /^(\d+[.)]|[-*•]\s)/.test(l)).map(l => l.replace(/^(\d+[.)]|[-*•])\s*/, '').slice(0, 60))
+  return numbered.slice(0, 3)
+})
+
 const range = computed(
-  () => `${format(days.value[0], { month: 'short', day: 'numeric' })} – ${format(days.value[4], { month: 'short', day: 'numeric' })}`
+  () => `${format(days.value[0], { month: 'short', day: 'numeric' })} – ${format(days.value[6], { month: 'short', day: 'numeric' })}`
 )
 const teamLoad = computed(() =>
   s.members.map((m) => ({
@@ -188,13 +212,35 @@ const statusClass = (t) =>
         <strong class="metric-date">{{ s.project.due.split(',')[0] }}</strong>
         <p>{{ s.late.length ? `${s.late.length} task needs attention` : 'Everything is on track' }}</p>
       </div>
-      <div class="metric-card metric-budget">
+      <div class="metric-card metric-budget" :class="{'metric-over': budgetDonut.overBudget}">
         <span>Budget available</span>
-        <strong><small>RM </small>{{ s.project.budget - s.spent }}</strong>
-        <div class="overview-progress" style="margin-top: 10px; height: 4px;">
-          <i :style="{ width: budgetRatio + '%', background: barColor(budgetRatio) }"></i>
+        <div class="budget-donut-row">
+          <svg width="92" height="92" viewBox="0 0 92 92" role="img" aria-label="Budget usage donut" class="budget-donut">
+            <circle cx="46" cy="46" r="40" fill="none" stroke="#CBD5E1" stroke-width="13"/>
+            <circle cx="46" cy="46" r="40" fill="none" :stroke="budgetDonut.ringColor" stroke-width="13" stroke-linecap="butt" :stroke-dasharray="2 * Math.PI * 40" :stroke-dashoffset="2 * Math.PI * 40 * (1 - (budgetDonut.overBudget ? 0 : (100 - budgetDonut.usedPct) / 100))" transform="rotate(-90 46 46)"/>
+            <text x="46" y="50" text-anchor="middle" class="budget-donut-value">{{ budgetDonut.overBudget ? '0%' : Math.round(100 - budgetDonut.usedPct) + '%' }}</text>
+          </svg>
+          <div class="budget-donut-info">
+            <strong :class="budgetDonut.overBudget ? 'budget-over-text' : 'budget-ok-text'"><small>RM </small>{{ budgetDonut.overBudget ? '-' + Math.abs(budgetDonut.remaining) : budgetDonut.remaining }}</strong>
+            <p>of RM {{ budgetDonut.budget }} allocated</p>
+          </div>
         </div>
-        <p>of RM {{ s.project.budget }} allocated</p>
+      </div>
+      <div class="metric-card metric-rubric">
+        <span>Rubric check</span>
+        <template v-if="rubricReady">
+          <strong class="rubric-status ok"><Icon name="CheckCircle2" :size="20" /> Ready</strong>
+          <p v-if="rubricTitle" class="rubric-title">{{ rubricTitle }}</p>
+          <ul v-if="rubricCriteria.length" class="rubric-points">
+            <li v-for="(c, i) in rubricCriteria" :key="i">{{ c }}</li>
+          </ul>
+          <p v-else class="rubric-hint">Brief loaded — verify sections in Syncy assistant.</p>
+        </template>
+        <template v-else>
+          <strong class="rubric-status missing"><Icon name="Clock3" :size="20" /> Not set</strong>
+          <p class="rubric-hint">Add your rubric in Document &amp; team to track submission criteria here.</p>
+        </template>
+        <RouterLink v-if="rubricReady" to="/assistant" class="rubric-link">Verify now</RouterLink>
       </div>
     </div>
 
@@ -283,7 +329,7 @@ const statusClass = (t) =>
           </div>
 
           <div class="preview-bottom">
-            <span>{{ weekExpanded ? 'Weekdays · 8 AM–6 PM' : 'Compact view · Select a day above to inspect agenda' }}</span>
+            <span>{{ weekExpanded ? 'Mon–Sun · 8 AM–6 PM' : 'Compact view · Select a day above to inspect agenda' }}</span>
             <RouterLink :to="{ path: '/meetings', query: { date: selected } }">View full schedule</RouterLink>
           </div>
         </section>

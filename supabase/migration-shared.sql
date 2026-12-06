@@ -2,6 +2,10 @@
 -- Builds on the proposal in schema.sql: adds profiles, project invites,
 -- calendar events, and RLS policies keyed on project membership.
 
+-- Ensure columns required by src/stores/project.js exist on core tables.
+alter table public.projects add column if not exists course text not null default 'Custom project';
+alter table public.tasks add column if not exists created_at timestamptz not null default now();
+
 -- ===== Profiles (one row per auth user) =====
 create table if not exists public.profiles (
   id uuid primary key references auth.users(id) on delete cascade,
@@ -217,7 +221,7 @@ create policy "availability write" on public.availability for all to authenticat
 drop policy if exists "meetings select" on public.meetings;
 create policy "meetings select" on public.meetings for select to authenticated
   using (exists (select 1 from public.project_members m where m.project_id = meetings.project_id and m.user_id = auth.uid()));
-drop policy if exists "meetings write" on public.meetings for all to authenticated;
+drop policy if exists "meetings write" on public.meetings;
 create policy "meetings write" on public.meetings for all to authenticated
   using (exists (select 1 from public.project_members m where m.project_id = meetings.project_id and m.user_id = auth.uid()))
   with check (exists (select 1 from public.project_members m where m.project_id = meetings.project_id and m.user_id = auth.uid()));
@@ -231,3 +235,22 @@ create policy "responses write" on public.meeting_responses for all to authentic
 alter publication supabase_realtime add table public.availability;
 alter publication supabase_realtime add table public.meetings;
 alter publication supabase_realtime add table public.meeting_responses;
+
+-- ===== Ensure PostgREST can join project_members -> profiles (fixes PGRST200) =====
+-- The embedded select 'profiles!inner(...)' requires a resolvable relationship.
+-- If migration-shared ran before profiles existed, this FK is missing; add it and reload the schema cache.
+alter table public.project_members
+  drop constraint if exists project_members_user_id_fkey_profiles;
+do $$
+begin
+  if not exists (
+    select 1 from pg_constraint
+    where conname = 'project_members_user_id_profiles_fkey'
+      and conrelid = 'public.project_members'::regclass
+  ) then
+    alter table public.project_members
+      add constraint project_members_user_id_profiles_fkey
+      foreign key (user_id) references public.profiles(id) on delete cascade;
+  end if;
+end $$;
+notify pgrst, 'reload schema';

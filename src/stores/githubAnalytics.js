@@ -458,3 +458,32 @@ export function detectWorkloadImbalances(memberStats = [], tasks = [], taskLinks
 
   return suggestions.slice(0, 4)
 }
+
+export function computeGithubCompletionPercent({ repository, uploadedLinks = [], commits = [], pullRequests = [], taskLinks = [] } = {}) {
+  if (!repository && !uploadedLinks.length) return 0
+
+  const prScores = pullRequests.map(pr => {
+    if (pr.status === 'Merged') return 100
+    if (pr.status === 'Approved') return 80
+    if (pr.status === 'Under Review') return 60
+    if (pr.status === 'Open') return 30
+    return 0
+  })
+  const prAvg = prScores.length ? prScores.reduce((a, b) => a + b, 0) / prScores.length : null
+
+  const codingLinks = taskLinks.filter(l => l.hasEvidence || !isNonCodingTask(l.task))
+  const taskScores = codingLinks.map(l => {
+    const st = l.task?.status
+    if (st === 'Done') return 100
+    if (st === 'Review') return 75
+    if (st === 'In progress') return 45
+    return l.hasEvidence ? 20 : 0
+  })
+  const taskAvg = taskScores.length ? taskScores.reduce((a, b) => a + b, 0) / taskScores.length : null
+
+  if (prAvg !== null && taskAvg !== null) return Math.round(prAvg * 0.5 + taskAvg * 0.5)
+  if (prAvg !== null) return Math.round(prAvg)
+  if (taskAvg !== null) return Math.max(uploadedLinks.length && !repository ? 10 : 0, Math.round(taskAvg))
+  if (commits.length) return Math.min(100, commits.length * 10)
+  return uploadedLinks.length ? 10 : 0
+}

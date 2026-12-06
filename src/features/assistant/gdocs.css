@@ -95,3 +95,20 @@
 .gd-diff-next {
   margin: 3px 0;
 }
+
+.gd-assign-select {
+  width: auto !important;
+  min-width: 130px;
+  padding: 4px 26px 4px 9px !important;
+  font-size: 12px !important;
+  border-radius: 6px;
+}
+
+.gd-assigned-pill {
+  font-size: 10px;
+  font-weight: 600;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: #e8f1ff;
+  color: #2259a2;
+}

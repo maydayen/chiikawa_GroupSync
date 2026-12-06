@@ -1,5 +1,5 @@
 <script setup>
-import { ref, computed } from 'vue'
+import { ref, computed, nextTick } from 'vue'
 import { useProjectStore } from '../../stores/project'
 import { useGithubStore } from '../../stores/github'
 import { useGdocsStore } from '../../stores/gdocs'
@@ -16,7 +16,6 @@ const editingId = ref(null)
 const query = ref('')
 const statusFilter = ref('All')
 const ownerFilter = ref('All')
-const onlyMe = ref(false)
 const sortBy = ref('due')
 const draggedTaskId = ref(null)
 const dragOverCol = ref(null)
@@ -72,19 +71,17 @@ function attachManualGithubLink() {
 const priorityRank = { High: 1, Medium: 2, Low: 3 }
 
 const columns = [
-  { id: 'To do', label: 'To Do', accent: '#EA4335' },
-  { id: 'In progress', label: 'In Progress', accent: '#4285F4' },
-  { id: 'Review', label: 'Review', accent: '#FBBC05' },
-  { id: 'Done', label: 'Complete', accent: '#34A853' }
+  { id: 'To do', label: 'To Do', accent: '#EA4335', tintClass: 'tint-todo', dot: '#e9969a' },
+  { id: 'In progress', label: 'In Progress', accent: '#4285F4', tintClass: 'tint-progress', dot: '#8fa3e8' },
+  { id: 'Review', label: 'Review', accent: '#FBBC05', tintClass: 'tint-review', dot: '#e6bc63' },
+  { id: 'Done', label: 'Complete', accent: '#34A853', tintClass: 'tint-done', dot: '#7fc9a1' }
 ]
 
 const filteredTasks = computed(() => {
   return s.projectTasks
     .filter((t) => {
       const matchesStatus = viewMode.value === 'board' || statusFilter.value === 'All' || t.status === statusFilter.value
-      const matchesOwner = onlyMe.value
-        ? t.owner === 'You'
-        : ownerFilter.value === 'All' || t.owner === ownerFilter.value
+      const matchesOwner = ownerFilter.value === 'All' || t.owner === ownerFilter.value
       const matchesQuery = t.title.toLowerCase().includes(query.value.toLowerCase())
       return matchesStatus && matchesOwner && matchesQuery
     })
@@ -102,6 +99,10 @@ const filteredTasks = computed(() => {
       return a.due.localeCompare(b.due)
     })
 })
+
+const showCompletedGroup = ref(true)
+const activeListTasks = computed(() => filteredTasks.value.filter((t) => t.status !== 'Done'))
+const doneListTasks = computed(() => filteredTasks.value.filter((t) => t.status === 'Done'))
 
 function tasksByStatus(status) {
   return filteredTasks.value.filter((t) => t.status === status)
@@ -130,24 +131,38 @@ function getDueBadge(task) {
 }
 
 function getTaskTags(task) {
-  if (task.tags && task.tags.length) return task.tags
+  if (task.tags && task.tags.length) return task.tags.map(t => ({ ...t, bg: 'rgba(241, 245, 249, 0.8)', color: '#475569' }))
   const lower = task.title.toLowerCase()
+  const muted = { bg: 'rgba(241, 245, 249, 0.8)', color: '#475569' }
   if (lower.includes('design') || lower.includes('wireframe') || lower.includes('palette')) {
-    return [{ label: 'Design', bg: '#fef3c7', color: '#92400e' }]
+    return [{ label: 'Design', ...muted }]
   }
   if (lower.includes('survey') || lower.includes('research') || lower.includes('collect') || lower.includes('testing')) {
-    return [{ label: 'Research', bg: '#f3e8ff', color: '#6b21a8' }]
+    return [{ label: 'Research', ...muted }]
   }
   if (lower.includes('report') || lower.includes('proposal') || lower.includes('outline') || lower.includes('rubric')) {
-    return [{ label: 'Report', bg: '#f1f5f9', color: '#334155' }]
+    return [{ label: 'Report', ...muted }]
   }
-  return [{ label: 'Project', bg: '#f1f5f9', color: '#334155' }]
+  return [{ label: 'Project', ...muted }]
 }
 
 function priorityColor(p) {
   if (p === 'High') return '#EA4335'
   if (p === 'Medium') return '#B45309'
   return '#4285F4'
+}
+
+function statusPillClass(status) {
+  if (status === 'Done') return 'pill-done'
+  if (status === 'Review') return 'pill-review'
+  if (status === 'In progress') return 'pill-progress'
+  return 'pill-todo'
+}
+function statusLabel(status) {
+  if (status === 'Done') return 'Complete'
+  if (status === 'In progress') return 'In Progress'
+  if (status === 'Review') return 'Review'
+  return 'To Do'
 }
 
 function parseTags(raw) {
@@ -200,6 +215,13 @@ function startInlineAdd(colId) {
   inlineDue.value = s.today || '2026-12-04'
   inlinePriority.value = 'Medium'
   inlineTags.value = ''
+  nextTick(() => {
+    const form = document.querySelector(`.cu-column .cu-inline-form input.cu-inline-input`)
+    if (form) {
+      form.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
+      form.focus()
+    }
+  })
 }
 
 function submitInlineAdd(colId) {
@@ -309,7 +331,7 @@ function resetForm() {
         </div>
       </div>
 
-      <button class="button primary" @click="showForm ? resetForm() : openCreate('To do')">
+      <button class="button primary new-task-cta" @click="showForm ? resetForm() : openCreate('To do')">
         <Icon :name="showForm ? 'X' : 'Plus'" :size="18" />
         {{ showForm ? 'Close' : 'New task' }}
       </button>
@@ -324,7 +346,7 @@ function resetForm() {
     <div class="cu-subbar">
       <div class="cu-views">
         <button type="button" class="cu-view-tab" :class="{ active: viewMode === 'board' }" @click="viewMode = 'board'">
-          <Icon name="Columns3" :size="15" />
+          <Icon name="LayoutGrid" :size="15" />
           Board
         </button>
         <button type="button" class="cu-view-tab" :class="{ active: viewMode === 'list' }" @click="viewMode = 'list'">
@@ -338,8 +360,9 @@ function resetForm() {
       </div>
 
       <div class="cu-actions">
-        <select v-model="ownerFilter" :disabled="onlyMe" class="cu-pill-select" aria-label="Filter by owner">
+        <select v-model="ownerFilter" class="cu-pill-select" aria-label="Filter by owner">
           <option value="All">Filter: All owners</option>
+          <option value="You">Owner: You (Me)</option>
           <option v-for="m in s.members" :key="m.name" :value="m.name">Owner: {{ m.name }}</option>
         </select>
 
@@ -348,11 +371,6 @@ function resetForm() {
           <option value="priority">Sort: Priority</option>
           <option value="tag">Sort: Tag</option>
         </select>
-
-        <button type="button" class="cu-pill-btn" :class="{ active: onlyMe }" @click="onlyMe = !onlyMe">
-          <Icon name="User" :size="14" />
-          Me
-        </button>
       </div>
     </div>
 
@@ -441,14 +459,15 @@ function resetForm() {
         v-for="col in columns"
         :key="col.id"
         class="cu-column"
-        :class="{ 'is-drag-over': dragOverCol === col.id }"
+        :class="[col.tintClass, { 'is-drag-over': dragOverCol === col.id }]"
         @dragenter.prevent="onDragEnterColumn(col.id)"
         @dragleave="onDragLeaveColumn($event, col.id)"
         @dragover.prevent
         @drop="onDropColumn(col.id)"
       >
-        <header class="cu-col-header" :style="{ borderBottomColor: col.accent }">
+        <header class="cu-col-header">
           <div class="cu-col-title">
+            <span class="cu-status-dot" :style="{ background: col.dot }" aria-hidden="true"></span>
             <span>{{ col.label }}</span>
             <small class="cu-count">{{ tasksByStatus(col.id).length }}</small>
           </div>
@@ -458,6 +477,7 @@ function resetForm() {
         </header>
 
         <div class="cu-cards">
+          <div v-if="dragOverCol === col.id && draggedTaskId !== null" class="cu-drop-slot" aria-hidden="true"></div>
           <article
             v-for="t in tasksByStatus(col.id)"
             :key="t.id"
@@ -596,7 +616,7 @@ function resetForm() {
 
     <section v-else class="panel table-wrap">
       <table>
-        <thead>
+        <thead class="cu-list-head">
           <tr>
             <th>Task</th>
             <th>Owner</th>
@@ -608,9 +628,9 @@ function resetForm() {
           </tr>
         </thead>
         <tbody>
-          <tr v-for="t in filteredTasks" :key="t.id">
+          <tr v-for="t in activeListTasks" :key="t.id" class="cu-list-row" :class="statusPillClass(t.status)">
             <td>
-              <strong :style="t.status === 'Done' ? 'text-decoration: line-through; opacity: 0.65;' : ''">
+              <strong>
                 <span class="cu-task-code">{{ getTaskCode(t) }}</span>
                 {{ t.title }}
               </strong>
@@ -623,7 +643,12 @@ function resetForm() {
                 </span>
               </div>
             </td>
-            <td>{{ t.owner }}</td>
+            <td>
+              <span class="cu-owner-cell">
+                <span class="avatar" :style="{ background: getMember(t.owner).color }">{{ getMember(t.owner).initials }}</span>
+                {{ t.owner }}
+              </span>
+            </td>
             <td>
               <div class="cu-tags" style="margin-bottom: 0;">
                 <span
@@ -643,11 +668,12 @@ function resetForm() {
             </td>
             <td>
               <span class="cu-priority" :style="{ color: priorityColor(t.priority) }">
-                <Icon name="Flag" :size="13" /> {{ t.priority }}
+                <i class="cu-priority-dot" :style="{ background: priorityColor(t.priority) }" aria-hidden="true"></i> {{ t.priority }}
               </span>
             </td>
-            <td>
-              <select v-model="t.status" class="status-select">
+            <td style="position: relative;">
+              <span class="cu-status-pill" :class="statusPillClass(t.status)">{{ statusLabel(t.status) }}</span>
+              <select v-model="t.status" class="status-select" :aria-label="`Status for ${t.title}`">
                 <option value="To do">To Do</option>
                 <option value="In progress">In Progress</option>
                 <option value="Review">Review</option>
@@ -655,9 +681,76 @@ function resetForm() {
               </select>
             </td>
             <td>
-              <div style="display: flex; gap: 0.35rem;">
-                <button type="button" class="button secondary" style="padding: 0.3rem 0.65rem; font-size: 0.85rem;" @click="openEdit(t)">Edit</button>
-                <button type="button" class="button secondary" style="padding: 0.3rem 0.65rem; font-size: 0.85rem; color: #b91c1c;" @click="removeTask(t)">Delete</button>
+              <div class="cu-row-actions">
+                <button type="button" class="cu-row-btn" @click="openEdit(t)">Edit</button>
+                <button type="button" class="cu-row-btn danger" @click="removeTask(t)">Delete</button>
+              </div>
+            </td>
+          </tr>
+          <tr v-if="doneListTasks.length" class="cu-completed-divider">
+            <td colspan="7">
+              <button type="button" class="cu-completed-toggle" @click="showCompletedGroup = !showCompletedGroup">
+                <Icon :name="showCompletedGroup ? 'ChevronDown' : 'ChevronRight'" :size="14" />
+                Completed ({{ doneListTasks.length }})
+              </button>
+            </td>
+          </tr>
+          <tr v-for="t in (showCompletedGroup ? doneListTasks : [])" :key="'done-'+t.id" class="cu-list-row cu-row-done" :class="statusPillClass(t.status)">
+            <td>
+              <strong style="text-decoration: line-through; opacity: 0.65;">
+                <span class="cu-task-code">{{ getTaskCode(t) }}</span>
+                {{ t.title }}
+              </strong>
+              <div v-if="taskEvidence(t)?.hasEvidence" class="cu-gh-evidence-strip" style="margin-top: 5px; margin-bottom: 0;">
+                <span v-for="pr in taskEvidence(t).pullRequests" :key="pr.number" class="cu-gh-badge pr">
+                  PR #{{ pr.number }} · {{ pr.status }}
+                </span>
+                <span v-if="taskEvidence(t).commits.length" class="cu-gh-badge">
+                  {{ taskEvidence(t).commits.length }} commit(s)
+                </span>
+              </div>
+            </td>
+            <td>
+              <span class="cu-owner-cell">
+                <span class="avatar" :style="{ background: getMember(t.owner).color }">{{ getMember(t.owner).initials }}</span>
+                {{ t.owner }}
+              </span>
+            </td>
+            <td>
+              <div class="cu-tags" style="margin-bottom: 0;">
+                <span
+                  v-for="tag in getTaskTags(t)"
+                  :key="tag.label"
+                  class="cu-tag"
+                  :style="{ background: tag.bg, color: tag.color }"
+                >
+                  {{ tag.label }}
+                </span>
+              </div>
+            </td>
+            <td>
+              <span class="cu-tag cu-due-pill" :style="{ background: getDueBadge(t).bg, color: getDueBadge(t).color }">
+                {{ getDueBadge(t).text }}
+              </span>
+            </td>
+            <td>
+              <span class="cu-priority" :style="{ color: priorityColor(t.priority) }">
+                <i class="cu-priority-dot" :style="{ background: priorityColor(t.priority) }" aria-hidden="true"></i> {{ t.priority }}
+              </span>
+            </td>
+            <td style="position: relative;">
+              <span class="cu-status-pill" :class="statusPillClass(t.status)">{{ statusLabel(t.status) }}</span>
+              <select v-model="t.status" class="status-select" :aria-label="`Status for ${t.title}`">
+                <option value="To do">To Do</option>
+                <option value="In progress">In Progress</option>
+                <option value="Review">Review</option>
+                <option value="Done">Complete</option>
+              </select>
+            </td>
+            <td>
+              <div class="cu-row-actions">
+                <button type="button" class="cu-row-btn" @click="openEdit(t)">Edit</button>
+                <button type="button" class="cu-row-btn danger" @click="removeTask(t)">Delete</button>
               </div>
             </td>
           </tr>
@@ -668,49 +761,98 @@ function resetForm() {
 </template>
 
 <style scoped>
-.tasks-board-wrapper { display: flex; flex-direction: column; gap: 12px; }
-.cu-search-bar { display: flex; align-items: center; gap: 10px; background: #f3f4f6; border: 1px solid #e5e7eb; border-radius: 10px; padding: 9px 14px; color: #6b7280; }
+.tasks-board-wrapper { display: flex; flex-direction: column; gap: 12px; background: linear-gradient(135deg, rgba(238, 242, 255, 0.35), rgba(250, 245, 255, 0.2), rgba(248, 250, 252, 0.4)); border-radius: 20px; padding: 16px; margin: -16px; }
+.new-task-cta { background: #25316d; border-color: #25316d; box-shadow: 0 4px 12px rgba(37, 49, 109, 0.25); transition: background 0.15s ease, box-shadow 0.15s ease; }
+.new-task-cta:hover { background: #1e2859; box-shadow: 0 6px 16px rgba(37, 49, 109, 0.3); }
+
+/* List view polish — floating pastel card rows in a glass container */
+.tasks-board-wrapper .table-wrap { background: rgba(255, 255, 255, 0.85); border: 1px solid rgba(199, 210, 240, 0.8); border-radius: 16px; box-shadow: 0 8px 30px rgba(37, 49, 109, 0.04); overflow: hidden; }
+.tasks-board-wrapper .table-wrap table { border-collapse: separate; border-spacing: 0 10px; }
+.cu-list-head { background: linear-gradient(180deg, rgba(224, 231, 255, 0.6), rgba(250, 245, 255, 0.35) 60%, rgba(255, 255, 255, 0.8)); }
+.cu-list-head th { color: #25316d; font-weight: 600; font-size: 12.5px; letter-spacing: 0.02em; padding-top: 14px; padding-bottom: 14px; padding-left: 20px; }
+.cu-list-head th:first-child { padding-left: 24px; }
+.cu-list-row { border-collapse: separate; }
+.cu-list-row td { border-top: none; padding-top: 14px; padding-bottom: 14px; }
+.cu-list-row td:first-child { border-radius: 12px 0 0 12px; padding-left: 20px; }
+.cu-list-row td:last-child { border-radius: 0 12px 12px 0; padding-right: 20px; }
+.cu-list-row + .cu-list-row { margin-top: 0; }
+.cu-list-row td strong { font-size: 15px; font-weight: 500; }
+.cu-list-row.pill-todo { background: linear-gradient(90deg, rgba(255, 228, 230, 0.7), rgba(255, 255, 255, 0.9) 55%); }
+.cu-list-row.pill-progress { background: linear-gradient(90deg, rgba(224, 231, 255, 0.7), rgba(255, 255, 255, 0.9) 55%); }
+.cu-list-row.pill-review { background: linear-gradient(90deg, rgba(254, 243, 199, 0.65), rgba(255, 255, 255, 0.9) 55%); }
+.cu-list-row.pill-done { background: linear-gradient(90deg, rgba(209, 250, 229, 0.5), rgba(255, 255, 255, 0.92) 55%); opacity: 0.85; }
+.cu-list-row { transition: box-shadow 0.15s ease, transform 0.15s ease; box-shadow: 0 2px 8px rgba(37, 49, 109, 0.03); }
+.cu-list-row:hover { box-shadow: 0 6px 16px rgba(37, 49, 109, 0.08); transform: translateY(-1px); background-color: rgba(255, 255, 255, 0.55); }
+.cu-list-row.cu-row-done { opacity: 0.85; }
+.cu-owner-cell { display: inline-flex; align-items: center; gap: 8px; }
+.cu-owner-cell .avatar { width: 26px; height: 26px; border-radius: 50%; display: inline-grid; place-items: center; color: #fff; font-size: 11px; font-weight: 600; flex-shrink: 0; box-shadow: 0 1px 4px rgba(37, 49, 109, 0.15); }
+.cu-priority { display: inline-flex; align-items: center; gap: 7px; font-weight: 600; }
+.cu-priority-dot { width: 8px; height: 8px; border-radius: 999px; display: inline-block; box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.65); }
+.cu-status-pill { display: inline-flex; align-items: center; border-radius: 999px; padding: 5px 13px; font-size: 12.5px; font-weight: 600; }
+.cu-status-pill.pill-done { background: #ecfdf5; color: #047857; }
+.cu-status-pill.pill-review { background: #fffbeb; color: #b45309; }
+.cu-status-pill.pill-progress { background: #eef2ff; color: #4338ca; }
+.cu-status-pill.pill-todo { background: #fff1f2; color: #be123c; }
+.status-select { opacity: 0; width: 1px; position: absolute; border: 0; padding: 0; pointer-events: auto; }
+.cu-completed-divider td { padding-top: 18px; padding-bottom: 8px; border-top: none; background: transparent; box-shadow: none; }
+.cu-completed-divider td:first-child { padding-left: 24px; }
+.cu-completed-divider:hover { box-shadow: none; transform: none; }
+.cu-completed-toggle { display: inline-flex; align-items: center; gap: 6px; border: none; background: transparent; color: #64748b; font-size: 13px; font-weight: 600; cursor: pointer; padding: 4px 2px; }
+.cu-completed-toggle:hover { color: #25316d; }
+.cu-row-actions { display: flex; gap: 6px; opacity: 0; transition: opacity 0.15s ease; }
+.cu-list-row:hover .cu-row-actions { opacity: 1; }
+.cu-row-btn { border: 1px solid rgba(203, 213, 225, 0.8); background: #ffffff; color: #374151; font-size: 12.5px; padding: 4px 10px; border-radius: 8px; cursor: pointer; transition: all 0.15s ease; }
+.cu-row-btn:hover { background: rgba(238, 241, 251, 0.3); border-color: #b9c2e2; color: #25316d; }
+.cu-row-btn.danger:hover { color: #b91c1c; border-color: #fecaca; background: #fef2f2; }
+.cu-search-bar { display: flex; align-items: center; gap: 10px; background: rgba(255, 255, 255, 0.85); border: 1px solid rgba(226, 232, 240, 0.7); border-radius: 999px; padding: 9px 16px; color: #6b7280; box-shadow: 0 1px 3px rgba(37, 49, 109, 0.04); }
 .cu-search-bar input { border: none; background: transparent; width: 100%; font-size: 14px; color: #1f2937; outline: none; }
 .clear-btn { border: none; background: transparent; font-size: 18px; color: #6b7280; cursor: pointer; }
-.cu-subbar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; border-bottom: 1px solid #e5e7eb; padding-bottom: 10px; }
-.cu-views { display: flex; align-items: center; gap: 18px; }
-.cu-view-tab { display: inline-flex; align-items: center; gap: 6px; background: transparent; border: none; border-bottom: 2px solid transparent; padding: 6px 2px 10px; margin-bottom: -11px; font-size: 14px; font-weight: 500; color: #6b7280; text-decoration: none; cursor: pointer; }
-.cu-view-tab.active { color: #4f46e5; border-bottom-color: #4f46e5; font-weight: 600; }
-.cu-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.cu-pill-select, .cu-pill-btn { display: inline-flex; align-items: center; gap: 6px; background: #ffffff; border: 1px solid #e5e7eb; border-radius: 8px; padding: 6px 11px; font-size: 13px; color: #374151; cursor: pointer; }
-.cu-pill-btn.active { background: #eef2ff; border-color: #6366f1; color: #4338ca; font-weight: 600; }
+.cu-subbar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; border-bottom: 1px solid rgba(226, 232, 240, 0.6); padding-bottom: 10px; }
+.cu-views { display: flex; align-items: center; gap: 6px; background: rgba(241, 245, 249, 0.6); border: 1px solid rgba(226, 232, 240, 0.6); border-radius: 999px; padding: 3px; }
+.cu-view-tab { display: inline-flex; align-items: center; gap: 6px; background: transparent; border: none; border-radius: 999px; padding: 6px 14px; font-size: 13.5px; font-weight: 500; color: #6b7280; text-decoration: none; cursor: pointer; transition: all 0.15s ease; }
+.cu-view-tab:hover { color: #25316d; }
+.cu-view-tab.active { background: #ffffff; color: #25316d; border-bottom: none; font-weight: 600; box-shadow: 0 1px 3px rgba(37, 49, 109, 0.12); }
+.cu-actions { display: flex; align-items: center; justify-content: flex-end; gap: 8px; flex-wrap: nowrap; }
+.cu-pill-select, .cu-pill-btn { display: inline-flex; align-items: center; gap: 6px; background: #ffffff; border: 1px solid rgba(226, 232, 240, 0.8); border-radius: 999px; padding: 7px 14px; font-size: 13px; color: #374151; cursor: pointer; transition: all 0.15s ease; box-shadow: 0 1px 2px rgba(37, 49, 109, 0.04); }
+.cu-pill-select:hover, .cu-pill-btn:hover { border-color: #c7d0e8; }
+.cu-pill-btn.active { background: #eef1fb; border-color: #b9c2e2; color: #25316d; font-weight: 600; }
 .cu-board { display: grid; grid-template-columns: repeat(4, minmax(230px, 1fr)); gap: 16px; align-items: start; overflow-x: auto; padding-bottom: 12px; }
 @media (max-width: 1080px) { .cu-board { grid-template-columns: repeat(2, minmax(240px, 1fr)); } }
 @media (max-width: 600px) { .cu-board { grid-template-columns: 1fr; } }
 
-/* Column & Drop-Zone Highlight */
+/* Column & Drop-Zone Highlight — soft containers, sharp text (no compositing filters) */
 .cu-column {
-  background: #f8fafc;
-  border: 2px solid transparent;
-  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.6);
+  border: 1px solid rgba(226, 232, 240, 0.6);
+  border-radius: 16px;
   padding: 12px;
   min-height: 420px;
   display: flex;
   flex-direction: column;
   gap: 10px;
-  transition: background-color 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease;
+  transition: background-color 0.16s ease, border-color 0.16s ease;
 }
+.cu-column.tint-todo { background: linear-gradient(180deg, rgba(255, 228, 230, 0.65), rgba(255, 241, 242, 0.35) 55%, rgba(255, 255, 255, 0.9)); border-color: #fecdd3; }
+.cu-column.tint-progress { background: linear-gradient(180deg, rgba(224, 231, 255, 0.75), rgba(240, 249, 255, 0.4) 55%, #ffffff); border-color: #c7d2fe; }
+.cu-column.tint-review { background: linear-gradient(180deg, rgba(254, 243, 199, 0.65), rgba(255, 251, 235, 0.35) 55%, rgba(255, 255, 255, 0.9)); border-color: #fde68a; }
+.cu-column.tint-done { background: linear-gradient(180deg, rgba(209, 250, 229, 0.65), rgba(236, 253, 245, 0.35) 55%, rgba(255, 255, 255, 0.9)); border-color: #a7f3d0; }
 .cu-column.is-drag-over {
-  background: #eef2ff;
-  border: 2px dashed #6366f1;
-  box-shadow: inset 0 0 0 2px rgba(99, 102, 241, 0.08);
+  background: rgba(226, 232, 240, 0.45);
+  border: 2px dashed rgba(148, 163, 184, 0.7);
 }
 
-.cu-col-header { display: flex; align-items: center; justify-content: space-between; padding-bottom: 8px; border-bottom: 3px solid #cbd5e1; margin-bottom: 4px; }
+.cu-col-header { display: flex; align-items: center; justify-content: space-between; padding-bottom: 8px; border-bottom: 1px solid rgba(203, 213, 225, 0.5); margin-bottom: 4px; }
 .cu-col-title { display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 14px; color: #1e293b; }
-.cu-count { background: #e2e8f0; color: #475569; font-size: 11px; font-weight: 600; padding: 1px 7px; border-radius: 999px; }
+.cu-status-dot { width: 9px; height: 9px; border-radius: 999px; flex-shrink: 0; box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.7); }
+.cu-count { background: rgba(241, 245, 249, 0.9); border: 1px solid rgba(226, 232, 240, 0.8); color: #475569; font-size: 11px; font-weight: 600; padding: 1px 8px; border-radius: 999px; }
 .cu-col-add { border: none; background: transparent; font-size: 18px; color: #64748b; cursor: pointer; line-height: 1; }
 .cu-col-add:hover { color: #0f172a; }
 .cu-cards { display: flex; flex-direction: column; gap: 10px; }
-.cu-card { background: #ffffff; border: 1px solid #e2e8f0; border-radius: 10px; padding: 12px; box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04); cursor: grab; transition: transform 0.12s ease, box-shadow 0.12s ease, opacity 0.12s ease; }
-.cu-card:hover { box-shadow: 0 4px 10px rgba(15, 23, 42, 0.08); transform: translateY(-1px); }
+.cu-card { background: linear-gradient(180deg, #f7f8fe 0%, #ffffff 40%); border: 1px solid rgba(224, 231, 255, 0.9); border-radius: 16px; padding: 12px; box-shadow: 0 2px 6px rgba(37, 49, 109, 0.06); cursor: grab; transition: box-shadow 0.2s ease, opacity 0.12s ease; }
+.cu-card:hover { box-shadow: 0 6px 20px rgba(37, 49, 109, 0.09); }
 .cu-card:active { cursor: grabbing; }
-.cu-card.is-dragging { opacity: 0.45; }
+.cu-card.is-dragging { opacity: 0.9; box-shadow: 0 6px 14px rgba(15, 23, 42, 0.14); }
+.cu-drop-slot { min-height: 76px; border-radius: 12px; background: rgba(241, 245, 249, 0.8); border: 1px dashed #cbd5e1; }
 .cu-card-top { display: flex; align-items: center; justify-content: space-between; margin-bottom: 3px; }
 .cu-priority { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 600; }
 .cu-card-menu { display: flex; gap: 6px; opacity: 0; transition: opacity 0.15s ease; }
@@ -720,7 +862,7 @@ function resetForm() {
 .cu-card-title { font-size: 14px; font-weight: 600; color: #0f172a; line-height: 1.35; margin: 0 0 12px; }
 .cu-card-title.done { text-decoration: line-through; color: #64748b; }
 .cu-tags { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
-.cu-tag { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; font-weight: 600; padding: 3px 9px; border-radius: 6px; }
+.cu-tag { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; font-weight: 500; padding: 5px 12px; border-radius: 999px; background: rgba(241, 245, 249, 0.8); color: #475569; border: 1px solid rgba(226, 232, 240, 0.7); }
 .cu-due-pill { font-weight: 700; }
 .cu-card-footer { display: flex; align-items: center; justify-content: space-between; padding-top: 10px; margin-top: 4px; border-top: 1px solid #eef2f6; }
 .cu-assignee { display: flex; align-items: center; gap: 7px; }
@@ -742,9 +884,9 @@ function resetForm() {
 
 .group-switcher-bar { display: flex; align-items: center; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
 .group-switcher-label { font-size: 12px; color: #7d878c; }
-.group-switcher-pill { appearance: none; border: 1px solid #d5dcdf; background: #ffffff; color: #2b3438; border-radius: 6px; padding: 6px 12px; font-size: 12px; font-weight: 500; line-height: 1.2; cursor: pointer; transition: all 0.15s ease; }
-.group-switcher-pill:hover { background: #f3f6f7; border-color: #b8c2c7; }
-.group-switcher-pill.active { background: #2b3438; color: #ffffff; border-color: #2b3438; font-weight: 600; }
+.group-switcher-pill { appearance: none; border: 1px solid rgba(203, 213, 225, 0.8); background: #ffffff; color: #2b3438; border-radius: 999px; padding: 6px 14px; font-size: 12px; font-weight: 500; line-height: 1.2; cursor: pointer; transition: all 0.15s ease; box-shadow: 0 1px 2px rgba(37, 49, 109, 0.04); }
+.group-switcher-pill:hover { background: #f5f6fb; border-color: #b9c2e2; }
+.group-switcher-pill.active { background: #25316d; color: #ffffff; border-color: #25316d; font-weight: 600; box-shadow: 0 3px 10px rgba(37, 49, 109, 0.25); }
 .cu-task-code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; font-weight: 600; color: #475569; background: #f1f5f9; padding: 1px 5px; border-radius: 4px; margin-right: 5px; }
 .cu-gh-evidence-strip { display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 10px; }
 .cu-gh-badge { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; font-weight: 600; padding: 2px 7px; border-radius: 5px; background: #eef3f8; color: #334e6f; }

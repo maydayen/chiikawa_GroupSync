@@ -267,3 +267,27 @@ export function linkDocsToTasks(tasks = [], documents = [], revisions = [], manu
     }
   })
 }
+
+export function computeGdocsCompletionPercent({ documents = [], uploadedLinks = [], sectionContributions = [], taskLinks = [], totalStandardSections = STANDARD_SECTIONS.length } = {}) {
+  if (!documents.length && !uploadedLinks.length) return 0
+
+  const changedSections = sectionContributions.filter(s => s.sectionName && s.sectionName !== 'Section not identified').length
+  const sectionScore = Math.min(100, (changedSections / Math.max(1, totalStandardSections)) * 100)
+
+  const writingLinks = taskLinks.filter(l =>
+    l.hasEvidence || /\b(write|report|review|literature|proposal|doc|outline|rubric|draft)\b/i.test(l.task?.title || '')
+  )
+  const taskScores = writingLinks.map(l => {
+    const st = l.task?.status
+    if (st === 'Done') return 100
+    if (st === 'Review') return 75
+    if (st === 'In progress') return 45
+    return l.hasEvidence ? 20 : 0
+  })
+  const taskAvg = taskScores.length ? taskScores.reduce((a, b) => a + b, 0) / taskScores.length : null
+
+  if (documents.length && taskAvg !== null) return Math.round(sectionScore * 0.5 + taskAvg * 0.5)
+  if (documents.length) return Math.round(sectionScore)
+  if (taskAvg !== null) return Math.max(10, Math.round(taskAvg))
+  return uploadedLinks.length ? 10 : 0
+}

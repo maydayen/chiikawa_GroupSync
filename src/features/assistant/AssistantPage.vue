@@ -1,13 +1,17 @@
 <script setup>
-import {computed, ref, watch} from 'vue'
+import {onMounted, ref, watch} from 'vue'
 import {useRoute, useRouter} from 'vue-router'
 import Otter from '../../components/Otter.vue'
+import Panel from '../../components/Panel.vue'
 import Icon from '../../components/Icon.vue'
 import GithubDashboard from './GithubDashboard.vue'
 import GdocsDashboard from './GdocsDashboard.vue'
 import {useProjectStore} from '../../stores/project'
 import {useCalendarStore} from '../../stores/calendar'
-import {verifySubmission, summarizeDraft, fetchProjectSignals, requestNudgeDraft, requestProgressSummary, refineTasksInConversation} from '../../services/gemini'
+import {useGithubStore} from '../../stores/github'
+import {useGdocsStore} from '../../stores/gdocs'
+import {taskCodeFor} from '../../stores/githubAnalytics'
+import {fetchProjectSignals, requestNudgeDraft, requestProgressSummary, refineTasksInConversation, requestOverallProjectReport} from '../../services/gemini'
 import {shiftDay} from '../meetings/calendar'
 import './assistant.css'
 const s=useProjectStore(),calendar=useCalendarStore(),githubStore=useGithubStore(),gdocsStore=useGdocsStore(),route=useRoute(),router=useRouter()
@@ -15,75 +19,16 @@ const activeSection=ref(route.query.tab==='github'?'github':route.query.tab==='d
 watch(()=>route.query.tab,tab=>{if(tab==='github')activeSection.value='github';else if(tab==='docs')activeSection.value='docs';else if(tab==='assistant')activeSection.value='assistant'})
 function selectSection(section){activeSection.value=section;router.replace({path:'/assistant',query:section==='assistant'?{}:{tab:section}})}
 const preview=ref('')
-const draftTab=ref('upload')
-
-/* Right panel: rubric verifier */
-const requirements=ref(''),draftText=ref(''),docLink=ref(''),fileName=ref(''),fileMimeType=ref(''),fileBase64=ref(''),fileSize=ref(0)
-const verifying=ref(false),verifyError=ref(''),checkpoints=ref([]),verifyReply=ref(''),fileInput=ref(null)
-
-const hasDraft=computed(()=>Boolean(draftText.value.trim()||fileBase64.value))
-function handleDraftFile(file){
- if(!file)return
- fileName.value=file.name;fileSize.value=file.size
- fileMimeType.value=file.type||(/\.(pdf)$/i.test(file.name)?'application/pdf':'')
- fileBase64.value=''
- if(/\.(txt|md|csv|json)$/i.test(file.name)||file.type.startsWith('text/')){
-  const reader=new FileReader()
-  reader.onload=()=>{if(typeof reader.result==='string')draftText.value=reader.result.slice(0,18000)}
-  reader.readAsText(file)
- }else{
-  const reader=new FileReader()
-  reader.onload=()=>{if(typeof reader.result==='string'){const comma=reader.result.indexOf(',');fileBase64.value=comma!==-1?reader.result.slice(comma+1):reader.result}}
-  reader.readAsDataURL(file)
- }
-}
-function onDraftFileChange(event){const file=event.target.files?.[0];if(file)handleDraftFile(file)}
-function clearDraftFile(){fileName.value='';fileMimeType.value='';fileBase64.value='';fileSize.value=0;if(fileInput.value)fileInput.value.value=''}
-function docLinkFill(){const url=docLink.value.trim();if(!url){verifyError.value='Paste a public GitHub or Google Docs link, or upload a file instead.';return}draftText.value=`Linked source (${url}): fetch and review the content at this address against the rubric. If the link cannot be read, list what a strong submission must contain.`;fileName.value=url.split('/').pop()||'linked-document'}
-
-async function runVerification(){
- if(verifying.value)return
- verifyError.value=''
- if(!requirements.value.trim()){verifyError.value='Paste the assignment brief or rubric first.';return}
- verifying.value=true
- try{
-  const result=await verifySubmission({
-   rubricText:requirements.value,draftText:draftText.value,fileName:fileName.value,
-   fileMimeType:fileMimeType.value,fileBase64:fileBase64.value,
-   projectName:s.project.name,today:s.today
-  })
-  checkpoints.value=result.checkpoints;verifyReply.value=result.reply
- }catch(err){verifyError.value=err?.message||'Verification failed. Please try again.'}finally{verifying.value=false}
-}
-const metCount=computed(()=>checkpoints.value.filter(c=>c.met).length)
-const checklistBadge=computed(()=>!checkpoints.value.length?'':metCount.value===checkpoints.value.length?'green':'amber')
-
-/* Draft work summary (point form) */
-const summarizing=ref(false),summaryError=ref(''),draftSummary=ref(null)
-async function runDraftSummary(){
- if(summarizing.value)return
- summaryError.value=''
- if(!requirements.value.trim()&&!hasDraft.value){verifyError.value='Add a draft (file, text, or link) — and optionally the rubric — first.';return}
- summarizing.value=true
- try{
-  const result=await summarizeDraft({
-   rubricText:requirements.value,draftText:draftText.value,fileName:fileName.value,
-   fileMimeType:fileMimeType.value,fileBase64:fileBase64.value,
-   projectName:s.project.name,today:s.today
-  })
-  draftSummary.value=result
- }catch(err){summaryError.value=err?.message||'Could not summarise the draft. Please try again.'}finally{summarizing.value=false}
-}
 
 /* Left panel: cross-tab signals + nudges */
 const signalsLoading=ref(false),signalsError=ref(''),alerts=ref([]),signalsReply=ref('')
-const nudging=ref(null),nudgeText=ref(''),nudgeFor=ref(null)
+const nudging=ref(null),nudgeText=ref(''),nudgeFor=null
 async function loadSignals(){
  if(signalsLoading.value)return
  signalsLoading.value=true;signalsError.value='';alerts.value=[];nudgeText.value='';nudgeFor.value=null
  try{
   const result=await fetchProjectSignals({
-   tasks:s.projectTasks,members:s.members,expenses:s.projectExpenses,
+   tasks:s.projectTasks,members:s.teamWithInvites,expenses:s.projectExpenses,
    budget:s.project.budget,events:calendar.events.filter(e=>e.project===s.selected),
    due:s.project.due,today:s.today
   })
@@ -104,7 +49,7 @@ async function draftNudge(alert){
 const nudgeCopied=ref(false)
 async function copyNudge(){
  try{await navigator.clipboard.writeText(nudgeText.value);nudgeCopied.value=true;setTimeout(()=>nudgeCopied.value=false,2000)}catch{nudgeText.value&&(signalsError.value='Copy failed. Select the message text manually.')}}
-const signalsEmptyHelper=computed(()=>!alerts.value.length&&!signalsLoading.value&&!signalsError.value)
+const severityClass=a=>a.severity==='High'?'status-done':a.severity==='Low'?'status-review':'status-progress'
 
 /* Quick prompts */
 const quickAction=ref(''),quickBusy=ref(''),quickResult=ref(''),quickError=ref('')
@@ -126,14 +71,14 @@ async function runQuick(action){
  quickAction.value=action;quickBusy.value=action;quickError.value='';quickResult.value='';proposedSlots.value=[]
  try{
   if(action==='breakdown'){
-   const source=requirements.value.trim()
-   if(!source){quickError.value='Paste the assignment brief in the verifier panel first, then I can break it down.';return}
-   const result=await refineTasksInConversation({message:'Break this assignment into tasks and assign them across the team.',currentTasks:[],members:s.members,projectName:s.project.name,today:s.today,rubricText:source,documentText:source,fileName:'',fileMimeType:'',fileBase64:''})
+   const source=(s.contributionDoc?.content||'').trim()
+   if(!source&&!s.contributionDoc?.fileBase64){router.push('/setup');return}
+   const result=await refineTasksInConversation({message:'Break this assignment into tasks and assign them across the team.',currentTasks:[],members:s.teamWithInvites,projectName:s.project.name,today:s.today,rubricText:source,documentText:source,fileName:s.contributionDoc?.fileName||'',fileMimeType:s.contributionDoc?.fileMimeType||'',fileBase64:s.contributionDoc?.fileBase64||''})
    s.distributedTasks=result.tasks;s.analysisInteractionId=result.interactionId
    quickResult.value=result.reply
    router.push('/analysis')
   }else if(action==='summary'){
-   const result=await requestProgressSummary({tasks:s.projectTasks,members:s.members,expenses:s.projectExpenses,budget:s.project.budget,projectName:s.project.name,today:s.today})
+   const result=await requestProgressSummary({tasks:s.projectTasks,members:s.teamWithInvites,expenses:s.projectExpenses,budget:s.project.budget,projectName:s.project.name,today:s.today})
    quickResult.value=result.reply
   }else if(action==='meeting'){
    proposedSlots.value=findFreeSlots()
@@ -146,110 +91,546 @@ function addProposedSlot(slot){
  proposedSlots.value=proposedSlots.value.filter(p=>p!==slot)
  s.notify(`Added team sync on ${slot.date} at ${slot.start}.`)
 }
+
+/* Link uploader on first page */
+const linkInput=ref(''),linkType=ref('auto'),linkError=ref(''),linkBusy=ref(false)
+onMounted(()=>{
+ githubStore.checkAccountStatus()
+ gdocsStore.checkAccountStatus()
+})
+async function submitUploadedLink(){
+ const url=linkInput.value.trim()
+ if(!url||linkBusy.value)return
+ linkError.value='';linkBusy.value=true
+ try{
+  const isDocs=linkType.value==='docs'||(linkType.value==='auto'&&/docs\.google\.com\/document/i.test(url))
+  const isGithub=linkType.value==='github'||(linkType.value==='auto'&&(/github\.com/i.test(url)||/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(url)))
+  if(isDocs){
+   const ok=await gdocsStore.addUploadedLink(url)
+   if(!ok&&gdocsStore.current.syncError)linkError.value=gdocsStore.current.syncError
+   linkInput.value=''
+  }else if(isGithub){
+   const ok=await githubStore.addUploadedLink(url)
+   if(!ok&&githubStore.current.syncError)linkError.value=githubStore.current.syncError
+   linkInput.value=''
+  }else{
+   linkError.value='Enter a GitHub repository URL (e.g. https://github.com/owner/repo) or a Google Docs URL.'
+  }
+ }finally{
+  linkBusy.value=false
+ }
+}
+
+/* Overall Project & Task Distribution Report */
+const reportLoading=ref(false),reportError=ref(''),overallReport=ref(null)
+function buildMemberDistributionRows(){
+ const ghMap=Object.fromEntries(githubStore.memberStats.map(m=>[m.memberName,m]))
+ const gdMap=Object.fromEntries(gdocsStore.memberStats.map(m=>[m.memberName,m]))
+ return s.teamWithInvites.map(m=>{
+  const tasks=s.projectTasks.filter(t=>t.owner===m.name)
+  const completed=tasks.filter(t=>t.status==='Done').length
+  const overdueCount=tasks.filter(t=>t.status!=='Done'&&t.due&&t.due<s.today).length
+  return {
+   memberName:m.name,
+   assigned:tasks.length,
+   completed,
+   remaining:tasks.length-completed,
+   overdue:overdueCount,
+   githubCommits:ghMap[m.name]?.commits||0,
+   githubPrs:ghMap[m.name]?.pullRequests||0,
+   githubReviews:ghMap[m.name]?.reviews||0,
+   docsRevisions:gdMap[m.name]?.revisionCount||0
+  }
+ })
+}
+async function generateOverallReport(){
+ if(reportLoading.value)return
+ reportLoading.value=true;reportError.value=''
+ const distribution=buildMemberDistributionRows()
+ const detailedTasks=s.projectTasks.map((t,idx)=>{
+  const gh=githubStore.taskEvidenceById[t.id]
+  const gd=gdocsStore.taskEvidenceById[t.id]
+  const ghParts=[]
+  if(gh?.branches?.length)ghParts.push(`Branch: ${gh.branches.join(', ')}`)
+  if(gh?.pullRequests?.length)ghParts.push(gh.pullRequests.map(p=>`PR #${p.number} (${p.status})`).join(', '))
+  if(gh?.commits?.length)ghParts.push(`${gh.commits.length} commit(s)`)
+  const gdParts=[]
+  if(gd?.documentTitle)gdParts.push(gd.documentTitle)
+  if(gd?.sectionName)gdParts.push(`Section: ${gd.sectionName}`)
+  if(gd?.revisions?.length)gdParts.push(`${gd.revisions.length} rev(s)`)
+  return {
+   code:taskCodeFor(t,idx),
+   title:t.title,
+   owner:t.owner,
+   status:t.status,
+   priority:t.priority,
+   due:t.due,
+   githubEvidence:ghParts.join(' · ')||'None',
+   docsEvidence:gdParts.join(' · ')||'None'
+  }
+ })
+ const uploadedLinks={
+  github:[...new Set([...githubStore.current.uploadedLinks,...(githubStore.current.repository?.htmlUrl?[githubStore.current.repository.htmlUrl]:[])])],
+  googleDocs:[...new Set([...gdocsStore.current.uploadedLinks,...gdocsStore.current.documents.map(d=>d.url).filter(Boolean)])]
+ }
+ const rubricInfo={
+  fileName:s.contributionDoc?.fileName||'',
+  hasContent:Boolean(s.contributionDoc?.content?.trim()||s.contributionDoc?.fileBase64)
+ }
+ const snapshot={
+  projectName:s.project.name,
+  course:s.project.course,
+  due:s.project.due,
+  today:s.today,
+  completionPercent:s.completion,
+  budget:s.project.budget,
+  spent:s.spent,
+  tasksTotal:s.projectTasks.length,
+  tasksCompleted:s.projectTasks.filter(t=>t.status==='Done').length,
+  overdueTasks:s.late.length,
+  githubPercent:githubStore.completionPercent,
+  gdocsPercent:gdocsStore.completionPercent,
+  rubricInfo,
+  uploadedLinks,
+  detailedTasks,
+  distribution
+ }
+ try{
+  const ai=await requestOverallProjectReport({
+   ...snapshot,
+   members:distribution,
+   tasks:detailedTasks,
+   rubric:{
+    fileName:s.contributionDoc?.fileName||'',
+    fileMimeType:s.contributionDoc?.fileMimeType||'',
+    fileBase64:s.contributionDoc?.fileBase64||'',
+    content:s.contributionDoc?.content||''
+   },
+   uploadedLinks,
+   github:{
+    completionPercent:githubStore.completionPercent,
+    repository:githubStore.current.repository?.fullName||'',
+    stats:githubStore.overviewStats,
+    modules:githubStore.moduleRecords.slice(0,8)
+   },
+   gdocs:{
+    completionPercent:gdocsStore.completionPercent,
+    documents:gdocsStore.current.documents.map(d=>({title:d.title,url:d.url})),
+    stats:gdocsStore.overviewStats,
+    sections:gdocsStore.sectionContributions.slice(0,12)
+   }
+  })
+  overallReport.value={generatedAt:new Date().toISOString(),snapshot,ai}
+  s.notify('Formal AI project & task distribution report generated.')
+ }catch(err){
+  reportError.value=err?.message||'Could not generate AI report.'
+  overallReport.value={generatedAt:new Date().toISOString(),snapshot,ai:null}
+ }finally{
+  reportLoading.value=false
+ }
+}
+function downloadBlob(filename,content,mime){
+ const blob=new Blob([content],{type:mime})
+ const url=URL.createObjectURL(blob)
+ const a=document.createElement('a')
+ a.href=url;a.download=filename;document.body.appendChild(a);a.click();a.remove()
+ URL.revokeObjectURL(url)
+}
+function safeSlug(){return (s.project.name||'project').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'')}
+function escHtml(str){return String(str||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;')}
+function buildFormalReportHtml(r){
+ const snap=r.snapshot
+ return `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${escHtml(snap.projectName)} - Formal Project &amp; Task Distribution Report</title><style>`+
+  `@page{size:A4;margin:16mm;}body{font-family:'Segoe UI',Calibri,Arial,sans-serif;color:#1e293b;line-height:1.55;margin:0;padding:24px;font-size:12px;}`+
+  `.doc-head{border-bottom:2.5px solid #172d50;padding-bottom:12px;margin-bottom:16px;display:flex;justify-content:space-between;align-items:flex-end;gap:16px;}`+
+  `.doc-head h1{margin:0 0 4px;font-size:20px;color:#172d50;letter-spacing:-0.3px;}`+
+  `.doc-head p{margin:0;color:#475569;font-size:12px;}`+
+  `.doc-brand{font-size:11px;color:#64748b;text-align:right;white-space:nowrap;}`+
+  `.meta-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px 18px;background:#f8fafc;border:1px solid #cbd5e1;border-radius:6px;padding:12px 14px;margin-bottom:16px;font-size:12px;}`+
+  `.kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-bottom:18px;}`+
+  `.kpi{border:1px solid #cbd5e1;border-radius:6px;padding:10px 12px;background:#fff;}`+
+  `.kpi span{display:block;font-size:10px;text-transform:uppercase;letter-spacing:.5px;color:#64748b;}`+
+  `.kpi strong{display:block;font-size:18px;color:#172d50;margin-top:3px;}`+
+  `h2{color:#172d50;font-size:14px;margin:18px 0 8px;padding-bottom:4px;border-bottom:1px solid #e2e8f0;page-break-after:avoid;}`+
+  `p{margin:0 0 8px;}`+
+  `table{width:100%;border-collapse:collapse;margin:8px 0 14px;page-break-inside:auto;}`+
+  `tr{page-break-inside:avoid;}`+
+  `th,td{border:1px solid #cbd5e1;padding:7px 8px;text-align:left;font-size:11.5px;vertical-align:top;}`+
+  `th{background:#f1f5f9;color:#172d50;font-weight:600;}`+
+  `ul{margin:6px 0 12px;padding-left:18px;}li{margin-bottom:4px;}`+
+  `.doc-footer{margin-top:24px;padding-top:10px;border-top:1px solid #e2e8f0;font-size:10.5px;color:#64748b;display:flex;justify-content:space-between;}`+
+  `@media print{body{padding:0;}}</style></head><body>`+
+  `<div class="doc-head"><div><h1>Formal Project &amp; Task Distribution Report</h1><p>${escHtml(snap.projectName)} &middot; ${escHtml(snap.course)}</p></div><div class="doc-brand"><strong>SyncKita</strong><br>Syncy AI Evaluation</div></div>`+
+  `<div class="meta-grid">`+
+   `<div><strong>Project Name:</strong> ${escHtml(snap.projectName)}</div>`+
+   `<div><strong>Course / Group:</strong> ${escHtml(snap.course)}</div>`+
+   `<div><strong>Target Due Date:</strong> ${escHtml(snap.due)}</div>`+
+   `<div><strong>Report Generated:</strong> ${escHtml(new Date(r.generatedAt).toLocaleString())}</div>`+
+   `<div><strong>Rubric / Brief Source:</strong> ${escHtml(snap.rubricInfo?.fileName||(snap.rubricInfo?.hasContent?'Pasted project brief':'Not attached'))}</div>`+
+   `<div><strong>Budget Utilisation:</strong> RM ${escHtml(snap.spent)} / RM ${escHtml(snap.budget)}</div>`+
+  `</div>`+
+  `<div class="kpis">`+
+   `<div class="kpi"><span>Overall Tasks</span><strong>${snap.completionPercent}%</strong></div>`+
+   `<div class="kpi"><span>Tasks Completed</span><strong>${snap.tasksCompleted} / ${snap.tasksTotal}</strong></div>`+
+   `<div class="kpi"><span>GitHub Progress</span><strong>${snap.githubPercent}%</strong></div>`+
+   `<div class="kpi"><span>Google Docs Progress</span><strong>${snap.gdocsPercent}%</strong></div>`+
+  `</div>`+
+  (r.ai?`<h2>1. Executive Summary &amp; Overall Performance</h2><p>${escHtml(r.ai.executiveSummary)}</p><p>${escHtml(r.ai.overallPerformance)}</p>`+
+   `<h2>2. Rubric &amp; Requirements Alignment</h2><p>${escHtml(r.ai.rubricAlignment?.summary)}</p>`+
+   `<p><strong>Covered Areas:</strong> ${escHtml((r.ai.rubricAlignment?.coveredAreas||[]).join('; ')||'None specified')}</p>`+
+   `<p><strong>Gaps / Risks:</strong> ${escHtml((r.ai.rubricAlignment?.gapsOrRisks||[]).join('; ')||'None identified')}</p>`+
+   `<h2>3. Task Distribution Analysis</h2><p>${escHtml(r.ai.taskDistributionAnalysis)}</p>`:'')+
+  `<h2>4. Team Contribution Matrix</h2><table><thead><tr><th>Member</th><th>Assigned</th><th>Completed</th><th>Overdue</th><th>GitHub Commits</th><th>PRs</th><th>Reviews</th><th>Google Docs Rev</th></tr></thead><tbody>`+
+  snap.distribution.map(d=>`<tr><td><strong>${escHtml(d.memberName)}</strong></td><td>${d.assigned}</td><td>${d.completed}</td><td>${d.overdue}</td><td>${d.githubCommits}</td><td>${d.githubPrs}</td><td>${d.githubReviews}</td><td>${d.docsRevisions}</td></tr>`).join('')+
+  `</tbody></table><h2>5. Detailed Task Allocation</h2><table><thead><tr><th>ID</th><th>Task Title</th><th>Assignee</th><th>Priority</th><th>Status</th><th>Due Date</th><th>GitHub Evidence</th><th>Google Docs Evidence</th></tr></thead><tbody>`+
+  snap.detailedTasks.map(t=>`<tr><td>${escHtml(t.code)}</td><td>${escHtml(t.title)}</td><td>${escHtml(t.owner)}</td><td>${escHtml(t.priority)}</td><td>${escHtml(t.status)}</td><td>${escHtml(t.due)}</td><td>${escHtml(t.githubEvidence)}</td><td>${escHtml(t.docsEvidence)}</td></tr>`).join('')+
+  `</tbody></table><h2>6. Uploaded Project Links</h2>`+
+  `<p><strong>GitHub Repositories:</strong> ${escHtml(snap.uploadedLinks.github.join(', ')||'None linked')}</p>`+
+  `<p><strong>Google Docs:</strong> ${escHtml(snap.uploadedLinks.googleDocs.join(', ')||'None linked')}</p>`+
+  (r.ai?.recommendations?.length?`<h2>7. Strategic Recommendations</h2><ul>${r.ai.recommendations.map(rec=>`<li>${escHtml(rec)}</li>`).join('')}</ul>`:'')+
+  `<div class="doc-footer"><span>Generated by Syncy AI · SyncKita</span><span>Prepared on ${escHtml(new Date(r.generatedAt).toLocaleDateString())}</span></div>`+
+  `</body></html>`
+}
+function printFormalPdf(r){
+ const html=buildFormalReportHtml(r)
+ const iframe=document.createElement('iframe')
+ iframe.style.position='fixed'
+ iframe.style.right='0'
+ iframe.style.bottom='0'
+ iframe.style.width='0'
+ iframe.style.height='0'
+ iframe.style.border='0'
+ iframe.setAttribute('aria-hidden','true')
+ document.body.appendChild(iframe)
+ const doc=iframe.contentWindow?.document
+ if(!doc){iframe.remove();window.print();return}
+ doc.open()
+ doc.write(html)
+ doc.close()
+ setTimeout(()=>{
+  iframe.contentWindow?.focus()
+  iframe.contentWindow?.print()
+  setTimeout(()=>iframe.remove(),1500)
+ },150)
+}
+function exportReport(format){
+ if(!overallReport.value)return
+ const r=overallReport.value
+ const snap=r.snapshot
+ const slug=safeSlug()
+ if(format==='pdf'){printFormalPdf(r);return}
+ if(format==='json'){
+  downloadBlob(`${slug}-formal-report.json`,JSON.stringify(r,null,2),'application/json;charset=utf-8')
+  return
+ }
+ if(format==='csv'){
+  const header=['Member','Assigned Tasks','Completed','Remaining','Overdue','GitHub Commits','GitHub PRs','GitHub Reviews','Google Docs Revisions']
+  const rows=snap.distribution.map(row=>[row.memberName,row.assigned,row.completed,row.remaining,row.overdue,row.githubCommits,row.githubPrs,row.githubReviews,row.docsRevisions].map(v=>`"${String(v).replace(/"/g,'""')}"`).join(','))
+  const taskHeader='\nTask Code,Task Title,Owner,Status,Priority,Due Date,GitHub Evidence,Google Docs Evidence'
+  const taskRows=snap.detailedTasks.map(t=>[t.code,t.title,t.owner,t.status,t.priority,t.due,t.githubEvidence,t.docsEvidence].map(v=>`"${String(v||'').replace(/"/g,'""')}"`).join(','))
+  downloadBlob(`${slug}-task-distribution.csv`,[header.join(','),...rows,taskHeader,...taskRows].join('\n'),'text/csv;charset=utf-8')
+  return
+ }
+ if(format==='doc'){
+  downloadBlob(`${slug}-formal-report.doc`,buildFormalReportHtml(r),'application/msword;charset=utf-8')
+  return
+ }
+ if(format==='md'){
+  const md=[
+   `# Formal Project & Task Distribution Report`,
+   ``,
+   `| Field | Details |`,
+   `| --- | --- |`,
+   `| Project | ${snap.projectName} (${snap.course}) |`,
+   `| Target Due Date | ${snap.due} |`,
+   `| Report Date | ${new Date(r.generatedAt).toLocaleString()} |`,
+   `| Rubric / Brief Source | ${snap.rubricInfo?.fileName || (snap.rubricInfo?.hasContent ? 'Pasted project brief' : 'Not attached')} |`,
+   `| Prepared By | Syncy AI Assistant · SyncKita |`,
+   ``,
+   `## 1. Overall Project Metrics`,
+   `- **Overall Task Completion:** ${snap.completionPercent}% (${snap.tasksCompleted}/${snap.tasksTotal} tasks completed, ${snap.overdueTasks} overdue)`,
+   `- **GitHub Progress:** ${snap.githubPercent}%`,
+   `- **Google Docs Progress:** ${snap.gdocsPercent}%`,
+   `- **Budget Utilisation:** RM ${snap.spent} / RM ${snap.budget}`,
+   ``,
+   ...(r.ai ? [
+    `## 2. Executive Summary & Overall Performance`,
+    r.ai.executiveSummary,
+    ``,
+    r.ai.overallPerformance,
+    ``,
+    `## 3. Rubric & Requirements Alignment`,
+    r.ai.rubricAlignment?.summary || '',
+    r.ai.rubricAlignment?.coveredAreas?.length ? `- **Covered Areas:** ${r.ai.rubricAlignment.coveredAreas.join('; ')}` : '',
+    r.ai.rubricAlignment?.gapsOrRisks?.length ? `- **Gaps / Attention Needed:** ${r.ai.rubricAlignment.gapsOrRisks.join('; ')}` : '',
+    ``,
+    `## 4. Task Distribution Analysis`,
+    r.ai.taskDistributionAnalysis,
+    ``
+   ] : []),
+   `## 5. Team Contribution Matrix`,
+   `| Member | Assigned | Completed | Overdue | GitHub Commits | PRs | Reviews | Docs Revisions |`,
+   `| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |`,
+   ...snap.distribution.map(d=>`| ${d.memberName} | ${d.assigned} | ${d.completed} | ${d.overdue} | ${d.githubCommits} | ${d.githubPrs} | ${d.githubReviews} | ${d.docsRevisions} |`),
+   ``,
+   `## 6. Detailed Task Allocation`,
+   `| ID | Task | Assignee | Priority | Status | Due Date | GitHub Evidence | Google Docs Evidence |`,
+   `| --- | --- | --- | --- | --- | --- | --- | --- |`,
+   ...snap.detailedTasks.map(t=>`| ${t.code} | ${t.title} | ${t.owner} | ${t.priority} | ${t.status} | ${t.due} | ${t.githubEvidence} | ${t.docsEvidence} |`),
+   ``,
+   `## 7. Uploaded Project Links`,
+   `- **GitHub Repositories:** ${snap.uploadedLinks.github.length ? snap.uploadedLinks.github.join(', ') : 'None linked'}`,
+   `- **Google Docs:** ${snap.uploadedLinks.googleDocs.length ? snap.uploadedLinks.googleDocs.join(', ') : 'None linked'}`,
+   ``,
+   ...(r.ai?.recommendations?.length ? [`## 8. Strategic Recommendations`, ...r.ai.recommendations.map((rec,i)=>`${i+1}. ${rec}`)] : [])
+  ].filter(Boolean).join('\n')
+  downloadBlob(`${slug}-formal-report.md`,md,'text/markdown;charset=utf-8')
+ }
+}
 </script>
-<template><div class="assistant-page">
-<div class="assistant-heading"><p class="eyebrow">A little support, all the way through</p><h1>Meet your project companion<span class="accent">.</span></h1><p>Syncy helps you see the next step, while your team stays in control.</p></div>
-<div class="assistant-grid">
-
-<section class="assistant-card" aria-label="Syncy companion and project signals">
- <div class="assistant-intro">
-  <Otter :state="preview || (signalsLoading?'thinking':s.mood)"/>
-  <div class="assistant-intro-copy">
-   <h2>Hi, I’m Syncy.</h2>
-   <p>{{s.late.length?`I noticed ${s.late.length} overdue task. A quick check-in might help.`:'No overdue tasks right now. Keep building together.'}}</p>
-   <RouterLink to="/tasks" class="assistant-btn assistant-btn-soft" style="text-decoration:none">Review project tasks</RouterLink>
-   <small class="assistant-disclosure">Live AI insight · Tap Syncy to replay a reaction</small>
-  </div>
- </div>
-
- <section class="signals-block" aria-label="Project risk signals">
-  <header class="signals-header"><h2>Project signals</h2><button class="assistant-btn assistant-btn-soft" :disabled="signalsLoading" @click="loadSignals"><Icon name="RotateCcw" :size="13"/>{{signalsLoading?'Scanning…':'Scan workspace'}}</button></header>
-  <div v-if="signalsReply&&!signalsLoading" class="signals-subtle" style="margin-top:10px"><p class="signals-reply">{{signalsReply}}</p></div>
-  <div v-if="alerts.length" class="signals-list" style="margin-top:10px">
-   <article v-for="alert in alerts" :key="alert.id" class="signal-card" :class="'sev-'+alert.severity.toLowerCase()">
-    <div class="signal-top"><span class="signal-sev" :class="'sev-'+alert.severity.toLowerCase()">{{alert.severity}}</span><strong>{{alert.title}}</strong></div>
-    <p>{{alert.detail}}</p>
-    <button v-if="alert.stalled!==false&&(alert.teammate||alert.stalled)" class="assistant-btn assistant-btn-soft" :disabled="nudging===alert.id" @click="draftNudge(alert)"><Icon name="Send" :size="13"/>{{nudging===alert.id?'Drafting…':'Draft Nudge'}}</button>
-   </article>
-  </div>
-  <div v-if="nudgeFor&&nudgeText" class="nudge-box" style="margin-top:10px">
-   <header class="nudge-header"><h3>Nudge for {{nudgeFor.teammate||'your teammate'}}</h3><button class="nudge-copy" @click="copyNudge">{{nudgeCopied?'Copied!':'Copy'}}</button></header>
-   <p class="nudge-message">{{nudgeText}}</p>
-   <small>Ready to paste into WhatsApp or Telegram.</small>
-  </div>
-  <p v-if="signalsError" class="verify-error">{{signalsError}}</p>
- </section>
-
- <details class="signals-preview signals-subtle">
-  <summary>Preview Syncy’s project signals</summary>
-  <div class="tabs"><button v-for="state in ['normal','thinking','success','warning','urgent','sleeping']" :key="state" :class="{active:preview===state}" @click="preview=state">{{state}}</button><button @click="preview=''">Use project state</button></div>
- </details>
-
- <section aria-label="Ask Syncy quick actions">
-  <header class="quick-header"><h2>Ask Syncy</h2></header>
-  <div class="quick-chips">
-   <button class="quick-chip" :disabled="Boolean(quickBusy)" @click="runQuick('breakdown')"><Icon name="ListTodo" :size="14"/>{{quickBusy==='breakdown'?'Working…':'Break down assignment brief'}}</button>
-   <button class="quick-chip" :disabled="Boolean(quickBusy)" @click="runQuick('summary')"><Icon name="Users" :size="14"/>{{quickBusy==='summary'?'Working…':'Summarize team progress'}}</button>
-   <button class="quick-chip" :disabled="Boolean(quickBusy)" @click="runQuick('meeting')"><Icon name="CalendarDays" :size="14"/>{{quickBusy==='meeting'?'Working…':'Find next meeting slot'}}</button>
-  </div>
-  <p v-if="signalsEmptyHelper" class="signals-empty" style="margin-top:8px">Run a scan and Syncy will surface 2–4 concrete risks across tasks, schedule and budget.</p>
-  <p v-if="quickError" class="verify-error">{{quickError}}</p>
-  <div v-if="quickResult" class="quick-result" style="margin-top:10px">{{quickResult}}</div>
-  <div v-if="proposedSlots.length" class="slot-list" style="margin-top:10px">
-   <div v-for="slot in proposedSlots" :key="slot.date+slot.start" class="slot-row"><strong>{{slot.date}}</strong><span>{{slot.start}} – {{slot.end}}</span><button class="assistant-btn assistant-btn-soft" @click="addProposedSlot(slot)"><Icon name="Plus" :size="13"/>Add to schedule</button></div>
-  </div>
- </section>
-</section>
-
-<section class="assistant-card" aria-label="Live rubric and draft verifier">
- <header class="verifier-header"><h2>Live rubric &amp; draft verifier</h2><p>ILMU AI checks your draft against the assignment rubric</p></header>
- <div>
-  <label class="field-label" for="rubric-input">Rubric / assignment brief</label>
-  <textarea id="rubric-input" v-model="requirements" rows="4" class="assistant-input" placeholder="Paste the rubric or assignment brief here…"></textarea>
- </div>
- <div>
-  <span class="field-label">Draft source</span>
-  <div class="source-tabs" role="tablist">
-   <button class="source-tab" :class="{active:draftTab==='upload'}" role="tab" :aria-selected="draftTab==='upload'" @click="draftTab='upload'">Upload File</button>
-   <button class="source-tab" :class="{active:draftTab==='text'}" role="tab" :aria-selected="draftTab==='text'" @click="draftTab='text'">Paste Text</button>
-   <button class="source-tab" :class="{active:draftTab==='link'}" role="tab" :aria-selected="draftTab==='link'" @click="draftTab='link'">GitHub / Docs Link</button>
-  </div>
-  <div v-if="draftTab==='upload'" class="source-panel">
-   <div class="dropzone">
-    <label class="dropzone-label"><Icon name="Upload" :size="15"/>Choose PDF, DOCX or TXT<input ref="fileInput" type="file" accept=".pdf,.docx,.doc,.txt,.md,image/*" @change="onDraftFileChange"></label>
-    <span class="dropzone-hint">Max 18,000 characters of text · image/PDF sent to the AI directly</span>
-    <div v-if="fileName" class="file-chip"><Icon name="FileText" :size="13"/><span class="file-name">{{fileName}}</span><button type="button" aria-label="Remove draft file" @click="clearDraftFile"><Icon name="X" :size="13"/></button></div>
+<template><div class="page-heading"><div><p class="eyebrow">A LITTLE SUPPORT, ALL THE WAY THROUGH</p><h1>Meet your project companion<span class="accent">.</span></h1><p>Syncy helps you see the next step, while your team stays in control.</p></div><div class="assistant-section-tabs" role="tablist" aria-label="Syncy Assistant sections"><button type="button" role="tab" :aria-selected="activeSection==='assistant'" :class="{active:activeSection==='assistant'}" @click="selectSection('assistant')"><Icon name="Sparkles" :size="15"/>Overview</button><button type="button" role="tab" :aria-selected="activeSection==='github'" :class="{active:activeSection==='github'}" @click="selectSection('github')"><Icon name="GitBranch" :size="15"/>GitHub<span v-if="githubStore.current.repository" class="gh-tab-dot" title="Repository linked"></span></button><button type="button" role="tab" :aria-selected="activeSection==='docs'" :class="{active:activeSection==='docs'}" @click="selectSection('docs')"><Icon name="FileText" :size="15"/>Google Docs<span v-if="gdocsStore.current.documents.length" class="gh-tab-dot" title="Documents linked"></span></button></div></div>
+<GithubDashboard v-if="activeSection==='github'"/>
+<GdocsDashboard v-else-if="activeSection==='docs'"/>
+<div v-else class="module-grid">
+<Panel><div class="assistant-intro"><Otter :state="preview || (signalsLoading?'thinking':s.mood)"/><h2>Hi, I’m Syncy.</h2><p>{{s.late.length?`I noticed ${s.late.length} overdue task. A quick check-in might help.`:'No overdue tasks right now. Keep building together.'}}</p><RouterLink to="/tasks" class="button secondary">Review project tasks</RouterLink><small class="assistant-disclosure">Live AI insight · Tap Syncy to replay a reaction</small></div>
+<section class="signals-block" aria-label="Project risk signals">
+ <header class="signals-header">
+  <div class="signals-heading-group">
+   <span class="signals-icon-badge"><Icon name="Activity" :size="16"/></span>
+   <div>
+    <h2>Project signals</h2>
+    <small>Tasks, schedule &amp; budget check</small>
    </div>
   </div>
-  <div v-else-if="draftTab==='text'" class="source-panel">
-   <textarea v-model="draftText" rows="4" class="assistant-input" placeholder="Paste your draft sections here…"></textarea>
-  </div>
-  <div v-else class="source-panel">
-   <div class="link-row"><input v-model="docLink" type="url" class="assistant-input" placeholder="https://github.com/… or https://docs.google.com/…" @keyup.enter="docLinkFill"><button type="button" class="assistant-btn assistant-btn-soft" @click="docLinkFill">Attach link</button></div>
-  </div>
- </div>
- <div class="verify-actions">
-  <button class="assistant-btn assistant-btn-primary" :disabled="verifying" @click="runVerification"><Icon name="CheckCircle2" :size="15"/>{{verifying?'Verifying…':'Verify Submission'}}</button>
-  <button class="assistant-btn assistant-btn-soft" style="width:100%;margin-top:8px" :disabled="summarizing" @click="runDraftSummary"><Icon name="FileText" :size="15"/>{{summarizing?'Summarising…':'Summarize my work'}}</button>
-  <p class="verify-caption">Verify grades your draft against every rubric criterion; Summarize lists what you have already done.</p>
-  <p v-if="verifyError" class="verify-error">{{verifyError}}</p>
- </div>
- <div v-if="checkpoints.length" class="verify-result">
-  <div class="verify-score"><strong>{{metCount}} / {{checkpoints.length}} criteria met</strong><span class="verify-badge" :class="checklistBadge">{{metCount===checkpoints.length?'Ready to submit':'Gaps found'}}</span></div>
-  <p class="verify-reply">{{verifyReply}}</p>
-  <label class="checkpoint" v-for="c in checkpoints" :key="c.title"><input type="checkbox" :checked="c.met" disabled><span><strong>{{c.title}}</strong><small v-if="c.note">{{c.note}}</small></span></label>
- </div>
- <div v-if="draftSummary" class="verify-result">
-  <div class="verify-score"><strong>What you have done so far</strong></div>
-  <p v-if="draftSummary.reply" class="verify-reply">{{draftSummary.reply}}</p>
-  <label class="checkpoint" v-for="(item,i) in draftSummary.workItems" :key="'w'+i"><input type="checkbox" checked disabled><span><strong>{{item.title}}</strong><small v-if="item.detail">{{item.detail}}</small></span></label>
-  <template v-if="draftSummary.nextSteps&&draftSummary.nextSteps.length">
-   <div class="verify-score" style="margin-top:14px"><strong>Still to do</strong></div>
-   <label class="checkpoint" v-for="(item,i) in draftSummary.nextSteps" :key="'n'+i"><input type="checkbox" disabled><span><strong>{{item.title}}</strong><small v-if="item.detail">{{item.detail}}</small></span></label>
-  </template>
- </div>
- <p v-else-if="!checkpoints.length" class="verify-hint">Paste a rubric and a draft, then Verify — the AI turns the rubric into course-specific checkpoints and flags missing sections.</p>
-</section>
+  <button type="button" class="button secondary signal-scan-btn" :disabled="signalsLoading" @click="loadSignals">
+   <Icon name="RotateCcw" :size="13" :class="{'spin-icon':signalsLoading}"/>
+   {{signalsLoading?'Scanning…':'Scan workspace'}}
+  </button>
+ </header>
 
+ <div v-if="signalsLoading" class="signals-scanning-box" role="status">
+  <div class="signals-skeleton-line wide"></div>
+  <div class="signals-skeleton-line"></div>
+  <small>Scanning tasks, upcoming deadlines, schedule events, and budget…</small>
+ </div>
+
+ <div v-else-if="alerts.length" class="signals-results">
+  <p v-if="signalsReply" class="signals-reply-box">{{signalsReply}}</p>
+  <div class="signals-list">
+   <article v-for="alert in alerts" :key="alert.id" class="signal-card" :class="severityClass(alert)">
+    <div class="signal-top"><span class="badge" :class="alert.severity==='High'?'amber':alert.severity==='Low'?'neutral':'blue'">{{alert.severity}}</span><strong>{{alert.title}}</strong></div>
+    <p>{{alert.detail}}</p>
+    <button v-if="alert.stalled!==false&&(alert.teammate||alert.stalled)" class="button secondary signal-nudge-btn" :disabled="nudging===alert.id" @click="draftNudge(alert)"><Icon name="Send" :size="13"/>{{nudging===alert.id?'Drafting…':'Draft Nudge'}}</button>
+   </article>
+  </div>
+ </div>
+
+ <div v-else-if="!signalsError" class="signals-empty-card">
+  <div class="signals-pillars">
+   <span class="signals-pillar-chip"><Icon name="ListTodo" :size="13"/>{{s.late.length}} overdue</span>
+   <span class="signals-pillar-chip"><Icon name="CalendarDays" :size="13"/>{{calendar.events.filter(e=>e.project===s.selected).length}} events</span>
+   <span class="signals-pillar-chip"><Icon name="Wallet" :size="13"/>RM {{s.project.budget-s.spent}} left</span>
+  </div>
+  <p class="signals-empty">Run a scan and Syncy will surface 2–4 concrete risks across tasks, schedule and budget.</p>
+  <button type="button" class="button primary signal-empty-cta" @click="loadSignals">
+   <Icon name="Sparkles" :size="14"/>
+   Scan workspace now
+  </button>
+ </div>
+
+ <div v-if="nudgeFor&&nudgeText" class="nudge-box">
+  <header class="section-header"><h2>Nudge for {{nudgeFor.teammate||'your teammate'}}</h2><button class="text-link" @click="copyNudge">{{nudgeCopied?'Copied!':'Copy'}}</button></header>
+  <p class="nudge-message">{{nudgeText}}</p>
+  <small>Ready to paste into WhatsApp or Telegram.</small>
+ </div>
+ <p v-if="signalsError" class="verify-error">{{signalsError}}</p>
+</section>
+<details class="animation-preview"><summary>Preview Syncy’s expressions</summary><div class="tabs wrap"><button v-for="state in ['normal','thinking','success','warning','urgent','sleeping']" :class="{active:preview===state}" @click="preview=state">{{state}}</button><button @click="preview=''">Use project state</button></div></details>
+<section class="quick-prompts" aria-label="Ask Syncy quick actions">
+ <header class="section-header"><h2>Ask Syncy</h2></header>
+ <div class="quick-chips">
+  <button class="quick-chip" :disabled="Boolean(quickBusy)" @click="runQuick('breakdown')"><Icon name="ListTodo" :size="14"/>{{quickBusy==='breakdown'?'Working…':'Break down assignment brief'}}</button>
+  <button class="quick-chip" :disabled="Boolean(quickBusy)" @click="runQuick('summary')"><Icon name="Users" :size="14"/>{{quickBusy==='summary'?'Working…':'Summarize team progress'}}</button>
+  <button class="quick-chip" :disabled="Boolean(quickBusy)" @click="runQuick('meeting')"><Icon name="CalendarDays" :size="14"/>{{quickBusy==='meeting'?'Working…':'Find next meeting slot'}}</button>
+ </div>
+ <p v-if="quickError" class="verify-error">{{quickError}}</p>
+ <div v-if="quickResult" class="quick-result">{{quickResult}}</div>
+ <div v-if="proposedSlots.length" class="slot-list">
+  <div v-for="slot in proposedSlots" :key="slot.date+slot.start" class="slot-row"><strong>{{slot.date}}</strong><span>{{slot.start}} – {{slot.end}}</span><button class="button secondary" @click="addProposedSlot(slot)"><Icon name="Plus" :size="13"/>Add to schedule</button></div>
+ </div>
+</section>
+</Panel>
+
+<div class="assistant-right-col">
+ <Panel title="Upload project link" subtitle="Paste a GitHub repository or Google Docs URL — it will also appear in the detailed page">
+  <section class="progress-link-box" aria-label="Upload GitHub or Google Docs link">
+   <form class="progress-link-form" @submit.prevent="submitUploadedLink">
+    <select v-model="linkType" aria-label="Link type">
+     <option value="auto">Auto</option>
+     <option value="github">GitHub</option>
+     <option value="docs">Google Docs</option>
+    </select>
+    <input v-model="linkInput" type="text" placeholder="https://github.com/... or https://docs.google.com/document/d/..." aria-label="GitHub or Google Docs URL"/>
+    <button type="submit" class="button primary" :disabled="linkBusy || !linkInput.trim()">
+     <Icon name="Link2" :size="14"/>
+     {{linkBusy?'Linking…':'Add'}}
+    </button>
+   </form>
+   <p v-if="linkError" class="verify-error">{{linkError}}</p>
+   <ul v-if="githubStore.current.uploadedLinks.length || gdocsStore.current.uploadedLinks.length" class="uploaded-links-list">
+    <li v-for="url in githubStore.current.uploadedLinks" :key="'gh-'+url">
+     <span class="badge neutral">GitHub</span>
+     <a :href="url.startsWith('http')?url:`https://github.com/${url}`" target="_blank" rel="noopener noreferrer">{{url}}</a>
+     <button type="button" class="icon-button" aria-label="Remove GitHub link" @click="githubStore.removeUploadedLink(url)"><Icon name="X" :size="13"/></button>
+    </li>
+    <li v-for="url in gdocsStore.current.uploadedLinks" :key="'gd-'+url">
+     <span class="badge blue">Google Docs</span>
+     <a :href="url.startsWith('http')?url:`https://docs.google.com/document/d/${url}/edit`" target="_blank" rel="noopener noreferrer">{{url}}</a>
+     <button type="button" class="icon-button" aria-label="Remove Google Docs link" @click="gdocsStore.removeUploadedLink(url)"><Icon name="X" :size="13"/></button>
+    </li>
+   </ul>
+  </section>
+ </Panel>
+
+ <Panel title="Project progress" subtitle="Percentage completed in GitHub and Google Docs">
+  <div class="progress-overview-stack">
+   <article class="progress-summary-card">
+    <div class="progress-summary-top">
+     <div class="progress-summary-title">
+      <span class="progress-icon-box"><Icon name="GitBranch" :size="18"/></span>
+      <div>
+       <h3>GitHub</h3>
+       <small>{{githubStore.current.repository ? (githubStore.current.isDemoData ? 'Demo mode' : 'Connected') : (githubStore.current.uploadedLinks.length ? 'Link uploaded · Ready to sync' : 'Not linked yet')}}</small>
+      </div>
+     </div>
+     <strong class="progress-big-pct">{{githubStore.completionPercent}}<small>%</small></strong>
+    </div>
+    <div class="progress-meter" role="progressbar" :aria-valuenow="githubStore.completionPercent" aria-valuemin="0" aria-valuemax="100" aria-label="GitHub project completion percentage">
+     <i :style="{width:githubStore.completionPercent+'%'}"></i>
+    </div>
+    <button v-if="githubStore.current.uploadedLinks.length || githubStore.current.repository" type="button" class="button secondary progress-detail-btn" @click="selectSection('github')">
+     Open GitHub details
+     <Icon name="ArrowRight" :size="15"/>
+    </button>
+   </article>
+
+   <article class="progress-summary-card">
+    <div class="progress-summary-top">
+     <div class="progress-summary-title">
+      <span class="progress-icon-box"><Icon name="FileText" :size="18"/></span>
+      <div>
+       <h3>Google Docs</h3>
+       <small>{{gdocsStore.current.documents.length ? (gdocsStore.current.isDemoData ? 'Demo mode' : 'Connected') : (gdocsStore.current.uploadedLinks.length ? 'Link uploaded · Connect Google to sync' : 'Not linked yet')}}</small>
+      </div>
+     </div>
+     <strong class="progress-big-pct">{{gdocsStore.completionPercent}}<small>%</small></strong>
+    </div>
+    <div class="progress-meter" role="progressbar" :aria-valuenow="gdocsStore.completionPercent" aria-valuemin="0" aria-valuemax="100" aria-label="Google Docs project completion percentage">
+     <i :style="{width:gdocsStore.completionPercent+'%'}"></i>
+    </div>
+   <button v-if="gdocsStore.current.uploadedLinks.length || gdocsStore.current.documents.length" type="button" class="button secondary progress-detail-btn" @click="selectSection('docs')">
+    Open Google Docs details
+    <Icon name="ArrowRight" :size="15"/>
+   </button>
+   </article>
+  </div>
+ </Panel>
+
+ <Panel title="Generate formal report" subtitle="AI analysis of rubrics, task distribution, and uploaded links">
+  <div class="overall-report-panel">
+   <div class="overall-report-actions">
+    <button type="button" class="button primary" :disabled="reportLoading" @click="generateOverallReport">
+     <Icon name="Sparkles" :size="15"/>
+     {{reportLoading?'Generating formal report…':'Generate formal AI report'}}
+    </button>
+    <div v-if="overallReport" class="export-btn-group" role="group" aria-label="Export report formats">
+     <button type="button" class="button secondary export-btn" @click="exportReport('pdf')"><Icon name="Printer" :size="14"/>PDF</button>
+     <button type="button" class="button secondary export-btn" @click="exportReport('doc')"><Icon name="FileText" :size="14"/>Word (.doc)</button>
+     <button type="button" class="button secondary export-btn" @click="exportReport('md')"><Icon name="FileText" :size="14"/>Markdown</button>
+     <button type="button" class="button secondary export-btn" @click="exportReport('csv')"><Icon name="FileCode" :size="14"/>CSV</button>
+     <button type="button" class="button secondary export-btn" @click="exportReport('json')"><Icon name="FileCode" :size="14"/>JSON</button>
+    </div>
+   </div>
+
+   <p v-if="reportError" class="verify-error">{{reportError}}</p>
+
+   <div v-if="overallReport" class="overall-report-content formal-report-sheet">
+    <header class="formal-report-header">
+     <h3>Formal Project &amp; Task Distribution Report</h3>
+     <p>
+      <strong>{{overallReport.snapshot.projectName}}</strong> · {{overallReport.snapshot.course}} · Due {{overallReport.snapshot.due}}
+     </p>
+     <small>
+      Generated {{new Date(overallReport.generatedAt).toLocaleString()}} ·
+      Rubric: {{overallReport.snapshot.rubricInfo?.fileName || (overallReport.snapshot.rubricInfo?.hasContent ? 'Pasted brief' : 'Not attached')}}
+     </small>
+    </header>
+
+    <div class="overall-report-kpis">
+     <div><span>Overall tasks</span><strong>{{overallReport.snapshot.completionPercent}}%</strong></div>
+     <div><span>GitHub</span><strong>{{overallReport.snapshot.githubPercent}}%</strong></div>
+     <div><span>Google Docs</span><strong>{{overallReport.snapshot.gdocsPercent}}%</strong></div>
+     <div><span>Overdue</span><strong>{{overallReport.snapshot.overdueTasks}}</strong></div>
+    </div>
+
+    <div v-if="overallReport.ai" class="overall-report-ai">
+     <div class="overall-ai-block">
+      <span class="badge blue">1. Executive Summary &amp; Overall Performance</span>
+      <p>{{overallReport.ai.executiveSummary}}</p>
+      <p>{{overallReport.ai.overallPerformance}}</p>
+     </div>
+     <div v-if="overallReport.ai.rubricAlignment" class="overall-ai-block">
+      <span class="badge blue">2. Rubric &amp; Requirements Alignment</span>
+      <p>{{overallReport.ai.rubricAlignment.summary}}</p>
+      <p v-if="overallReport.ai.rubricAlignment.coveredAreas?.length"><strong>Covered:</strong> {{overallReport.ai.rubricAlignment.coveredAreas.join('; ')}}</p>
+      <p v-if="overallReport.ai.rubricAlignment.gapsOrRisks?.length"><strong>Gaps / Risks:</strong> {{overallReport.ai.rubricAlignment.gapsOrRisks.join('; ')}}</p>
+     </div>
+     <div class="overall-ai-block">
+      <span class="badge blue">3. Task Distribution Analysis</span>
+      <p>{{overallReport.ai.taskDistributionAnalysis}}</p>
+     </div>
+    </div>
+
+    <div class="table-wrap">
+     <table class="overall-dist-table">
+      <thead>
+       <tr>
+        <th>Member</th>
+        <th>Tasks (Done / Total)</th>
+        <th>Overdue</th>
+        <th>GitHub</th>
+        <th>Docs</th>
+       </tr>
+      </thead>
+      <tbody>
+       <tr v-for="row in overallReport.snapshot.distribution" :key="row.memberName">
+        <td><strong>{{row.memberName}}</strong></td>
+        <td>{{row.completed}} / {{row.assigned}}</td>
+        <td>{{row.overdue}}</td>
+        <td>{{row.githubCommits}} commits</td>
+        <td>{{row.docsRevisions}} rev</td>
+       </tr>
+      </tbody>
+     </table>
+    </div>
+
+    <div v-if="overallReport.snapshot.uploadedLinks.github.length || overallReport.snapshot.uploadedLinks.googleDocs.length" class="formal-links-summary">
+     <h4>Uploaded links included in analysis</h4>
+     <p v-if="overallReport.snapshot.uploadedLinks.github.length"><strong>GitHub:</strong> {{overallReport.snapshot.uploadedLinks.github.join(', ')}}</p>
+     <p v-if="overallReport.snapshot.uploadedLinks.googleDocs.length"><strong>Google Docs:</strong> {{overallReport.snapshot.uploadedLinks.googleDocs.join(', ')}}</p>
+    </div>
+
+    <div v-if="overallReport.ai?.recommendations?.length" class="overall-ai-recs">
+     <h4>Strategic recommendations</h4>
+     <ul>
+      <li v-for="(rec, idx) in overallReport.ai.recommendations" :key="idx">{{rec}}</li>
+     </ul>
+    </div>
+   </div>
+   <p v-else-if="!reportLoading" class="muted" style="margin:0;font-size:12px;">
+    Generates a formal report using your project rubric/brief, task distribution, and uploaded GitHub &amp; Google Docs links. Export as PDF, Word, Markdown, CSV, or JSON.
+   </p>
+  </div>
+ </Panel>
 </div>
 </div></template>

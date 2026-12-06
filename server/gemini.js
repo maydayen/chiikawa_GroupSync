@@ -173,6 +173,8 @@ function getServerApiKey(overrideKey) {
   return key
 }
 
+export { getServerApiKey, parseJsonResponse, createWithFallback }
+
 function parseJsonResponse(text) {
   if (!text) {
     throw new Error('Gemini returned an empty response.')
@@ -815,9 +817,165 @@ export async function generateWeeklyDocsReport({
   }
 }
 
-export async function handleAnalysisPayload(payload, { apiKey } = {}) {
+const OVERALL_REPORT_FORMAT = {
+  type: 'text',
+  mime_type: 'application/json',
+  schema: {
+    type: 'object',
+    properties: {
+      executiveSummary: { type: 'string', description: 'Formal executive summary covering project status, scope, and readiness.' },
+      overallPerformance: { type: 'string', description: 'Formal assessment of schedule adherence, budget utilization, GitHub development progress, and Google Docs progress.' },
+      rubricAlignment: {
+        type: 'object',
+        properties: {
+          summary: { type: 'string', description: 'Evaluation of how current tasks, repositories, and documents align with the project rubric / brief.' },
+          coveredAreas: { type: 'array', items: { type: 'string' } },
+          gapsOrRisks: { type: 'array', items: { type: 'string' } }
+        },
+        required: ['summary', 'coveredAreas', 'gapsOrRisks']
+      },
+      taskDistributionAnalysis: { type: 'string', description: 'Formal analysis of task allocation, workload fairness, and coding vs. documentation balance across members.' },
+      memberSummary: {
+        type: 'array',
+        items: {
+          type: 'object',
+          properties: {
+            memberName: { type: 'string' },
+            roleFocus: { type: 'string' },
+            statusNote: { type: 'string' }
+          },
+          required: ['memberName', 'statusNote']
+        }
+      },
+      recommendations: { type: 'array', items: { type: 'string' } }
+    },
+    required: ['executiveSummary', 'overallPerformance', 'rubricAlignment', 'taskDistributionAnalysis', 'memberSummary', 'recommendations']
+  }
+}
+
+export async function generateOverallProjectReport({
+  projectName = 'Project',
+  course = '',
+  due = 'TBD',
+  today = '2026-12-01',
+  completionPercent = 0,
+  budget = 0,
+  spent = 0,
+  members = [],
+  tasks = [],
+  rubric = {},
+  uploadedLinks = {},
+  github = {},
+  gdocs = {},
+  apiKey
+}) {
+  const ai = new GoogleGenAI({ apiKey: getServerApiKey(apiKey), apiVersion: 'v1beta' })
+  const cleanedBase64 = cleanBase64(rubric?.fileBase64 || '')
+  const hasBinaryRubric = Boolean(cleanedBase64 && rubric?.fileMimeType)
+  const rubricText = String(rubric?.content || '').trim()
+
+  const snapshot = JSON.stringify({
+    projectName,
+    course,
+    due,
+    today,
+    completionPercent,
+    budget,
+    spent,
+    rubricSource: {
+      fileName: rubric?.fileName || '',
+      hasAttachedFile: hasBinaryRubric,
+      briefExcerpt: rubricText ? rubricText.slice(0, 8000) : ''
+    },
+    uploadedLinks,
+    members,
+    tasks: (Array.isArray(tasks) ? tasks : []).slice(0, 60),
+    github,
+    gdocs
+  }, null, 1)
+
+  const textPrompt = [
+    `Generate a formal, academic/professional Project & Task Distribution Report for "${projectName}".`,
+    'Incorporate:',
+    '1. The uploaded project rubric / assignment brief (attached or excerpted in rubricSource).',
+    '2. The task distribution across every member (tasks, priorities, due dates, statuses, GitHub & Google Docs evidence).',
+    '3. The uploaded project links (GitHub repositories & Google Docs) and their completion percentages and activity.',
+    '',
+    `Workspace & evidence snapshot:\n${snapshot.slice(0, 22000)}`
+  ].join('\n')
+
+  const input = hasBinaryRubric
+    ? [
+        { type: 'text', text: textPrompt },
+        { type: 'document', data: cleanedBase64, mime_type: rubric.fileMimeType }
+      ]
+    : textPrompt
+
+  const interaction = await createWithFallback(ai, {
+    system_instruction: [
+      `You are Syncy, the AI project coordinator preparing a formal evaluation report for "${projectName}".`,
+      'Write in clear, formal, objective language suitable for project submission or team review.',
+      'Ground every claim strictly in the provided rubric/brief, task records, uploaded links, GitHub data, and Google Docs data.',
+      'Cite real member names, task titles/IDs, percentages, deadlines, and uploaded links. Recognize both technical and non-coding/documentation contributions equally.'
+    ].join('\n'),
+    input,
+    response_format: OVERALL_REPORT_FORMAT
+  })
+
+  const parsed = parseJsonResponse(interaction.output_text)
+  return {
+    executiveSummary: String(parsed.executiveSummary || '').trim(),
+    overallPerformance: String(parsed.overallPerformance || '').trim(),
+    rubricAlignment: {
+      summary: String(parsed.rubricAlignment?.summary || '').trim(),
+      coveredAreas: Array.isArray(parsed.rubricAlignment?.coveredAreas) ? parsed.rubricAlignment.coveredAreas : [],
+      gapsOrRisks: Array.isArray(parsed.rubricAlignment?.gapsOrRisks) ? parsed.rubricAlignment.gapsOrRisks : []
+    },
+    taskDistributionAnalysis: String(parsed.taskDistributionAnalysis || '').trim(),
+    memberSummary: Array.isArray(parsed.memberSummary) ? parsed.memberSummary : [],
+    recommendations: Array.isArray(parsed.recommendations) ? parsed.recommendations : []
+  }
+}
+
+export async function handleAnalysisPayload(payload, { apiKey, supabaseUrl, supabaseAnonKey, accessToken } = {}) {
   if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
     throw new HttpError(400, 'Request body must be a JSON object.')
+  }
+
+  if (payload.action === 'ask-syncy') {
+    const { handleAskSyncyPayload } = await import('./askSyncy.js')
+    return handleAskSyncyPayload(payload, { apiKey, supabaseUrl, supabaseAnonKey, accessToken })
+  }
+
+  if (payload.action === 'sync-knowledge') {
+    const {
+      createUserSupabaseClient,
+      fetchLiveProjectSnapshot,
+      computeLiveMetrics,
+      buildProjectKnowledgeDocuments,
+      syncKnowledgeDocumentsToSupabase
+    } = await import('./rag.js')
+    const supabaseClient = createUserSupabaseClient({
+      supabaseUrl,
+      supabaseAnonKey,
+      accessToken: accessToken || payload?.accessToken
+    })
+    const snapshot = await fetchLiveProjectSnapshot({
+      projectId: payload?.projectId || payload?.workspace?.project?.id || '',
+      workspace: payload?.workspace || {},
+      supabaseClient
+    })
+    const metrics = computeLiveMetrics(snapshot)
+    const docs = buildProjectKnowledgeDocuments(snapshot, metrics)
+    const ai = apiKey || process.env.GEMINI_API_KEY
+      ? new GoogleGenAI({ apiKey: getServerApiKey(apiKey), apiVersion: 'v1beta' })
+      : null
+    return syncKnowledgeDocumentsToSupabase({
+      supabaseClient,
+      projectId: snapshot.project?.id,
+      documents: docs,
+      ai
+    })
   }
 
   if (payload.action === 'analyze') {
@@ -872,6 +1030,10 @@ export async function handleAnalysisPayload(payload, { apiKey } = {}) {
     return generateWeeklyDocsReport({ ...payload, apiKey })
   }
 
+  if (payload.action === 'overall-report') {
+    return generateOverallProjectReport({ ...payload, apiKey })
+  }
+
   throw new HttpError(400, 'Unsupported analysis action. Expected "analyze", "refine", "verify", "signals", "nudge", "summarize", "github-insights", or "github-report".')
 }
 
@@ -919,7 +1081,13 @@ export function errorStatus(err) {
   return isRateLimitError(err) ? 429 : 500
 }
 
-export async function handleNodeAnalysisRequest(req, res, { apiKey } = {}) {
+function extractBearer(req) {
+  const auth = String(req?.headers?.authorization || req?.headers?.Authorization || '').trim()
+  const match = /^Bearer\s+(.+)$/i.exec(auth)
+  return match ? match[1].trim() : ''
+}
+
+export async function handleNodeAnalysisRequest(req, res, { apiKey, supabaseUrl, supabaseAnonKey, accessToken } = {}) {
   if (req.method !== 'POST') {
     res.setHeader('Allow', 'POST')
     return sendJson(res, 405, { error: 'Method not allowed. Use POST.' })
@@ -927,7 +1095,12 @@ export async function handleNodeAnalysisRequest(req, res, { apiKey } = {}) {
 
   try {
     const body = await readJsonBody(req)
-    const result = await handleAnalysisPayload(body, { apiKey })
+    const result = await handleAnalysisPayload(body, {
+      apiKey,
+      supabaseUrl,
+      supabaseAnonKey,
+      accessToken: accessToken || extractBearer(req)
+    })
     return sendJson(res, 200, result)
   } catch (err) {
     return sendJson(res, errorStatus(err), {

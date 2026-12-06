@@ -1,16 +1,20 @@
 <script setup>
-import {computed} from 'vue'
+import {computed, ref} from 'vue'
 const props=defineProps({
  title:{type:String,default:'Team Budget by Category'},
  // items: [{label, value}] — value in RM
  items:{type:Array,default:()=>[]},
- // total budget shown in the donut hole; optional
  centerLabel:{type:String,default:'Total spent'},
- centerValue:{type:String,default:''}
+ centerValue:{type:String,default:''},
+ // currently selected category (highlighted), or ''
+ activeCategory:{type:String,default:''},
+ total:{type:Number,default:0}
 })
-const PALETTE=['#9FD682','#7DA6F0','#FF93A5','#FFE169','#C5B4E3','#63CCC9']
+const emit=defineEmits(['select'])
+const PALETTE=['#34D399','#6366F1','#FBBF24','#FB7185','#A5B4FC','#5EEAD4']
 const TAU=Math.PI*2,SIZE=220,CX=SIZE/2,CY=SIZE/2,R=88,INNER=56
 const GAP_ANGLE=0.028 // radians of white gap between slices
+const hover=ref('')
 
 const slices=computed(()=>{
  const items=props.items.filter(i=>Number(i.value)>0)
@@ -20,7 +24,8 @@ const slices=computed(()=>{
  return items.map((item,idx)=>{
   const frac=item.value/total
   const sweep=frac*TAU
-  const a0=start+GAP_ANGLE/2, a1=start+sweep-GAP_ANGLE/2
+  const single=items.length===1
+  const a0=start+(single?0:GAP_ANGLE/2), a1=start+sweep-(single?0:GAP_ANGLE/2)
   start+=sweep
   const large=sweep-GAP_ANGLE>Math.PI?1:0
   const x0=CX+R*Math.cos(a0), y0=CY+R*Math.sin(a0)
@@ -30,14 +35,16 @@ const slices=computed(()=>{
   const mid=a0+(a1-a0)/2
   const labelR=(R+INNER)/2
   return {
-   ...item,color:PALETTE[idx%PALETTE.length],percent:Math.round(frac*100),
+   ...item,color:PALETTE[idx%PALETTE.length],percent:Math.round(frac*100),fullCircle:single,
    path:`M ${x0} ${y0} A ${R} ${R} 0 ${large} 1 ${x1} ${y1} L ${xi0} ${yi0} A ${INNER} ${INNER} 0 ${large} 0 ${xi1} ${yi1} Z`,
    labelX:CX+labelR*Math.cos(mid), labelY:CY+labelR*Math.sin(mid),
    showLabel:frac>=0.09 && (a1-a0)>GAP_ANGLE
   }
  })
 })
+const overallTotal=computed(()=>props.total||props.items.reduce((t,i)=>t+i.value,0))
 function money(v){return 'RM '+Number(v).toFixed(2)}
+function pick(label){emit('select',label)}
 </script>
 <template>
  <div class="donut-widget">
@@ -51,19 +58,27 @@ function money(v){return 'RM '+Number(v).toFixed(2)}
       <text :x="CX" :y="CY" text-anchor="middle" class="donut-center-label">No data yet</text>
      </g>
      <g v-else>
-      <path v-for="(s,i) in slices" :key="i" :d="s.path" :fill="s.color"/>
+      <circle v-if="slices.length===1" :cx="CX" :cy="CY" :r="(R+INNER)/2" fill="transparent" :stroke="slices[0].color" :stroke-width="R-INNER" />
+      <path v-else v-for="(s,i) in slices" :key="i" :d="s.path" :fill="s.color" class="donut-slice"
+        :class="{active:activeCategory===s.label, dim:hover&&hover!==s.label}"
+        @click="pick(s.label)" @mouseenter="hover=s.label" @mouseleave="hover=''">
+       <title>{{s.label}} · {{money(s.value)}} ({{s.percent}}%) — click to filter</title>
+      </path>
       <g v-for="(s,i) in slices" :key="'l'+i">
-       <text v-if="s.showLabel" :x="s.labelX" :y="s.labelY+4" text-anchor="middle" class="donut-slice-label">{{s.percent}}%</text>
+       <text v-if="s.showLabel" :x="s.labelX" :y="s.labelY+4" text-anchor="middle" class="donut-slice-label" style="pointer-events:none">{{s.percent}}%</text>
       </g>
       <text :x="CX" :y="CY-4" text-anchor="middle" class="donut-center-label">{{centerLabel}}</text>
-      <text :x="CX" :y="CY+14" text-anchor="middle" class="donut-center-value">{{centerValue||money(items.reduce((t,i)=>t+i.value,0))}}</text>
+      <text :x="CX" :y="CY+14" text-anchor="middle" class="donut-center-value">{{centerValue||money(overallTotal)}}</text>
      </g>
     </svg>
    </div>
    <ul class="donut-legend">
-    <li v-for="(s,i) in slices" :key="i">
+    <li v-for="(s,i) in slices" :key="i" class="donut-legend-row"
+      :class="{active:activeCategory===s.label, dim:hover&&hover!==s.label}"
+      @click="pick(s.label)" @mouseenter="hover=s.label" @mouseleave="hover=''">
      <span class="donut-dot" :style="{background:s.color}"></span>
      <span class="donut-name">{{s.label}}</span>
+     <span class="donut-pct">{{s.percent}}%</span>
      <strong class="donut-value">{{money(s.value)}}</strong>
     </li>
     <li v-if="!slices.length" class="donut-empty">No expenses recorded yet.</li>

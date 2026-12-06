@@ -19,6 +19,7 @@ const props = defineProps({
   selected: { type: String, required: true },
   section: { type: String, default: 'all' }
 })
+const emit = defineEmits(['availability-changed'])
 function showSection(name) {
   return !props.section || props.section === 'all' || props.section === name
 }
@@ -51,6 +52,7 @@ async function saveAvailability() {
   })
   availNote.value = ''
   project.notify(availKind.value === 'busy' ? 'Busy time saved.' : 'Available time saved.')
+  emit('availability-changed')
 }
 
 async function removeAvailability(id) {
@@ -125,7 +127,7 @@ async function extractSchedule() {
       date: /^\d{4}-\d{2}-\d{2}$/.test(e.date) ? e.date : props.selected,
       start: /^\d{2}:\d{2}$/.test(e.start) ? e.start : '09:00',
       end: /^\d{2}:\d{2}$/.test(e.end) ? e.end : '10:00',
-      kind: ['busy', 'team', 'focus', 'deadline'].includes(e.kind) ? e.kind : 'busy'
+      kind: ['busy', 'team', 'personal', 'deadline'].includes(e.kind) ? e.kind : 'busy'
     }))
     checkedEvents.value = extractedEvents.value.map((_, i) => i)
     if (!extractedEvents.value.length) extractError.value = result.reply || 'No classes were detected. Try a clearer screenshot.'
@@ -143,6 +145,7 @@ async function importExtracted() {
     await calendar.save({ id: null, project: project.selected, location: '', note: 'Imported from timetable', ...event })
   }
   project.notify(`Added ${chosen.length} events to the calendar.`)
+  emit('availability-changed')
   extractedEvents.value = []
   checkedEvents.value = []
   uploadBase64.value = ''
@@ -267,7 +270,7 @@ async function proposeFromSlot(slot) {
 <template>
   <div class="avail-panels" :class="'section-' + (section || 'all')">
     <!-- My availability -->
-"showSection('availability')" class="avail-panel">
+    <div v-show="showSection('availability')" class="avail-panel">
       <div class="calendar-filter-title">MY AVAILABILITY</div>
       <div class="avail-form">
         <input type="date" v-model="availDate" aria-label="Availability date">
@@ -379,4 +382,5 @@ async function proposeFromSlot(slot) {
         <p v-if="!projectMeetings.length" class="avail-empty">No meetings yet. Propose one or let AI suggest slots.</p>
       </div>
     </div>
+  </div>
 </template>

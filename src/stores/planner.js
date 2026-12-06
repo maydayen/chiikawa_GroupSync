@@ -61,7 +61,7 @@ export function planTaskEvents({ tasks, projectId, events, today }) {
             date: day,
             start: toTime(cursor),
             end: toTime(cursor + block),
-            kind: 'focus',
+            kind: 'personal',
             location: '',
             note: `Recommended by AI · ${task.owner || 'You'} · ${task.effort || '2h'} total`
           })

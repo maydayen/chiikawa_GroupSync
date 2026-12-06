@@ -1,19 +1,27 @@
 <script setup>
 import {computed, ref} from 'vue'
 import {useProjectStore} from '../../stores/project'
-import Panel from '../../components/Panel.vue'
 import DonutChart from '../../components/DonutChart.vue'
 import BarChart from '../../components/BarChart.vue'
 import Icon from '../../components/Icon.vue'
-import './donut.css'
-const s=useProjectStore(),show=ref(false),editingId=ref(null),name=ref(''),owner=ref('You'),amount=ref(0),date=ref(s.today),receiptName=ref(''),receiptData=ref(''),receiptInput=ref(null),budgetEdit=ref(false),budgetValue=ref(0),category=ref('Materials'),customCategory=ref('')
+import './budget.css'
+
+const s=useProjectStore()
+
+/* ===== Form state ===== */
+const show=ref(false),editingId=ref(null),name=ref(''),owner=ref('You'),amount=ref(0),date=ref(s.today),category=ref('Materials'),customCategory=ref(''),receiptName=ref(''),receiptData=ref(''),receiptInput=ref(null)
 const CATEGORIES=['Materials','Transport','Food & drinks','Software & services','Fees','Other']
 const MAX_RECEIPT_BYTES=2*1024*1024
 
+/* ===== KPI bar ===== */
+const budgetEdit=ref(false),budgetValue=ref(0)
+const remaining=computed(()=>s.project.budget-s.spent)
+const overBudget=computed(()=>s.spent>s.project.budget)
+const usedPct=computed(()=>s.project.budget?Math.min(100,(s.spent/s.project.budget)*100):0)
 function openBudgetEdit(){budgetValue.value=s.project.budget;budgetEdit.value=true}
 function saveBudget(){if(s.updateBudget(budgetValue.value))budgetEdit.value=false}
 
-/* Group expenses by their saved category; keyword rules only cover legacy records without one */
+/* ===== Category grouping (saved category, keyword fallback for legacy rows) ===== */
 const CATEGORY_RULES=[
  ['Materials',/material|supply|printing|poster|prototype|stationery|equip/i],
  ['Transport',/fare|transport|bus|petrol|parking|toll|ticket/i],
@@ -21,37 +29,59 @@ const CATEGORY_RULES=[
  ['Software & services',/software|subscription|license|saas|domain|hosting|cloud|print service/i],
  ['Fees',/fee|registration|submission|licence|permit/i]
 ]
+function categoryOf(e){return e.category||CATEGORY_RULES.find(([,re])=>re.test(e.name))?.[0]||'Other'}
 const categoryItems=computed(()=>{
  const buckets=new Map()
- for(const e of s.projectExpenses){
-  const label=e.category||CATEGORY_RULES.find(([,re])=>re.test(e.name))?.[0]||'Other'
-  buckets.set(label,(buckets.get(label)||0)+e.amount)
- }
+ for(const e of filteredExpenses.value){const label=categoryOf(e);buckets.set(label,(buckets.get(label)||0)+e.amount)}
  return [...buckets.entries()].map(([label,value])=>({label,value})).sort((a,b)=>b.value-a.value)
 })
-/* Per-person spending, colored from the member avatar palette */
-const memberItems=computed(()=>{
+const allCategoryItems=computed(()=>{
  const buckets=new Map()
- for(const e of s.projectExpenses){
-  buckets.set(e.owner,(buckets.get(e.owner)||0)+e.amount)
- }
- const fallback=['#7DA6F0','#9FD682','#FF93A5','#C5B4E3','#63CCC9','#FFE169']
- return [...buckets.entries()]
-  .map(([label,value],i)=>{
-   const member=s.members.find(m=>m.name===label)
-   return {label,value,color:member?.color||fallback[i%fallback.length]}
-  })
-  .sort((a,b)=>b.value-a.value)
+ for(const e of s.projectExpenses){const label=categoryOf(e);buckets.set(label,(buckets.get(label)||0)+e.amount)}
+ return [...buckets.entries()].map(([label,value])=>({label,value})).sort((a,b)=>b.value-a.value)
 })
 
-function openAdd(){editingId.value=null;name.value='';owner.value='You';amount.value=0;date.value=s.today;receiptName.value='';receiptData.value='';category.value='Materials';customCategory.value='';show.value=true}
+/* ===== Per-person spending ===== */
+const memberItems=computed(()=>{
+ const spent=new Map()
+ for(const e of filteredExpenses.value){spent.set(e.owner,(spent.get(e.owner)||0)+e.amount)}
+ const PALETTE={Sarah:'#FCA5A5',You:'#818CF8',Marcus:'#FCD34D',Amelia:'#6EE7B7'}
+ return s.members.map((m)=>({label:m.name,value:spent.get(m.name)||0,color:PALETTE[m.name]||m.color||'#64748B'})).sort((a,b)=>b.value-a.value)
+})
+
+/* ===== Equal split settlement ===== */const equalShare=computed(()=>s.members.length?s.spent/s.members.length:0)
+const showSettlement=ref(false)
+const settlement=computed(()=>{
+ const paid=new Map()
+ for(const e of s.projectExpenses){paid.set(e.owner,(paid.get(e.owner)||0)+e.amount)}
+ return s.members.map(m=>({label:m.name,value:(paid.get(m.name)||0)-equalShare.value,color:m.color}))
+ .sort((a,b)=>b.value-a.value)
+})
+
+/* ===== Filtering (from charts) ===== */
+const activeCategory=ref(''),activeOwner=ref('')
+function toggleCategory(label){activeCategory.value=activeCategory.value===label?'':label}
+function toggleOwner(label){activeOwner.value=activeOwner.value===label?'':label}
+const hasFilter=computed(()=>Boolean(activeCategory.value||activeOwner.value))
+function clearFilters(){activeCategory.value='';activeOwner.value=''}
+const filteredExpenses=computed(()=>s.projectExpenses.filter(e=>
+ (!activeCategory.value||categoryOf(e)===activeCategory.value)&&(!activeOwner.value||e.owner===activeOwner.value)))
+const filterOptions=computed(()=>[...new Set(s.projectExpenses.map(categoryOf))].sort())
+
+/* ===== Expense log ===== */
+const quickCategory=ref('')
+const logExpenses=computed(()=>{
+ let list=filteredExpenses.value
+ if(quickCategory.value)list=list.filter(e=>categoryOf(e)===quickCategory.value)
+ return [...list].sort((a,b)=>b.date.localeCompare(a.date))
+})
+function remove(expense){if(editingId.value===expense.id)cancel();s.removeExpense(expense.id)}
+
+/* ===== Form handlers ===== */
+function openAdd(){editingId.value=null;name.value='';owner.value='You';amount.value=0;date.value=s.today;category.value='Materials';customCategory.value='';receiptName.value='';receiptData.value='';show.value=true}
 function openEdit(expense){editingId.value=expense.id;name.value=expense.name;owner.value=expense.owner;amount.value=expense.amount;date.value=expense.date;receiptName.value=expense.receiptName||'';receiptData.value=expense.receiptData||'';const saved=expense.category||'';if(saved&&CATEGORIES.includes(saved)){category.value=saved;customCategory.value=''}else if(saved){category.value='Other';customCategory.value=saved}else{category.value='Materials';customCategory.value=''}show.value=true}
 function cancel(){show.value=false;editingId.value=null}
-function resolvedCategory(){
- if(category.value!=='Other')return category.value
- const custom=customCategory.value.trim()
- return custom||'Other'
-}
+function resolvedCategory(){if(category.value!=='Other')return category.value;const custom=customCategory.value.trim();return custom||'Other'}
 function onReceiptChange(event){
  const file=event.target?.files?.[0]
  if(!file){receiptName.value='';receiptData.value='';return}
@@ -71,8 +101,91 @@ function save(){
  if(editingId.value){s.updateExpense(editingId.value,changes)}else{s.addExpense(changes)}
  cancel()
 }
-function remove(expense){if(editingId.value===expense.id)cancel();s.removeExpense(expense.id)}
 function openReceipt(expense){if(expense.receiptData)window.open(expense.receiptData,'_blank','noopener')}
 </script>
-<template><div class="page-heading"><div><p class="eyebrow">EVERY CONTRIBUTION COUNTS</p><h1>A clear view of the shared pot<span class="accent">.</span></h1><p>Keep project spending transparent, down to the last ringgit.</p></div><button class="button primary" @click="show?cancel():openAdd()"><Icon :name="show?'X':'Plus'"/>{{show?'Close form':'Record expense'}}</button></div><form v-if="show" class="panel form-grid" @submit.prevent="save"><label class="span-all">Expense description<input v-model="name" required maxlength="120"></label><label>Paid by<select v-model="owner"><option v-for="m in s.members">{{m.name}}</option></select></label><label>Amount (RM)<input v-model="amount" type="number" min="0.01" step="0.01" required></label><label>Category<select v-model="category" aria-label="Expense category"><option v-for="c in CATEGORIES" :key="c" :value="c">{{c}}</option></select></label><label v-if="category==='Other'">Write your own category<input v-model="customCategory" type="text" maxlength="40" placeholder="e.g. Decorations, Gifts…" aria-label="Custom category name"></label><label>Date<input v-model="date" type="date" required></label><label class="span-all">Receipt / invoice (optional)<span v-if="receiptName" class="receipt-chosen"><Icon name="FileText" :size="14"/><span class="receipt-name">{{receiptName}}</span><button type="button" class="icon-button" aria-label="Remove attached receipt" @click="clearReceipt"><Icon name="X" :size="14"/></button></span><span v-else class="receipt-upload"><input ref="receiptInput" type="file" accept="image/*,application/pdf" @change="onReceiptChange"><span class="receipt-hint">Attach an image or PDF · under 2 MB · demo only, not persisted</span></span></label><div class="form-actions span-all"><button v-if="editingId" type="button" class="button secondary delete-link" @click="remove(s.projectExpenses.find(e=>e.id===editingId))"><Icon name="Trash2" :size="15"/>Delete</button><span v-else class="span-flex"></span><button type="button" class="button secondary" @click="cancel">Cancel</button><button class="button primary">{{editingId?'Update expense':'Save expense'}}</button></div></form><div class="budget-chart-row"><DonutChart title="Team Budget by Category" :items="categoryItems" center-label="Spent" :center-value="'RM '+s.spent.toFixed(2)"/><BarChart title="Spending by Person" :items="memberItems" :max-hint="0"/></div>
-<div class="budget-summary compact"><Panel title="Project budget"><template #action><button v-if="!budgetEdit" class="icon-button" aria-label="Edit project budget" @click="openBudgetEdit"><Icon name="Pencil" :size="15"/></button></template><strong v-if="!budgetEdit" class="big-number">RM {{s.project.budget.toFixed(2)}}</strong><div v-else class="budget-edit"><input v-model="budgetValue" type="number" min="0" step="0.01" class="budget-input" aria-label="New budget amount" @keyup.enter="saveBudget"><div class="budget-edit-actions"><button class="button secondary" @click="budgetEdit=false">Cancel</button><button class="button primary" @click="saveBudget">Set budget</button></div></div></Panel><Panel title="Spent so far"><strong class="big-number">RM {{s.spent.toFixed(2)}}</strong></Panel><Panel title="Available to your team"><strong class="big-number" :class="{'late-text':s.spent>s.project.budget}">RM {{(s.project.budget-s.spent).toFixed(2)}}</strong></Panel></div><Panel title="Expense ledger" subtitle="Demo records · Changes are not saved after reload"><div class="table-wrap"><table><thead><tr><th>Expense</th><th>Category</th><th>Paid by</th><th>Date</th><th>Amount</th><th>Receipt</th><th class="actions-col"><span class="sr-only">Actions</span></th></tr></thead><tbody><tr v-for="e in s.projectExpenses" :key="e.id" :class="{'editing-row':e.id===editingId}"><td><strong>{{e.name}}</strong></td><td><span class="category-chip">{{e.category||'Other'}}</span></td><td>{{e.owner}}</td><td>{{e.date}}</td><td>RM {{e.amount.toFixed(2)}}</td><td class="receipt-cell"><button v-if="e.receiptData" type="button" class="receipt-view" :aria-label="`Open receipt for ${e.name}`" @click="openReceipt(e)"><Icon name="FileText" :size="14"/><span>{{e.receiptName||'receipt'}}</span></button><span v-else class="receipt-none">—</span></td><td class="actions-col"><button class="icon-button" :aria-label="`Edit ${e.name}`" @click="openEdit(e)"><Icon name="Pencil" :size="15"/></button></td></tr></tbody></table><div v-if="!s.projectExpenses.length" class="empty-state">No expenses yet. Record the first team purchase.</div></div></Panel><p class="integration-note">Receipts attach to the demo in memory only; donated resource tracking will be added in the budget module.</p></template>
+<template><div class="budget-page">
+<div class="budget-heading"><div><p class="eyebrow">EVERY CONTRIBUTION COUNTS</p><h1>A clear view of the shared pot<span class="accent">.</span></h1><p>Keep project spending transparent, down to the last ringgit.</p></div><button class="budget-btn budget-btn-primary" @click="show?cancel():openAdd()"><Icon :name="show?'X':'Plus'" :size="15"/>{{show?'Close form':'Record expense'}}</button></div>
+
+<!-- ===== Add/Edit form ===== -->
+<form v-if="show" class="budget-card budget-form" @submit.prevent="save">
+ <label class="span-all">Expense description<input v-model="name" required maxlength="120"></label>
+ <label>Paid by<select v-model="owner"><option v-for="m in s.members" :key="m.name">{{m.name}}</option></select></label>
+ <label>Amount (RM)<input v-model="amount" type="number" min="0.01" step="0.01" required></label>
+ <label>Category<select v-model="category" aria-label="Expense category"><option v-for="c in CATEGORIES" :key="c" :value="c">{{c}}</option></select></label>
+ <label v-if="category==='Other'">Write your own category<input v-model="customCategory" type="text" maxlength="40" placeholder="e.g. Decorations, Gifts…" aria-label="Custom category name"></label>
+ <label>Date<input v-model="date" type="date" required></label>
+ <label class="span-all">Receipt / invoice (optional)<span v-if="receiptName" class="receipt-chosen"><Icon name="FileText" :size="14"/><span class="receipt-name">{{receiptName}}</span><button type="button" class="budget-icon-btn" aria-label="Remove attached receipt" @click="clearReceipt"><Icon name="X" :size="14"/></button></span><span v-else class="receipt-upload"><input ref="receiptInput" type="file" accept="image/*,application/pdf" @change="onReceiptChange"><span class="receipt-hint">Attach an image or PDF · under 2 MB · demo only, not persisted</span></span></label>
+ <div class="budget-form-actions span-all"><button v-if="editingId" type="button" class="budget-btn budget-btn-danger" @click="remove(s.projectExpenses.find(e=>e.id===editingId))"><Icon name="Trash2" :size="15"/>Delete</button><span v-else class="span-flex"></span><button type="button" class="budget-btn budget-btn-soft" @click="cancel">Cancel</button><button class="budget-btn budget-btn-primary">{{editingId?'Update expense':'Save expense'}}</button></div>
+</form>
+
+<!-- ===== KPI strip ===== -->
+<div class="budget-kpi-strip">
+ <div class="kpi-slot kpi-budget">
+  <span class="kpi-label">Project budget</span>
+  <strong v-if="!budgetEdit" class="kpi-value">RM {{s.project.budget.toFixed(2)}}<button class="budget-icon-btn" aria-label="Edit project budget" @click="openBudgetEdit"><Icon name="Pencil" :size="14"/></button></strong>
+  <div v-else class="kpi-edit"><input v-model="budgetValue" type="number" min="0" step="0.01" class="kpi-edit-input" aria-label="New budget amount" @keyup.enter="saveBudget"><button class="budget-btn budget-btn-primary kpi-save" @click="saveBudget">Save</button><button class="budget-icon-btn" aria-label="Cancel budget edit" @click="budgetEdit=false"><Icon name="X" :size="14"/></button></div>
+ </div>
+ <div class="kpi-slot kpi-spent"><span class="kpi-label">Spent so far</span><strong class="kpi-value">RM {{s.spent.toFixed(2)}}</strong></div>
+ <div class="kpi-slot kpi-remaining" :class="{'kpi-over-card':overBudget}">
+  <span class="kpi-label">Remaining</span>
+  <strong class="kpi-value" :class="overBudget?'kpi-over':'kpi-ok'">{{overBudget?'-':'+'}}RM {{Math.abs(remaining).toFixed(2)}}</strong>
+  <span v-if="overBudget" class="kpi-over-badge">Over budget</span>
+ </div>
+ <div class="kpi-slot kpi-progress-slot">
+  <span class="kpi-label">{{Math.round(usedPct)}}% of budget used</span>
+  <div class="kpi-progress" :class="{over:overBudget}"><i :style="{width:usedPct+'%'}"></i></div>
+ </div>
+</div>
+
+<!-- ===== Charts grid ===== -->
+<div class="budget-charts-grid">
+ <div class="budget-card chart-card">
+  <DonutChart title="Team Budget by Category" :items="categoryItems" center-label="Spent" :center-value="'RM '+s.spent.toFixed(2)" :active-category="activeCategory" @select="toggleCategory"/>
+  <p class="chart-hint">Click a slice or legend row to filter the expense log.</p>
+ </div>
+ <div class="budget-card chart-card">
+  <BarChart title="Spending by Person" :items="memberItems" :active-label="activeOwner" :equal-share="equalShare" @select="toggleOwner"/>
+
+  <div class="settlement-bar">
+   <span class="equal-share">Equal share: <strong>RM {{equalShare.toFixed(2)}}</strong> / person</span>
+   <button class="budget-btn budget-btn-soft" @click="showSettlement=!showSettlement">{{showSettlement?'Hide settlement balance':'Show settlement balance'}}</button>
+   <div v-if="showSettlement" class="settlement-list">
+    <div v-for="p in settlement" :key="p.label" class="settlement-row">
+     <span class="settlement-name">{{p.label}}</span>
+     <strong :class="p.value>=0?'settlement-plus':'settlement-minus'">{{p.value>=0?'+':'-'}}RM {{Math.abs(p.value).toFixed(2)}}</strong>
+     <small>{{p.value>=0?'is owed':'owes'}}</small>
+    </div>
+   </div>
+  </div>
+ </div>
+</div>
+
+<!-- ===== Expense log ===== -->
+<div class="budget-card expense-log-card">
+ <header class="log-header">
+  <h2>Recorded expenses</h2>
+  <span v-if="hasFilter||quickCategory" class="filter-pill"><Icon name="ListTodo" :size="13"/>{{[activeCategory,activeOwner,quickCategory].filter(Boolean).join(' + ')}}<button class="filter-clear" @click="clearFilters();quickCategory=''">Clear filter</button></span>
+  <select v-model="quickCategory" class="log-filter" aria-label="Quick category filter">
+   <option value="">All categories</option>
+   <option v-for="c in filterOptions" :key="c" :value="c">{{c}}</option>
+  </select>
+ </header>
+ <div class="table-wrap"><table>
+  <thead><tr><th>Expense</th><th>Category</th><th>Paid by</th><th>Date</th><th>Amount</th><th>Receipt</th><th class="actions-col"><span class="sr-only">Actions</span></th></tr></thead>
+  <tbody>
+   <tr v-for="e in logExpenses" :key="e.id" :class="{'filter-hit':categoryOf(e)===activeCategory||e.owner===activeOwner,'editing-row':e.id===editingId}">
+    <td><strong>{{e.name}}</strong></td>
+    <td><span class="category-chip" @click="toggleCategory(categoryOf(e))" :title="'Filter by '+categoryOf(e)">{{categoryOf(e)}}</span></td>
+    <td>{{e.owner}}</td>
+    <td>{{e.date}}</td>
+    <td>RM {{e.amount.toFixed(2)}}</td>
+    <td class="receipt-cell"><button v-if="e.receiptData" type="button" class="receipt-view" :aria-label="`Open receipt for ${e.name}`" @click="openReceipt(e)"><Icon name="FileText" :size="14"/><span>{{e.receiptName||'receipt'}}</span></button><span v-else class="receipt-none">—</span></td>
+    <td class="actions-col"><button class="budget-icon-btn log-delete" :aria-label="`Delete ${e.name}`" @click="remove(e)"><Icon name="Trash2" :size="15"/></button></td>
+   </tr>
+  </tbody>
+ </table></div>
+ <div v-if="!logExpenses.length" class="empty-state">{{hasFilter||quickCategory?'No expenses match the current filter.':'No expenses yet. Record the first team purchase.'}}</div>
+</div>
+
+<p class="integration-note">Receipts attach to the demo in memory only; donated resource tracking will be added in the budget module.</p>
+</div></template>
