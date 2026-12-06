@@ -64,10 +64,10 @@ export const SPECIAL_EDITION_THEMES = [
     name: 'Midnight Aurora',
     collection: 'special',
     isDark: true,
-    subtitle: 'Midnight blue, indigo and violet dark mode',
-    swatches: ['#354B7C', '#483363', '#8799DD'],
+    subtitle: 'Deep indigo, aurora blue and luminous cyan',
+    swatches: ['#171D30', '#416BC6', '#92DDEB'],
     previewBg:
-      'radial-gradient(ellipse 76% 88% at 14% 12%, rgba(84, 114, 188, 0.72), transparent 68%), radial-gradient(ellipse 74% 84% at 88% 20%, rgba(108, 76, 152, 0.68), transparent 68%), radial-gradient(ellipse 76% 84% at 48% 96%, rgba(135, 153, 221, 0.34), transparent 70%), linear-gradient(160deg, #1b253c 0%, #242646 52%, #171e2d 100%)'
+      'radial-gradient(ellipse 74% 80% at 14% 12%, rgba(65, 107, 198, 0.72), transparent 68%), radial-gradient(ellipse 70% 78% at 88% 18%, rgba(165, 138, 224, 0.56), transparent 68%), radial-gradient(ellipse 76% 64% at 62% 102%, rgba(146, 221, 235, 0.42), transparent 68%), linear-gradient(162deg, #101522 0%, #171D30 54%, #1C2642 100%)'
   }
 ]
 
@@ -112,6 +112,7 @@ export function writeStoredPreferences(patch, storage = typeof localStorage !== 
   try {
     const existing = readStoredPreferences(storage)
     storage.setItem(PROFILE_PREF_KEY, JSON.stringify({ ...existing, ...patch }))
+    if(typeof window !== 'undefined')window.dispatchEvent(new Event('synkita-preferences'))
   } catch {
     // Storage may be unavailable in private browsing or restricted sandboxes
   }

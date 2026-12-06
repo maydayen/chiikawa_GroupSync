@@ -287,7 +287,7 @@ input,textarea,select{transition:box-shadow .18s var(--ease),border-color .18s v
   transform: scale(1.1);
 }
 
-/* Light pastel blocks: dark text for readability */
+/* Light pastel & custom blocks: readable text via computed contrast color */
 .calendar-event {
   color: #1F2937;
 }
@@ -295,7 +295,7 @@ input,textarea,select{transition:box-shadow .18s var(--ease),border-color .18s v
 .calendar-event strong,
 .calendar-event span,
 .calendar-event small {
-  color: #1F2937;
+  color: inherit;
 }
 
 .calendar-event strong {

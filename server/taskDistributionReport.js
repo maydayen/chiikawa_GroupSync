@@ -1,3 +1,4 @@
+import { todayKey } from '../src/utils/dateTime.js'
 import { createChatCompletionWithFallback, getServerApiKey, HttpError, parseJsonResponse } from './ilmu.js'
 import { fetchLiveProjectSnapshot } from './rag.js'
 
@@ -124,7 +125,7 @@ export function buildTaskDistributionReportContext({
   generatedBy = ''
 } = {}) {
   const project = snapshot?.project || workspace?.project || { name: 'Project', course: '', due: 'TBD' }
-  const today = snapshot?.today || workspace?.today || generatedAt.slice(0, 10)
+  const today = snapshot?.today || workspace?.today || todayKey(generatedAt)
   const members = Array.isArray(snapshot?.members) && snapshot.members.length
     ? snapshot.members
     : (Array.isArray(workspace?.members) ? workspace.members : [])

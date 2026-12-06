@@ -1,4 +1,5 @@
 <script setup>
+import { formatDate, isDateOnly } from '../../utils/dateTime.js'
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useProjectStore } from '../../stores/project'
@@ -686,21 +687,21 @@ function getMember(name) {
 }
 
 function getDueBadge(task) {
-  const formatted = new Date(task.due + 'T00:00:00').toLocaleDateString('en-US', {
+  const formatted = formatDate(task.due, {
     month: 'short',
     day: 'numeric'
   })
 
   if (task.status === 'Done') {
-    return { text: `Done · ${formatted}`, bg: '#dcfce7', color: '#166534' }
+    return { text: `Done · ${formatted}`, tone: 'due-done' }
   }
-  if (task.due < s.today) {
-    return { text: `Overdue · ${formatted}`, bg: '#fee2e2', color: '#b91c1c' }
+  if (isDateOnly(task.due) && task.due < s.today) {
+    return { text: `Overdue · ${formatted}`, tone: 'due-overdue' }
   }
   if (task.due === s.today) {
-    return { text: `Due Today · ${formatted}`, bg: '#ffedd5', color: '#c2410c' }
+    return { text: `Due Today · ${formatted}`, tone: 'due-today' }
   }
-  return { text: `Due ${formatted}`, bg: '#e0f2fe', color: '#0369a1' }
+  return { text: `Due ${formatted}`, tone: 'due-upcoming' }
 }
 
 /* AI planner work blocks: id prefix locally, note marker after a DB round-trip */
@@ -738,24 +739,26 @@ function dueBadgeWithTime(task) {
 }
 
 function getTaskTags(task) {
-  if (task.tags && task.tags.length) return task.tags
+  if (task.tags && task.tags.length) {
+    return task.tags.map((tg) => ({ ...tg, tone: tg.tone || 'tag-custom' }))
+  }
   const lower = task.title.toLowerCase()
   if (lower.includes('design') || lower.includes('wireframe') || lower.includes('palette')) {
-    return [{ label: 'Design', bg: '#fef3c7', color: '#92400e' }]
+    return [{ label: 'Design', tone: 'tag-design' }]
   }
   if (lower.includes('survey') || lower.includes('research') || lower.includes('collect') || lower.includes('testing')) {
-    return [{ label: 'Research', bg: '#f3e8ff', color: '#6b21a8' }]
+    return [{ label: 'Research', tone: 'tag-research' }]
   }
   if (lower.includes('report') || lower.includes('proposal') || lower.includes('outline') || lower.includes('rubric')) {
-    return [{ label: 'Report', bg: '#f1f5f9', color: '#334155' }]
+    return [{ label: 'Report', tone: 'tag-report' }]
   }
-  return [{ label: 'Project', bg: '#f1f5f9', color: '#334155' }]
+  return [{ label: 'Project', tone: 'tag-project' }]
 }
 
-function priorityColor(p) {
-  if (p === 'High') return '#EA4335'
-  if (p === 'Medium') return '#B45309'
-  return '#64748b'
+function priorityTone(p) {
+  if (p === 'High') return 'prio-high'
+  if (p === 'Medium') return 'prio-medium'
+  return 'prio-low'
 }
 
 function parseTags(raw) {
@@ -763,7 +766,7 @@ function parseTags(raw) {
     .split(',')
     .map((x) => x.trim())
     .filter(Boolean)
-    .map((label) => ({ label, bg: '#f3e8ff', color: '#6b21a8' }))
+    .map((label) => ({ label, tone: 'tag-custom' }))
 }
 
 function onDragStart(task) {
@@ -1286,7 +1289,7 @@ function deleteTaskById(id) {
                 <p class="side-sub">AI-allocated windows per day</p>
                 <div v-for="day in dailyBlocks" :key="day.date" class="side-day">
                   <div class="side-day-date">
-                    {{ new Date(day.date + 'T00:00:00').toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' }) }}
+                    {{ formatDate(day.date, { weekday: 'short', month: 'short', day: 'numeric' }) }}
                   </div>
                   <div v-for="(b, i) in day.blocks" :key="day.date + '-' + i" class="side-block">
                     <span class="side-block-time">{{ b.startLabel }}</span>
@@ -1471,7 +1474,7 @@ function deleteTaskById(id) {
               @click="openDetailIfNotDragging(t)"
             >
               <div class="cu-card-top">
-                <span class="cu-priority" :style="{ color: priorityColor(t.priority) }">
+                <span class="cu-priority" :class="priorityTone(t.priority)">
                   <Icon name="Flag" :size="13" />
                   {{ t.priority }}
                 </span>
@@ -1513,7 +1516,7 @@ function deleteTaskById(id) {
               <div class="cu-tags">
                 <span
                   class="cu-tag cu-due-pill"
-                  :style="{ background: dueBadgeWithTime(t).bg, color: dueBadgeWithTime(t).color }"
+                  :class="dueBadgeWithTime(t).tone"
                 >
                   <Icon name="Calendar" :size="12" />
                   {{ dueBadgeWithTime(t).text }}
@@ -1523,7 +1526,7 @@ function deleteTaskById(id) {
                   v-for="tag in getTaskTags(t)"
                   :key="tag.label"
                   class="cu-tag"
-                  :style="{ background: tag.bg, color: tag.color }"
+                  :class="tag.tone"
                 >
                   {{ tag.label }}
                 </span>
@@ -1588,20 +1591,20 @@ function deleteTaskById(id) {
                     v-for="tag in getTaskTags(t)"
                     :key="tag.label"
                     class="cu-tag"
-                    :style="{ background: tag.bg, color: tag.color }"
+                    :class="tag.tone"
                   >
                     {{ tag.label }}
                   </span>
                 </div>
               </td>
               <td>
-                <span class="cu-tag cu-due-pill" :style="{ background: dueBadgeWithTime(t).bg, color: dueBadgeWithTime(t).color }">
+                <span class="cu-tag cu-due-pill" :class="dueBadgeWithTime(t).tone">
                   {{ dueBadgeWithTime(t).text }}
                 </span>
               </td>
               <td>
-                <span class="cu-priority" :style="{ color: priorityColor(t.priority) }">
-                  <i class="cu-priority-dot" :style="{ background: priorityColor(t.priority) }" aria-hidden="true"></i> {{ t.priority }}
+                <span class="cu-priority" :class="priorityTone(t.priority)">
+                  <i class="cu-priority-dot" aria-hidden="true"></i> {{ t.priority }}
                 </span>
               </td>
               <td class="status-cell" :class="{ 'menu-open': statusMenuTaskId === t.id }" @click.stop>
@@ -1680,20 +1683,20 @@ function deleteTaskById(id) {
                     v-for="tag in getTaskTags(t)"
                     :key="tag.label"
                     class="cu-tag"
-                    :style="{ background: tag.bg, color: tag.color }"
+                    :class="tag.tone"
                   >
                     {{ tag.label }}
                   </span>
                 </div>
               </td>
               <td>
-                <span class="cu-tag cu-due-pill" :style="{ background: dueBadgeWithTime(t).bg, color: dueBadgeWithTime(t).color }">
+                <span class="cu-tag cu-due-pill" :class="dueBadgeWithTime(t).tone">
                   {{ dueBadgeWithTime(t).text }}
                 </span>
               </td>
               <td>
-                <span class="cu-priority" :style="{ color: priorityColor(t.priority) }">
-                  <i class="cu-priority-dot" :style="{ background: priorityColor(t.priority) }" aria-hidden="true"></i> {{ t.priority }}
+                <span class="cu-priority" :class="priorityTone(t.priority)">
+                  <i class="cu-priority-dot" aria-hidden="true"></i> {{ t.priority }}
                 </span>
               </td>
               <td class="status-cell" :class="{ 'menu-open': statusMenuTaskId === t.id }" @click.stop>
@@ -2211,7 +2214,19 @@ function deleteTaskById(id) {
 .cu-owner-cell { display: inline-flex; align-items: center; gap: 8px; }
 .cu-owner-cell .avatar { width: 26px; height: 26px; border-radius: 50%; display: inline-grid; place-items: center; color: #fff; font-size: 11px; font-weight: 600; flex-shrink: 0; box-shadow: 0 1px 4px rgba(37, 49, 109, 0.15); }
 .cu-priority { display: inline-flex; align-items: center; gap: 7px; font-weight: 600; }
-.cu-priority-dot { width: 8px; height: 8px; border-radius: 999px; display: inline-block; box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.65); }
+.cu-priority.prio-high { color: var(--td-prio-high, #EA4335); }
+.cu-priority.prio-medium { color: var(--td-prio-medium, #B45309); }
+.cu-priority.prio-low { color: var(--td-prio-low, #64748b); }
+.cu-priority-dot { width: 8px; height: 8px; border-radius: 999px; display: inline-block; background: currentColor; box-shadow: 0 0 0 3px var(--td-dot-ring, rgba(255, 255, 255, 0.65)); }
+.cu-tag.due-done { background: var(--td-due-done-bg, #dcfce7); color: var(--td-due-done-ink, #166534); }
+.cu-tag.due-overdue { background: var(--td-due-overdue-bg, #fee2e2); color: var(--td-due-overdue-ink, #b91c1c); }
+.cu-tag.due-today { background: var(--td-due-today-bg, #ffedd5); color: var(--td-due-today-ink, #c2410c); }
+.cu-tag.due-upcoming { background: var(--td-due-upcoming-bg, #e0f2fe); color: var(--td-due-upcoming-ink, #0369a1); }
+.cu-tag.tag-design { background: var(--td-tag-design-bg, #fef3c7); color: var(--td-tag-design-ink, #92400e); }
+.cu-tag.tag-research,
+.cu-tag.tag-custom { background: var(--td-tag-research-bg, #f3e8ff); color: var(--td-tag-research-ink, #6b21a8); }
+.cu-tag.tag-report,
+.cu-tag.tag-project { background: var(--td-tag-neutral-bg, #f1f5f9); color: var(--td-tag-neutral-ink, #334155); }
 .cu-status-pill { display: inline-flex; align-items: center; border-radius: 999px; padding: 5px 13px; font-size: 12.5px; font-weight: 600; }
 .cu-status-pill.pill-done { background: #ecfdf5; color: #047857; }
 .cu-status-pill.pill-review { background: #fffbeb; color: #b45309; }

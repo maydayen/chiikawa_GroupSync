@@ -508,6 +508,16 @@ export const useGdocsStore = defineStore('gdocs', {
       } finally {
         this.reportLoading = false
       }
+    },
+    resetForSession() {
+      this.accountConnected = false
+      this.accountUser = null
+      this.accountError = ''
+      this.accessibleFiles = []
+      this.summaryError = ''
+      this.aiError = ''
+      this.reportError = ''
+      this.byProject = {}
     }
   }
 })

@@ -1,3 +1,4 @@
+import { formatTimestamp } from './dateTime.js'
 function escHtml(value) {
   return String(value ?? '')
     .replace(/&/g, '&amp;')
@@ -73,8 +74,8 @@ export function buildTaskDistributionReportHtml(report) {
   const narratives = report?.narratives || {}
   const approval = report?.approvalDetails || {}
 
-  const genDate = meta.generatedAt ? new Date(meta.generatedAt).toLocaleString() : new Date().toLocaleString()
-  const approvedDate = approval.approvedAt ? new Date(approval.approvedAt).toLocaleString() : 'Pending approval'
+  const genDate = meta.generatedAt ? formatTimestamp(meta.generatedAt) : formatTimestamp(Date.now())
+  const approvedDate = approval.approvedAt ? formatTimestamp(approval.approvedAt) : 'Pending approval'
 
   return `<!DOCTYPE html>
 <html lang="en">

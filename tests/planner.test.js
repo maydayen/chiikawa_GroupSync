@@ -16,7 +16,7 @@ test('plans work blocks before the deadline avoiding busy calendar slots', () =>
     tasks: [{ id: 't1', title: 'Write report', owner: 'You', due: '2026-12-03', effort: '3h' }],
     projectId: 'campus',
     events,
-    today: '2026-12-01'
+    today: '2026-12-01', now: Date.parse('2026-12-01T00:00:00Z')
   })
   // 3h -> one 2h block + one 1h block on Dec 1 (free) or Dec 2 after the busy slot
   assert.equal(planned.reduce((sum, e) => sum + (Number(e.end.slice(0, 2)) * 60 + Number(e.end.slice(3))) - (Number(e.start.slice(0, 2)) * 60 + Number(e.start.slice(3))), 0), 180)
@@ -33,7 +33,7 @@ test('blocks cap at two hours and spill across multiple days when full', () => {
     tasks: [{ id: 'a', title: 'Big one', owner: 'You', due: '2026-12-02', effort: '1d' }],
     projectId: 'campus',
     events: [],
-    today: '2026-12-01'
+    today: '2026-12-01', now: Date.parse('2026-12-01T00:00:00Z')
   })
   const total = planned.reduce((sum, e) => sum + (Number(e.end.slice(0, 2)) * 60 + Number(e.end.slice(3))) - (Number(e.start.slice(0, 2)) * 60 + Number(e.start.slice(3))), 0)
   assert.equal(total, 360)
@@ -56,7 +56,7 @@ test('regenerating a distribution replaces previous AI blocks only', () => {
     tasks: [{ id: 'x', title: 'New block', owner: 'You', due: '2026-12-01', effort: '1h' }],
     projectId: 'campus',
     events: store.events.filter(e => e.project === 'campus' && !e.id.startsWith('ai-task-')),
-    today: '2026-12-01'
+    today: '2026-12-01', now: Date.parse('2026-12-01T00:00:00Z')
   })
   store.addPlannedTaskEvents({ project: 'campus', events: planned })
   assert.ok(store.events.some(e => e.id === 'manual-1'))

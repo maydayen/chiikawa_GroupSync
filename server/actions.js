@@ -1,3 +1,4 @@
+import { todayKey } from '../src/utils/dateTime.js'
 import crypto from 'node:crypto'
 import { createChatCompletionWithFallback, HttpError, parseJsonResponse } from './ilmu.js'
 import { fetchLiveProjectSnapshot } from './rag.js'
@@ -131,7 +132,7 @@ function addDaysIso(baseIso, delta) {
 function resolveDateString(rawDate, todayIso) {
   const clean = String(rawDate || '').trim()
   if (/^\d{4}-\d{2}-\d{2}$/.test(clean)) return clean
-  const today = /^\d{4}-\d{2}-\d{2}$/.test(todayIso) ? todayIso : new Date().toISOString().slice(0, 10)
+  const today = /^\d{4}-\d{2}-\d{2}$/.test(todayIso) ? todayIso : todayKey()
   const lower = clean.toLowerCase()
   if (!lower) return ''
   if (lower === 'today') return today
@@ -280,7 +281,7 @@ const ACTION_EXTRACTION_SCHEMA = {
  */
 export function extractActionDeterministic(message, snapshot = {}) {
   const clean = String(message || '').trim()
-  const today = snapshot.today || new Date().toISOString().slice(0, 10)
+  const today = snapshot.today || todayKey()
 
   // 1. Project status change ("Move project from Undo to Review", "Change project status to In progress")
   const projStatusRe = /\b(?:move|change|set|update|switch|mark)\b.*\bproject(?:\s+status)?\b.*?(?:\bfrom\s+([A-Za-z -]+?)\s+)?\bto\s+([A-Za-z -]+?)\s*[.?!]*$/i
@@ -461,7 +462,7 @@ export function validateAndBuildActionPreview({ extracted, snapshot, message = '
   const params = extracted?.params || {}
   const targetHint = String(extracted?.targetHint || '').trim()
   const project = snapshot.project || { id: '', name: 'Project', status: 'To do', budget: 0, due: 'TBD' }
-  const today = snapshot.today || new Date().toISOString().slice(0, 10)
+  const today = snapshot.today || todayKey()
 
   if (extracted?.needsClarification) {
     return {
@@ -1708,12 +1709,22 @@ export async function executePendingAction({
   // Re-fetch current snapshot and ensure underlying record has not changed since preview
   const snapshot = await fetchLiveProjectSnapshot({ projectId: pending.project_id, workspace, supabaseClient })
   if (useDb && UUID_RE.test(String(pending.project_id))) {
-    const { data: projRow } = await supabaseClient
-      .from('projects')
-      .select('id,name,course,due_date,budget,status')
-      .eq('id', pending.project_id)
-      .maybeSingle()
-    if (!projRow) throw new HttpError(403, 'You do not have permission to modify this project.')
+    const [{ data: projRow }, { data: memRows }] = await Promise.all([
+      supabaseClient
+        .from('projects')
+        .select('id,name,course,due_date,budget,status,owner_id')
+        .eq('id', pending.project_id)
+        .maybeSingle(),
+      supabaseClient
+        .from('project_members')
+        .select('user_id')
+        .eq('project_id', pending.project_id)
+    ])
+    const isOwner = Boolean(projRow?.owner_id && authUser.id && String(projRow.owner_id) === String(authUser.id))
+    const isMember = Array.isArray(memRows) && Boolean(authUser.id) && memRows.some(m => String(m.user_id) === String(authUser.id))
+    if (!projRow || (authUser.id && !isOwner && !isMember)) {
+      throw new HttpError(403, 'You do not have permission to modify this project.')
+    }
     snapshot.project = {
       ...snapshot.project,
       name: projRow.name,

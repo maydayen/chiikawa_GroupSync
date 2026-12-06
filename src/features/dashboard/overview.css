@@ -988,6 +988,10 @@
   white-space: nowrap;
 }
 
+.overview-page .budget-donut-empty-ring {
+  stroke: #D2CAE5;
+}
+
 .overview-page .budget-donut-empty {
   font-family: inherit;
   font-size: 15px;
@@ -1103,6 +1107,11 @@
   height: 7px;
   border-radius: 50%;
   display: inline-block;
+}
+
+.overview-page .budget-donut-legend .dot-left {
+  background: #DCE4F5;
+  margin-left: 6px;
 }
 
 /* Self-adapting budget card: swap donut for clean bar if card width gets tight */
