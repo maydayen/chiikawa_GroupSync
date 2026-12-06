@@ -628,6 +628,14 @@ const priorityClass = (p) =>
               <em v-if="deadlineInfo.deadlineType" class="deadline-type-chip">{{ deadlineInfo.deadlineType }}</em>
               {{ deadlineInfo.fullDate }}
             </p>
+            <RouterLink
+              v-if="!deadlineInfo.hasDue"
+              to="/meetings"
+              class="deadline-set-link"
+              @click.stop
+            >
+              Set deadline
+            </RouterLink>
           </div>
         </div>
       </div>
