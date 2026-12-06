@@ -8,6 +8,7 @@ import { useGdocsStore } from '../../stores/gdocs'
 import { taskCodeFor } from '../../stores/githubAnalytics'
 import { analyzeDocumentForTasks, refineTasksInConversation } from '../../services/gemini'
 import { effortHours } from '../../stores/planner.js'
+import { suggestMissingAllocations, memberWorkloadSummary, dailyTimeBlocks, hasValidAllocation, prettyTime, clashesWithEvents } from '../../stores/allocation.js'
 import Icon from '../../components/Icon.vue'
 import Otter from '../../components/Otter.vue'
 import '../analysis/analysis.css'
@@ -88,6 +89,18 @@ function effortPointsFor(task) {
   return effortHours(task?.effort)
 }
 
+const projectCalendarEvents = computed(() => calendar.events.filter((e) => e.project === s.selected))
+const workloadSummary = computed(() => memberWorkloadSummary(s.distributedTasks, s.teamWithInvites))
+const dailyBlocks = computed(() => dailyTimeBlocks(s.distributedTasks))
+const totalAllocatedHours = computed(() => workloadSummary.value.list.reduce((sum, m) => sum + m.hours, 0))
+function taskClashes(task) {
+  return clashesWithEvents(task, projectCalendarEvents.value)
+}
+function slotLabel(task) {
+  if (!hasValidAllocation(task)) return ''
+  return prettyTime(task.allocatedStart) + ' - ' + prettyTime(task.allocatedEnd)
+}
+
 function workloadSnapshot() {
   const allTasks = [...s.projectTasks, ...s.distributedTasks]
   const eventsCount = calendar.events.filter(e => e.project === s.selected).length
@@ -133,10 +146,12 @@ async function runInitialAnalysis() {
       projectName: s.project.name,
       projectDue: s.project.due,
       today: s.today,
+      calendarEvents: calendar.events.filter((e) => e.project === s.selected),
       workloadSnapshot: workloadSnapshot()
     })
     if (s.selected !== requestProject) return
     if (!Array.isArray(result?.tasks) || !result.tasks.length) throw new Error('No tasks were generated. Please retry or add more project details.')
+    suggestMissingAllocations(result.tasks, calendar.events.filter((e) => e.project === s.selected))
     applyFairness(result)
     s.analysisMessages.push({
       id: 'a-init-' + Date.now(),
@@ -171,11 +186,13 @@ async function runRefine(promptOverride) {
       previousInteractionId: s.analysisInteractionId,
       projectName: s.project.name,
       today: s.today,
+      calendarEvents: calendar.events.filter((e) => e.project === s.selected),
       workloadSnapshot: workloadSnapshot()
     })
     if (s.selected !== requestProject) return
     const changeLines = []
     if (Array.isArray(result?.tasks) && result.tasks.length) {
+      suggestMissingAllocations(result.tasks, calendar.events.filter((e) => e.project === s.selected))
       applyFairness(result)
       changeLines.push(...summarizeTaskChanges(before, result.tasks))
     }
@@ -246,8 +263,6 @@ onMounted(() => {
 
 /* ===== Tasks board (copied from TasksPage) ===== */
 const viewMode = ref('board')
-const showForm = ref(false)
-const editingId = ref(null)
 const query = ref('')
 const statusFilter = ref('All')
 const ownerFilter = ref('All')
@@ -264,20 +279,10 @@ const inlineDue = ref('2026-12-04')
 const inlinePriority = ref('Medium')
 const inlineTags = ref('')
 
-// Top form state
-const title = ref('')
-const owner = ref('You')
-const due = ref('2026-12-04')
-const priority = ref('Medium')
-const statusInput = ref('To do')
-const tagInput = ref('')
-const linkCommitSha = ref('')
-const linkPrNumber = ref('')
-const linkBranch = ref('')
-
-const editingEvidence = computed(() =>
-  editingId.value !== null ? g.taskEvidenceById[editingId.value] || null : null
-)
+// Inline edit state: only one card is editable at a time; edits live in the
+// card itself instead of a page-level banner form.
+const editingTaskId = ref(null)
+const editDraft = ref({ title: '', owner: 'You', due: '', priority: 'Medium', tags: '' })
 
 function taskEvidence(task) {
   return g.taskEvidenceById[task.id] || null
@@ -289,19 +294,6 @@ function docsEvidence(task) {
 
 function getTaskCode(task) {
   return g.taskEvidenceById[task.id]?.taskCode || taskCodeFor(task)
-}
-
-function attachManualGithubLink() {
-  if (editingId.value === null) return
-  if (!linkCommitSha.value && !linkPrNumber.value && !linkBranch.value.trim()) return
-  g.linkTaskManually(editingId.value, {
-    commitSha: linkCommitSha.value,
-    prNumber: linkPrNumber.value,
-    branch: linkBranch.value.trim()
-  })
-  linkCommitSha.value = ''
-  linkPrNumber.value = ''
-  linkBranch.value = ''
 }
 
 const priorityRank = { High: 1, Medium: 2, Low: 3 }
@@ -470,60 +462,47 @@ function submitInlineAdd(colId) {
 }
 
 function openCreate(defaultStatus = 'To do') {
-  editingId.value = null
-  title.value = ''
-  owner.value = 'You'
-  due.value = s.today || '2026-12-04'
-  priority.value = 'Medium'
-  statusInput.value = defaultStatus
-  tagInput.value = ''
-  showForm.value = true
+  editingTaskId.value = null
+  inlineCol.value = defaultStatus
+  inlineTitle.value = ''
+  inlineOwner.value = 'You'
+  inlineDue.value = s.today || '2026-12-04'
+  inlinePriority.value = 'Medium'
+  inlineTags.value = ''
 }
 
-function openEdit(task) {
-  editingId.value = task.id
-  title.value = task.title
-  owner.value = task.owner
-  due.value = task.due
-  priority.value = task.priority
-  statusInput.value = task.status
-  tagInput.value = task.tags?.map((tg) => tg.label).join(', ') || ''
-  showForm.value = true
-  // The form renders at the top of the page, but the click can come from a
-  // card deep in the board/list — bring it into view on both scrollers.
-  nextTick(() => {
-    window.scrollTo({ top: 0, behavior: 'smooth' })
-    const main = document.querySelector('.workspace-shell .app-main')
-    if (main) main.scrollTo({ top: 0, behavior: 'smooth' })
-    document.querySelector('.form-grid')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
-  })
+function startEdit(task) {
+  inlineCol.value = null
+  editingTaskId.value = task.id
+  editDraft.value = {
+    title: task.title,
+    owner: task.owner,
+    due: task.due,
+    priority: task.priority,
+    tags: task.tags?.map((tg) => tg.label).join(', ') || ''
+  }
 }
 
-function saveTask() {
-  if (!title.value.trim()) return
-  const parsedTags = parseTags(tagInput.value)
+function cancelEdit() {
+  editingTaskId.value = null
+}
 
+async function saveEdit() {
+  const id = editingTaskId.value
+  if (id === null) return
+  const draft = editDraft.value
+  const trimmedTitle = draft.title.trim()
+  if (!trimmedTitle) return
+  const parsedTags = parseTags(draft.tags)
   const payload = {
-    title: title.value.trim(),
-    owner: owner.value,
-    due: due.value,
-    priority: priority.value,
-    status: statusInput.value,
+    title: trimmedTitle,
+    owner: draft.owner,
+    due: draft.due,
+    priority: draft.priority,
     ...(parsedTags.length ? { tags: parsedTags } : {})
   }
-
-  if (editingId.value !== null) {
-    if (s.updateTask) {
-      s.updateTask(editingId.value, payload)
-    } else {
-      const target = s.projectTasks.find((t) => t.id === editingId.value)
-      if (target) Object.assign(target, payload)
-    }
-  } else {
-    s.addTask(payload)
-  }
-
-  resetForm()
+  await s.updateTask(id, payload)
+  editingTaskId.value = null
 }
 
 function removeTask(task) {
@@ -536,12 +515,8 @@ function removeTask(task) {
 }
 
 function resetForm() {
-  title.value = ''
-  editingId.value = null
-  linkCommitSha.value = ''
-  linkPrNumber.value = ''
-  linkBranch.value = ''
-  showForm.value = false
+  inlineCol.value = null
+  editingTaskId.value = null
 }
 </script>
 
@@ -576,7 +551,7 @@ function resetForm() {
           </div>
         </div>
 
-        <div class="distribution-wrap">
+        <div class="distribution-grid">
           <section class="analysis-tasks" aria-label="Task distribution">
             <header class="analysis-pane-header">
               <div class="analysis-chat-title">
@@ -674,6 +649,15 @@ function resetForm() {
                   :aria-label="`Description for task ${index + 1}`"
                 />
 
+                <div class="dist-alloc-row" :class="{ clash: taskClashes(task) }">
+                  <Icon name="Clock" :size="13" />
+                  <template v-if="hasValidAllocation(task)">
+                    <span class="dist-alloc-label">{{ slotLabel(task) }}</span>
+                    <span v-if="taskClashes(task)" class="dist-alloc-warning">clashes with schedule</span>
+                  </template>
+                  <span v-else class="dist-alloc-label muted">No time slot — save will auto-schedule</span>
+                </div>
+
                 <div class="dist-task-meta">
                   <label>
                     <span>Assignee</span>
@@ -706,10 +690,68 @@ function resetForm() {
                       :aria-label="`Effort for task ${index + 1}`"
                     />
                   </label>
+
+                  <label>
+                    <span>Allocated start</span>
+                    <input v-model="task.allocatedStart" type="time" :aria-label="`Allocated start for task ${index + 1}`" />
+                  </label>
+
+                  <label>
+                    <span>Allocated end</span>
+                    <input v-model="task.allocatedEnd" type="time" :aria-label="`Allocated end for task ${index + 1}`" />
+                  </label>
                 </div>
               </article>
             </div>
           </section>
+
+          <!-- Right: sticky workload & timeline summary -->
+          <aside class="distribution-side" aria-label="Workload and schedule summary">
+            <div class="distribution-side-scroll">
+              <section class="side-card" aria-label="Workload and hours breakdown">
+                <h3>Workload &amp; hours</h3>
+                <p class="side-sub">{{ totalAllocatedHours }}h allocated across {{ s.distributedTasks.length }} tasks</p>
+                <div v-for="m in workloadSummary.list" :key="m.name" class="side-workload-row">
+                  <div class="side-workload-head">
+                    <span class="avatar" :style="{ background: m.color }">{{ m.name.slice(0, 2).toUpperCase() }}</span>
+                    <span class="side-workload-name">{{ m.name }}</span>
+                    <strong>{{ m.hours }}h · {{ m.taskCount }} {{ m.taskCount === 1 ? 'task' : 'tasks' }}</strong>
+                  </div>
+                  <div class="side-bar-track">
+                    <div class="side-bar-fill" :style="{ width: Math.round((m.hours / workloadSummary.maxHours) * 100) + '%', background: m.color }"></div>
+                  </div>
+                </div>
+              </section>
+
+              <section class="side-card" aria-label="Daily time-block preview">
+                <h3>Daily time blocks</h3>
+                <p class="side-sub">AI-allocated windows per day</p>
+                <div v-for="day in dailyBlocks" :key="day.date" class="side-day">
+                  <div class="side-day-date">
+                    {{ new Date(day.date + 'T00:00:00').toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' }) }}
+                  </div>
+                  <div v-for="(b, i) in day.blocks" :key="day.date + '-' + i" class="side-block">
+                    <span class="side-block-time">{{ b.startLabel }}</span>
+                    <span class="side-block-title" :title="b.title">{{ b.title }}</span>
+                    <span class="side-block-owner">{{ b.owner }}</span>
+                    <span class="side-block-end">{{ b.endLabel }}</span>
+                  </div>
+                </div>
+                <p v-if="!dailyBlocks.length" class="side-empty">No allocated time slots yet.</p>
+              </section>
+            </div>
+
+            <footer class="side-footer">
+              <span class="side-footer-summary">
+                {{ s.distributedTasks.length }} {{ s.distributedTasks.length === 1 ? 'task' : 'tasks' }}
+                · {{ totalAllocatedHours }}h scheduled
+              </span>
+              <button type="button" class="button primary side-save" :disabled="loading || !s.distributedTasks.length" @click="saveToProject">
+                <Icon name="CheckCircle2" :size="15" />
+                Save &amp; sync to board &amp; schedule
+              </button>
+            </footer>
+          </aside>
         </div>
       </div>
     </template>
@@ -771,9 +813,9 @@ function resetForm() {
             Me
           </button>
 
-          <button type="button" class="button primary new-task-cta" @click="showForm ? resetForm() : openCreate('To do')">
-            <Icon :name="showForm ? 'X' : 'Plus'" :size="15" />
-            {{ showForm ? 'Close' : 'New task' }}
+          <button type="button" class="button primary new-task-cta" @click="openCreate('To do')">
+            <Icon name="Plus" :size="15" />
+            New task
           </button>
         </div>
       </div>
@@ -783,86 +825,6 @@ function resetForm() {
         <input v-model="query" placeholder="Search tasks..." aria-label="Search tasks" />
         <button v-if="query" type="button" class="clear-btn" @click="query = ''">×</button>
       </div>
-
-      <form v-if="showForm" class="panel form-grid" style="margin-bottom: 18px;" @submit.prevent="saveTask">
-        <h2 class="span-all">{{ editingId !== null ? 'Edit task' : 'Create a task' }}</h2>
-        <label class="span-all">
-          Task name
-          <input v-model="title" required maxlength="160" placeholder="What needs to get done?" />
-        </label>
-        <label>
-          Owner
-          <select v-model="owner">
-            <option v-for="m in s.teamWithInvites" :key="m.email || m.name" :value="m.name">{{ m.name }}</option>
-          </select>
-        </label>
-        <label>
-          Status
-          <select v-model="statusInput">
-            <option value="To do">To Do</option>
-            <option value="In progress">In Progress</option>
-            <option value="Review">Review</option>
-            <option value="Done">Complete</option>
-          </select>
-        </label>
-        <label>
-          Priority
-          <select v-model="priority">
-            <option>Low</option>
-            <option>Medium</option>
-            <option>High</option>
-          </select>
-        </label>
-        <label>
-          Due date
-          <input type="date" v-model="due" required />
-        </label>
-        <label class="span-all">
-          Tags (comma-separated, optional)
-          <input v-model="tagInput" placeholder="e.g. Design, Research, Report" />
-        </label>
-        <div v-if="editingId !== null" class="span-all cu-github-edit-box">
-          <div class="cu-github-edit-head">
-            <strong><Icon name="GitBranch" :size="14" /> GitHub Evidence ({{ getTaskCode({ id: editingId }) }})</strong>
-            <RouterLink to="/assistant?tab=github" class="text-link">Open GitHub tracker</RouterLink>
-          </div>
-          <div v-if="editingEvidence?.hasEvidence" class="cu-github-evidence-detail">
-            <div v-if="editingEvidence.branches.length"><strong>Branch:</strong> <code>{{ editingEvidence.branches.join(', ') }}</code></div>
-            <div v-if="editingEvidence.commits.length">
-              <strong>Commits:</strong> {{ editingEvidence.commits.map(c => c.message.split('\n')[0]).join(' · ') }}
-            </div>
-            <div v-if="editingEvidence.pullRequests.length">
-              <strong>Pull Requests:</strong>
-              <span v-for="pr in editingEvidence.pullRequests" :key="pr.number" class="cu-gh-badge">
-                PR #{{ pr.number }} ({{ pr.status }})
-              </span>
-            </div>
-            <div v-if="editingEvidence.filesModified.length">
-              <strong>Files modified:</strong> <code>{{ editingEvidence.filesModified.join(', ') }}</code>
-            </div>
-          </div>
-          <p v-else class="muted" style="margin: 6px 0;">
-            No automatic GitHub match yet. Include <code>{{ getTaskCode({ id: editingId }) }}</code> in a commit or branch name, or link manually below:
-          </p>
-          <div v-if="g.current.repository" class="cu-github-manual-row">
-            <select v-model="linkCommitSha" aria-label="Link commit">
-              <option value="">Select commit…</option>
-              <option v-for="c in g.current.commits" :key="c.sha" :value="c.sha">{{ c.sha.slice(0, 7) }} · {{ c.message.slice(0, 42) }}</option>
-            </select>
-            <select v-model="linkPrNumber" aria-label="Link pull request">
-              <option value="">Select PR…</option>
-              <option v-for="pr in g.current.pullRequests" :key="pr.number" :value="pr.number">#{{ pr.number }} · {{ pr.title.slice(0, 42) }}</option>
-            </select>
-            <input v-model="linkBranch" type="text" placeholder="Branch name…" />
-            <button type="button" class="button secondary" @click="attachManualGithubLink">Link</button>
-          </div>
-          <small class="muted">GitHub activity records evidence only — tasks are only marked Complete when confirmed by a team member.</small>
-        </div>
-        <div class="form-actions">
-          <button type="button" class="button secondary" @click="resetForm">Cancel</button>
-          <button class="button primary">{{ editingId !== null ? 'Save changes' : 'Add task' }}</button>
-        </div>
-      </form>
 
       <div v-if="viewMode === 'board'" class="cu-board">
         <section
@@ -892,19 +854,77 @@ function resetForm() {
               v-for="t in tasksByStatus(col.id)"
               :key="t.id"
               class="cu-card"
-              :class="{ 'is-dragging': draggedTaskId === t.id }"
+              :class="{ 'is-dragging': draggedTaskId === t.id, 'is-editing': editingTaskId === t.id }"
               draggable="true"
               @dragstart="onDragStart(t)"
               @dragend="onDragEnd"
+              @click="editingTaskId !== t.id && startEdit(t)"
             >
+              <template v-if="editingTaskId === t.id">
+                <div class="cu-card-edit" @click.stop>
+                  <input
+                    v-model="editDraft.title"
+                    class="cu-inline-input"
+                    maxlength="160"
+                    placeholder="Task name"
+                    :aria-label="`Title for ${t.title}`"
+                    @keyup.enter="saveEdit"
+                    @keyup.esc="cancelEdit"
+                  />
+
+                  <div class="cu-inline-grid">
+                    <label class="cu-inline-field">
+                      <span>Priority</span>
+                      <select v-model="editDraft.priority" class="cu-inline-control">
+                        <option>Low</option>
+                        <option>Medium</option>
+                        <option>High</option>
+                      </select>
+                    </label>
+
+                    <label class="cu-inline-field">
+                      <span>Due date</span>
+                      <input type="date" v-model="editDraft.due" class="cu-inline-control" />
+                    </label>
+                  </div>
+
+                  <div class="cu-inline-grid">
+                    <label class="cu-inline-field">
+                      <span>Assignee</span>
+                      <select v-model="editDraft.owner" class="cu-inline-control">
+                        <option v-for="m in s.teamWithInvites" :key="m.email || m.name" :value="m.name">{{ m.name }}</option>
+                      </select>
+                    </label>
+
+                    <label class="cu-inline-field">
+                      <span>Tag</span>
+                      <input
+                        v-model="editDraft.tags"
+                        class="cu-inline-control"
+                        placeholder="Design, Report"
+                        @keyup.enter="saveEdit"
+                        @keyup.esc="cancelEdit"
+                      />
+                    </label>
+                  </div>
+
+                  <div class="cu-inline-actions">
+                    <button type="button" class="cu-row-btn danger" @click="removeTask(t)">Delete</button>
+                    <span class="cu-inline-spacer"></span>
+                    <button type="button" class="button secondary" style="padding: 4px 10px; font-size: 12px;" @click="cancelEdit">Cancel</button>
+                    <button type="button" class="button primary" style="padding: 4px 12px; font-size: 12px;" @click="saveEdit">Save</button>
+                  </div>
+                </div>
+              </template>
+              <template v-else>
               <div class="cu-card-top">
                 <span class="cu-priority" :style="{ color: priorityColor(t.priority) }">
                   <Icon name="Flag" :size="13" />
                   {{ t.priority }}
                 </span>
                 <div class="cu-card-menu">
-                  <button type="button" title="Edit task" @click="openEdit(t)">Edit</button>
-                  <button type="button" title="Delete task" class="danger" @click="removeTask(t)">×</button>
+                  <button type="button" title="Edit task" @click.stop="startEdit(t)">Edit</button>
+                  <button type="button" title="Delete task" class="danger" @click.stop="removeTask(t)">×</button>
                 </div>
               </div>
 
@@ -964,6 +984,7 @@ function resetForm() {
                   <span class="cu-owner-name">{{ t.owner }}</span>
                 </div>
               </div>
+              </template>
             </article>
 
             <!-- Rich Inline Task Card Creator -->
@@ -1092,7 +1113,7 @@ function resetForm() {
               </td>
               <td>
                 <div class="cu-row-actions">
-                  <button type="button" class="cu-row-btn" @click="openEdit(t)">Edit</button>
+                  <button type="button" class="cu-row-btn" @click="viewMode = 'board'; startEdit(t)">Edit</button>
                   <button type="button" class="cu-row-btn danger" @click="removeTask(t)">Delete</button>
                 </div>
               </td>
@@ -1159,7 +1180,7 @@ function resetForm() {
               </td>
               <td>
                 <div class="cu-row-actions">
-                  <button type="button" class="cu-row-btn" @click="openEdit(t)">Edit</button>
+                  <button type="button" class="cu-row-btn" @click="viewMode = 'board'; startEdit(t)">Edit</button>
                   <button type="button" class="cu-row-btn danger" @click="removeTask(t)">Delete</button>
                 </div>
               </td>
@@ -1217,8 +1238,63 @@ function resetForm() {
 .cu-row-btn { border: 1px solid rgba(203, 213, 225, 0.8); background: #ffffff; color: #374151; font-size: 12.5px; padding: 4px 10px; border-radius: 8px; cursor: pointer; transition: all 0.15s ease; }
 .cu-row-btn:hover { background: rgba(238, 241, 251, 0.3); border-color: #b9c2e2; color: #25316d; }
 .cu-row-btn.danger:hover { color: #b91c1c; border-color: #fecaca; background: #fef2f2; }
-.distribution-wrap { display: flex; flex-direction: column; align-items: flex-start; }
-.distribution-wrap .analysis-tasks { width: 100%; max-width: 960px; margin: 0; }
+.distribution-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.45fr) minmax(320px, 0.85fr);
+  gap: 20px;
+  align-items: start;
+}
+@media (max-width: 1050px) {
+  .distribution-grid { grid-template-columns: 1fr; }
+  .distribution-side { position: static; }
+}
+.distribution-grid .analysis-tasks { width: 100%; margin: 0; }
+
+/* Right sticky summary panel */
+.distribution-side {
+  position: sticky;
+  top: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  max-height: calc(100vh - 140px);
+  background: rgba(255, 255, 255, 0.92);
+  border: 1px solid rgba(199, 210, 240, 0.8);
+  border-radius: 16px;
+  box-shadow: 0 8px 30px rgba(37, 49, 109, 0.06);
+  padding: 16px;
+}
+.distribution-side-scroll { overflow-y: auto; flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 14px; padding-right: 4px; }
+.side-card { background: #fbfcfe; border: 1px solid #e7edf4; border-radius: 12px; padding: 14px; }
+.side-card h3 { margin: 0 0 4px; font-size: 13.5px; color: #25316d; }
+.side-sub { margin: 0 0 10px; font-size: 11.5px; color: #7c8991; }
+.side-workload-row { margin-bottom: 12px; }
+.side-workload-row:last-child { margin-bottom: 0; }
+.side-workload-head { display: flex; align-items: center; gap: 8px; margin-bottom: 5px; }
+.side-workload-head .avatar { width: 24px; height: 24px; border-radius: 50%; display: inline-grid; place-items: center; color: #fff; font-size: 10px; font-weight: 600; flex-shrink: 0; }
+.side-workload-name { flex: 1; font-size: 12.5px; font-weight: 600; color: #1e293b; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.side-workload-head strong { font-size: 11.5px; color: #475569; white-space: nowrap; }
+.side-bar-track { height: 7px; border-radius: 999px; background: #eef2f7; overflow: hidden; }
+.side-bar-fill { height: 100%; border-radius: 999px; transition: width 0.3s ease; }
+.side-day { margin-bottom: 12px; }
+.side-day:last-child { margin-bottom: 0; }
+.side-day-date { font-size: 11px; font-weight: 700; color: #25316d; margin-bottom: 5px; }
+.side-block { display: grid; grid-template-columns: 62px minmax(0, 1fr) auto 62px; gap: 6px; align-items: center; padding: 5px 8px; border-radius: 8px; background: #eef2fb; margin-bottom: 4px; font-size: 11px; }
+.side-block-time, .side-block-end { color: #4338ca; font-weight: 600; white-space: nowrap; }
+.side-block-end { text-align: right; color: #64748b; }
+.side-block-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #1e293b; }
+.side-block-owner { color: #7c8991; white-space: nowrap; }
+.side-empty { font-size: 12px; color: #94a3b8; margin: 0; }
+.side-footer { border-top: 1px solid #e7edf4; padding-top: 12px; display: flex; flex-direction: column; gap: 8px; }
+.side-footer-summary { font-size: 12px; font-weight: 600; color: #475569; }
+.side-save { width: 100%; justify-content: center; }
+
+/* Allocated time row on task cards */
+.dist-alloc-row { display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; color: #4338ca; background: #eef2ff; border: 1px solid #dbe3ff; border-radius: 999px; padding: 4px 10px; margin: 8px 0 2px; }
+.dist-alloc-row.clash { color: #b91c1c; background: #fef2f2; border-color: #fecaca; }
+.dist-alloc-label { font-weight: 600; }
+.dist-alloc-label.muted { color: #94a3b8; font-weight: 500; }
+.dist-alloc-warning { font-size: 10.5px; font-weight: 700; }
 .analysis-quick-prompts button.active { background: #111827; color: #fff; border-color: #111827; }
 .cu-search-bar { display: flex; align-items: center; gap: 10px; background: #f3f4f6; border: 1px solid #e5e7eb; border-radius: 10px; padding: 9px 14px; color: #6b7280; }
 .cu-search-bar input { border: none; background: transparent; width: 100%; font-size: 14px; color: #1f2937; outline: none; }
@@ -1266,6 +1342,11 @@ function resetForm() {
 .cu-card:hover { box-shadow: 0 4px 10px rgba(15, 23, 42, 0.08); transform: translateY(-1px); }
 .cu-card:active { cursor: grabbing; }
 .cu-card.is-dragging { opacity: 0.9; box-shadow: 0 6px 14px rgba(15, 23, 42, 0.14); transform: scale(1.01); }
+.cu-card.is-editing { cursor: default; border-color: #4285F4; box-shadow: 0 6px 18px rgba(66, 133, 244, 0.18); }
+/* Compact inline editor inside a card — must fit the ~230px column width */
+.cu-card-edit { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.cu-card-edit .cu-inline-grid { grid-template-columns: 1fr 1fr; gap: 6px; }
+.cu-inline-spacer { flex: 1; }
 .cu-drop-slot { min-height: 76px; border-radius: 12px; background: rgba(241, 245, 249, 0.8); border: 1px dashed #cbd5e1; }
 .cu-card-top { display: flex; align-items: center; justify-content: space-between; margin-bottom: 3px; }
 .cu-priority { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 600; }

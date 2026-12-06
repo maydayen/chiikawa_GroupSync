@@ -142,7 +142,9 @@ const TASK_DISTRIBUTION_FORMAT = {
             owner: { type: 'string' },
             priority: { type: 'string', enum: ['High', 'Medium', 'Low'] },
             due: { type: 'string', description: 'Due date in YYYY-MM-DD format' },
-            effort: { type: 'string', description: 'Short estimate such as 2h, 4h, or 1d' }
+            effort: { type: 'string', description: 'Short estimate such as 2h, 4h, or 1d' },
+            allocatedStart: { type: 'string', description: 'Suggested work-block start on the due date, 24h HH:MM (e.g. 08:00), avoiding overlaps with other tasks and busy calendar times' },
+            allocatedEnd: { type: 'string', description: 'Suggested work-block end on the due date, 24h HH:MM (e.g. 10:00), matching roughly the effort duration' }
           },
           required: ['title', 'owner', 'priority']
         }
@@ -214,7 +216,9 @@ function normalizeTasks(rawTasks, members, fallbackDue) {
       owner: matchedOwner,
       priority,
       due,
-      effort: String(item?.effort || '2h').trim()
+      effort: String(item?.effort || '2h').trim(),
+      allocatedStart: /^\d{2}:\d{2}$/.test(String(item?.allocatedStart || '').trim()) ? String(item.allocatedStart).trim() : '',
+      allocatedEnd: /^\d{2}:\d{2}$/.test(String(item?.allocatedEnd || '').trim()) ? String(item.allocatedEnd).trim() : ''
     }
   })
 }
@@ -231,7 +235,8 @@ function buildSystemInstruction(members, projectName, today) {
     'Analyze the user document/requirements and create a balanced, actionable task distribution across ALL team members.',
     'Every task owner MUST be one of the exact team member names listed above.',
     'Provide realistic YYYY-MM-DD due dates starting from today or later, clear titles, concise descriptions, priorities (High, Medium, Low), and effort estimates.',
-    'When the user asks to edit, add, remove, split, or reassign tasks in follow-up messages, update the task list accordingly and explain what changed in "reply".'
+    'When the user asks to edit, add, remove, split, or reassign tasks in follow-up messages, update the task list accordingly and explain what changed in "reply"',
+    'For every task also schedule a concrete work block on its due date: allocatedStart/allocatedEnd in 24h HH:MM whose span roughly matches the effort (e.g. 2h = 08:00-10:00), stays inside 08:00-20:00, and never overlaps another task allocated to the same member or a busy calendar time. Do not leave them empty.',
   ].join('\n')
 }
 
@@ -268,6 +273,7 @@ export async function analyzeDocumentForTasks({
   projectName = 'Project',
   projectDue = '2026-12-08',
   today = '2026-12-01',
+  calendarEvents = [],
   apiKey
 }) {
   const ai = new GoogleGenAI({ apiKey: getServerApiKey(apiKey), apiVersion: 'v1beta' })
@@ -280,13 +286,19 @@ export async function analyzeDocumentForTasks({
       ? `The uploaded document (${fileName || 'project document'}) is attached. Read its contents carefully.`
       : 'No raw text was extracted from the file; infer a practical project plan from the project name and file name.'
 
+  const calendarEventsSection = Array.isArray(calendarEvents) && calendarEvents.length
+    ? 'Existing calendar bookings to avoid when scheduling work blocks:\n'
+      + calendarEvents.slice(0, 40).map(e => `${e.date} ${e.start}-${e.end} ${e.title}`).join('\n')
+    : ''
+
   const prompt = [
     `Project: ${projectName}`,
     fileName ? `Uploaded file name: ${fileName}` : null,
     `Target deadline: ${projectDue}`,
     `Team size: ${safeMembers.length} (${safeMembers.map(m => m?.name).filter(Boolean).join(', ')})`,
     docSection,
-    'Please analyze this document and distribute clear tasks fairly across the team.'
+    calendarEventsSection,
+    'Please analyze this document and distribute clear tasks fairly across the team, scheduling a concrete allocatedStart/allocatedEnd work block for each task on its due date.'
   ].filter(Boolean).join('\n\n')
 
   const input = hasBinaryDoc
@@ -318,6 +330,7 @@ export async function refineTasksInConversation({
   previousInteractionId = null,
   projectName = 'Project',
   today = '2026-12-01',
+  calendarEvents = [],
   apiKey
 }) {
   const cleanMessage = String(message || '').trim()
@@ -327,10 +340,16 @@ export async function refineTasksInConversation({
 
   const ai = new GoogleGenAI({ apiKey: getServerApiKey(apiKey), apiVersion: 'v1beta' })
   const safeMembers = Array.isArray(members) ? members : []
+  const calendarEventsSection = Array.isArray(calendarEvents) && calendarEvents.length
+    ? 'Existing calendar bookings to avoid when re-scheduling work blocks:\n'
+      + calendarEvents.slice(0, 40).map(e => `${e.date} ${e.start}-${e.end} ${e.title}`).join('\n')
+    : ''
+
   const prompt = [
     'Current task distribution JSON (including any manual edits the user made):',
     JSON.stringify(Array.isArray(currentTasks) ? currentTasks : [], null, 2),
-    `User request: ${cleanMessage}`
+    calendarEventsSection,
+    `User request: ${cleanMessage} - keep or re-schedule each task's allocatedStart/allocatedEnd, avoiding overlaps`
   ].join('\n\n')
 
   const params = {
