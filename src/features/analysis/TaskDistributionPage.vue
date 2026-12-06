@@ -7,7 +7,7 @@ import { useGithubStore } from '../../stores/github'
 import { useGdocsStore } from '../../stores/gdocs'
 import { taskCodeFor } from '../../stores/githubAnalytics'
 import { analyzeDocumentForTasks, refineTasksInConversation } from '../../services/gemini'
-import { effortHours } from '../../stores/planner.js'
+import { effortHours, planTaskEvents } from '../../stores/planner.js'
 import { suggestMissingAllocations, memberWorkloadSummary, dailyTimeBlocks, hasValidAllocation, prettyTime, clashesWithEvents } from '../../stores/allocation.js'
 import Icon from '../../components/Icon.vue'
 import Otter from '../../components/Otter.vue'
@@ -217,6 +217,12 @@ function backToSetup() {
   router.push('/setup')
 }
 
+function backToProgress() {
+  stage.value = 'board'
+  if (route.query.stage) router.replace('/distribution')
+  window.scrollTo({ top: 0 })
+}
+
 async function saveToProject() {
   await s.applyDistributedTasksToProject()
   s.setOverviewStage('dashboard')
@@ -244,6 +250,15 @@ function hydrateDistributedFromProject() {
     priority: t.priority || 'Medium',
     effort: t.effort || '2h'
   }))
+  // Re-run the planner so AI work blocks exist on the schedule for these tasks
+  // (blocks are in-memory and would otherwise vanish after a reload)
+  const planned = planTaskEvents({
+    tasks: s.distributedTasks,
+    projectId: s.selected,
+    events: calendar.events.filter((e) => e.project === s.selected && !e.id.startsWith('ai-task-')),
+    today: s.today
+  })
+  calendar.addPlannedTaskEvents({ project: s.selected, events: planned })
 }
 
 watch(
@@ -251,6 +266,28 @@ watch(
   () => {
     if (!hasDocument.value) hydrateDistributedFromProject()
   }
+)
+
+watch(
+  () => [stage.value, s.selected, s.projectTasks.length],
+  () => {
+    if (stage.value !== 'board' || !s.projectTasks.length) return
+    // Top up blocks only for tasks that have no scheduled AI block yet, so
+    // tasks added after the first planning still get a time period.
+    const missing = s.projectTasks.filter(
+      (t) => !calendar.getLinkedEventId(s.selected, t.id) &&
+        !calendar.events.some((e) => e.project === s.selected && e.sourceTaskId === String(t.id))
+    )
+    if (!missing.length) return
+    const planned = planTaskEvents({
+      tasks: missing,
+      projectId: s.selected,
+      events: calendar.events.filter((e) => e.project === s.selected && !isAiTaskBlock(e)),
+      today: s.today
+    })
+    calendar.addPlannedTaskEvents({ project: s.selected, events: planned }, { append: true })
+  },
+  { immediate: true }
 )
 
 onMounted(() => {
@@ -371,6 +408,40 @@ function getDueBadge(task) {
     return { text: `Due Today · ${formatted}`, bg: '#ffedd5', color: '#c2410c' }
   }
   return { text: `Due ${formatted}`, bg: '#e0f2fe', color: '#0369a1' }
+}
+
+/* AI planner work blocks: id prefix locally, note marker after a DB round-trip */
+function isAiTaskBlock(e) {
+  return e.id.startsWith('ai-task-') || (e.note || '').startsWith('[AI]')
+}
+
+/* Scheduled time period assigned by the AI planner: resolved from the
+   calendar work blocks linked to this task. Prefers the persisted
+   task->event link (stays correct after DB round-trips), then falls back
+   to matching block titles. */
+function scheduledTimeFor(task) {
+  const linkedId = calendar.getLinkedEventId(s.selected, task.id)
+  const blocks = calendar.events
+    .filter((e) => {
+      if (linkedId || e.sourceTaskId === String(task.id)) return e.id === linkedId || e.sourceTaskId === String(task.id)
+      if (!isAiTaskBlock(e)) return false
+      return String(e.title || '').trim().toLowerCase() === String(task.title || '').trim().toLowerCase()
+    })
+    .sort((a, b) => a.date.localeCompare(b.date) || a.start.localeCompare(b.start))
+  if (!blocks.length) return ''
+  const first = blocks[0]
+  const count = new Set(blocks.map((b) => b.id)).size
+  if (count === 1) return `${first.start} – ${first.end}`
+  return `${first.start} +${count - 1} more`
+}
+
+/* Due badge with the AI-assigned time period appended right after the date.
+   Prefers the AI planner calendar blocks, falls back to the task's allocated slot. */
+function dueBadgeWithTime(task) {
+  const badge = getDueBadge(task)
+  const time = scheduledTimeFor(task) || slotLabel(task)
+  if (!time) return badge
+  return { ...badge, text: `${badge.text} · ${time}` }
 }
 
 function getTaskTags(task) {
@@ -535,6 +606,15 @@ function resetForm() {
             </p>
           </div>
           <div class="analysis-top-actions">
+            <button
+              v-if="s.projectTasks.length"
+              type="button"
+              class="button secondary"
+              @click="backToProgress"
+            >
+              <Icon name="ArrowLeft" :size="15" />
+              Back to Task Progress
+            </button>
             <button type="button" class="button secondary" @click="backToSetup">
               <Icon name="ArrowLeft" :size="15" />
               Edit document &amp; team
@@ -960,10 +1040,10 @@ function resetForm() {
               <div class="cu-tags">
                 <span
                   class="cu-tag cu-due-pill"
-                  :style="{ background: getDueBadge(t).bg, color: getDueBadge(t).color }"
+                  :style="{ background: dueBadgeWithTime(t).bg, color: dueBadgeWithTime(t).color }"
                 >
                   <Icon name="Calendar" :size="12" />
-                  {{ getDueBadge(t).text }}
+                  {{ dueBadgeWithTime(t).text }}
                 </span>
 
                 <span
@@ -1093,8 +1173,8 @@ function resetForm() {
                 </div>
               </td>
               <td>
-                <span class="cu-tag cu-due-pill" :style="{ background: getDueBadge(t).bg, color: getDueBadge(t).color }">
-                  {{ getDueBadge(t).text }}
+                <span class="cu-tag cu-due-pill" :style="{ background: dueBadgeWithTime(t).bg, color: dueBadgeWithTime(t).color }">
+                  {{ dueBadgeWithTime(t).text }}
                 </span>
               </td>
               <td>
@@ -1160,8 +1240,8 @@ function resetForm() {
                 </div>
               </td>
               <td>
-                <span class="cu-tag cu-due-pill" :style="{ background: getDueBadge(t).bg, color: getDueBadge(t).color }">
-                  {{ getDueBadge(t).text }}
+                <span class="cu-tag cu-due-pill" :style="{ background: dueBadgeWithTime(t).bg, color: dueBadgeWithTime(t).color }">
+                  {{ dueBadgeWithTime(t).text }}
                 </span>
               </td>
               <td>
@@ -1359,6 +1439,7 @@ function resetForm() {
 .cu-tags { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
 .cu-tag { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; font-weight: 600; padding: 3px 9px; border-radius: 6px; }
 .cu-due-pill { font-weight: 700; }
+.cu-time-pill { display: inline-flex; align-items: center; gap: 4px; font-weight: 600; background: #EEF1F8; color: #434CE6; }
 .cu-card-footer { display: flex; align-items: center; justify-content: space-between; padding-top: 10px; margin-top: 4px; border-top: 1px solid #eef2f6; }
 .cu-assignee { display: flex; align-items: center; gap: 7px; }
 .cu-avatar { width: 24px; height: 24px; border-radius: 50%; color: #ffffff; font-size: 10px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; }
