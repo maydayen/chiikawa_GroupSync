@@ -73,6 +73,10 @@ export const useCalendarStore=defineStore('calendar',{
     this.localEventColors = next
     writeStorageJson(EVENT_COLORS_KEY, next)
   },
+  isAiBlockEvent(e){
+    const n = String(e?.note || '')
+    return String(e?.id || '').startsWith('ai-task-') || n.startsWith('[AI]') || n.includes('Recommended by AI')
+  },
   async loadFor(projectId){
     if(isDemoMode)return
     const{data,error}=await supabase.from('calendar_events').select('*').eq('project_id',projectId).order('date')
@@ -81,14 +85,15 @@ export const useCalendarStore=defineStore('calendar',{
     const projLinks = this.taskEventLinks?.[projectId] || {}
     const taskIdByEventId = Object.fromEntries(Object.entries(projLinks).map(([tid, eid]) => [eid, tid]))
     const colors = this.localEventColors || {}
-    this.events=data.map((row)=>{
+    const loaded=data.map((row)=>{
       const mapped = eventFromDb(row)
       const prev = prevById[mapped.id] || {}
+      const linkedTaskId = mapped.sourceTaskId || taskIdByEventId[mapped.id] || prev.sourceTaskId
       return {
         ...mapped,
         color: mapped.color || colors[mapped.id] || '',
-        sourceTaskId: prev.sourceTaskId || taskIdByEventId[mapped.id] || undefined,
-        owner: prev.owner,
+        sourceTaskId: linkedTaskId,
+        owner: mapped.owner || prev.owner || undefined,
         initials: prev.initials,
         memberColor: prev.memberColor,
         attendees: prev.attendees,
@@ -97,6 +102,34 @@ export const useCalendarStore=defineStore('calendar',{
         meetingId: prev.meetingId
       }
     })
+    // Purge stale/duplicate AI blocks: keep only the block linked to each task
+    // (plus unlinked blocks that don't duplicate a linked one by date+time+title).
+    const linkedIds = new Set(Object.values(projLinks))
+    const seen = new Set()
+    const stale = []
+    const kept = []
+    for (const e of loaded) {
+      if (this.isAiBlockEvent(e)) {
+        const dupKey = `${e.date}|${e.start}|${e.end}|${String(e.title||'').trim().toLowerCase()}`
+        if (linkedIds.size && !linkedIds.has(e.id)) {
+          // A newer block exists for the same task — drop this stale one
+          stale.push(e)
+          continue
+        }
+        if (seen.has(dupKey)) {
+          stale.push(e)
+          continue
+        }
+        seen.add(dupKey)
+      }
+      kept.push(e)
+    }
+    this.events = kept
+    if (stale.length) {
+      for (const e of stale) {
+        if (isUuid(String(e.id || ''))) supabase.from('calendar_events').delete().eq('id', e.id)
+      }
+    }
   },
   async save(event){
     const rawId = String(event?.id || '')
@@ -189,17 +222,35 @@ export const useCalendarStore=defineStore('calendar',{
       await supabase.from('calendar_events').delete().eq('id',id)
     }
   },
-  async addPlannedTaskEvents(planned){
+  async addPlannedTaskEvents(planned, { append = false } = {}){
     // Idempotent re-planning: an existing AI block for the same project with
-    // the same date+start+end+title is the SAME intended work block. Replace
-    // it instead of inserting a copy — repeated schedule generation (re-confirm,
-    // re-save) must not accumulate duplicate rows in Supabase.
+    // the same date+start+end+title is the SAME intended work block. Repeated
+    // schedule generation must not accumulate duplicate rows in Supabase.
+    // AI blocks are recognized by id prefix OR note marker, since DB round-trips
+    // replace the local 'ai-task-' ids with real uuids (the "Recommended by AI"/
+    // "[AI]" note text survives, but the bracket prefix may not — accept both).
+    // In append mode (topping up newly added tasks) existing blocks are kept.
     const fingerprint = (e) => `${e.date}|${e.start}|${e.end}|${String(e.title||'').trim().toLowerCase()}`
-    const existingAi = this.events.filter(e => e.project === planned.project && String(e.id).startsWith('ai-task-'))
-    const kept = this.events.filter(e => !(e.project === planned.project && String(e.id).startsWith('ai-task-')))
+    const isAiBlock = (e) => {
+      const n = String(e.note || '')
+      return String(e.id).startsWith('ai-task-') || n.startsWith('[AI]') || n.includes('Recommended by AI') || n.includes('AI-allocated')
+    }
+    const existingAi = this.events.filter(e => e.project === planned.project && isAiBlock(e))
+    const keepExisting = (e) => (e.project !== planned.project) || !isAiBlock(e)
     const incomingKeys = new Set(planned.events.map(fingerprint))
-    const staleAi = existingAi.filter(e => !incomingKeys.has(fingerprint(e)))
-    this.events = [...kept, ...planned.events]
+    const staleAi = append ? [] : existingAi.filter(e => !incomingKeys.has(fingerprint(e)))
+    this.events = append
+      ? [...this.events, ...planned.events]
+      : [...this.events.filter(keepExisting), ...planned.events]
+    // Persist task->event links so Task Progress can resolve the AI time period
+    // even after the blocks get real DB ids (the sourceTaskId marker is lost there)
+    const prevLinks = this.taskEventLinks?.[planned.project] || {}
+    const nextLinks = { ...prevLinks }
+    for (const e of planned.events) {
+      if (e.sourceTaskId) nextLinks[String(e.sourceTaskId)] = e.id
+    }
+    this.linkProjectEvents(planned.project, nextLinks)
+
     if(isDemoMode)return
 
     // Delete stale AI blocks in the DB that the new plan no longer contains
@@ -231,7 +282,25 @@ export const useCalendarStore=defineStore('calendar',{
         const saved=data.map(eventFromDb)
         this.events=this.events.filter(e=>!String(e.id).startsWith('ai-task-')||e.project!==planned.project)
         this.events=[...this.events,...saved]
+        // Re-point the stored links from placeholder ids to the saved DB ids
+        const remapped = { ...nextLinks }
+        const localBlocks = planned.events
+        for (const [tid, oldId] of Object.entries(nextLinks)) {
+          const idx = localBlocks.findIndex(b => b.id === oldId)
+          if (idx >= 0 && saved[idx]) remapped[tid] = saved[idx].id
+        }
+        this.linkProjectEvents(planned.project, remapped)
       }
+    }
+  },
+  linkProjectEvents(projectId, links) {
+    const next = { ...(this.taskEventLinks || {}) }
+    next[projectId] = { ...(next[projectId] || {}), ...links }
+    this.taskEventLinks = next
+    writeStorageJson(TASK_LINKS_KEY, next)
+    for (const [taskId, eventId] of Object.entries(next[projectId])) {
+      const target = this.events.find((e) => e.id === eventId)
+      if (target) target.sourceTaskId = String(taskId)
     }
   }
  }

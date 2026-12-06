@@ -605,7 +605,7 @@ export const useAskSyncyStore = defineStore('askSyncy', {
       const planned = planTaskEvents({
         tasks: projectStore.projectTasks.filter(t => t.project === projectId),
         projectId,
-        events: calendarStore.events.filter(e => e.project === projectId && !e.id.startsWith('ai-task-')),
+        events: calendarStore.events.filter(e => e.project === projectId && !e.id.startsWith('ai-task-') && !(e.note || '').startsWith('[AI]')),
         today: projectStore.today
       })
       await calendarStore.addPlannedTaskEvents({ project: projectId, events: planned })

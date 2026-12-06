@@ -1,9 +1,11 @@
 <script setup>
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useProjectStore } from '../../stores/project'
 import { useAuthStore } from '../../stores/auth'
 import { normalizeEmail } from '../../stores/supabaseMaps'
+import { detectProjectMetadata } from '../../services/gemini'
+import { inferProjectMetadataFallback } from './setupMetadata'
 import Icon from '../../components/Icon.vue'
 import './setup.css'
 
@@ -31,8 +33,13 @@ if (mode.value !== 'create' && planned()) {
   router.replace('/dashboard')
 }
 
-const projectName = ref('')
-const projectCourse = ref('')
+const projectName = ref(mode.value === 'edit' ? (s.project?.name || '') : '')
+const projectCourse = ref(mode.value === 'edit' ? (s.project?.course || '') : '')
+const metadataEditedByUser = ref(false)
+const detectingMetadata = ref(false)
+const extractedFileText = ref('')
+let detectSeq = 0
+let pasteDetectTimer = null
 
 const EXTRA_COLORS = ['#7c8ea6', '#947e9e', '#6a8f7b', '#b58863', '#5f8596', '#8f7b72', '#7185a8', '#a68378']
 // Real signed-in user + invited Gmail addresses; no hardcoded demo teammates.
@@ -108,7 +115,7 @@ function isMemberAssigned(member) {
 }
 
 const hasDocument = computed(() => Boolean(fileName.value || pastedText.value.trim()))
-const canContinue = computed(() => (mode.value === 'edit' || projectName.value.trim()) && hasDocument.value)
+const canContinue = computed(() => hasDocument.value)
 const previewMembers = computed(() => {
   if (assignedWorkspaceMembers.value.length) {
     const base = assignedWorkspaceMembers.value.map((m, idx) => ({
@@ -161,6 +168,49 @@ function onDrop(event) {
   if (file) readFile(file)
 }
 
+function isReadableTextFile(file) {
+  return /^(text\/|application\/(json|xml|javascript))/i.test(file.type || '') || /\.(txt|md|markdown|csv|json)$/i.test(file.name || '')
+}
+
+async function runMetadataDetection(force = false) {
+  if (!hasDocument.value) return
+  if (!force && metadataEditedByUser.value && projectName.value.trim()) return
+  const seq = ++detectSeq
+  const textToInspect = pastedText.value.trim() || extractedFileText.value.trim()
+  detectingMetadata.value = true
+  try {
+    const res = await detectProjectMetadata({
+      documentText: textToInspect,
+      fileName: fileName.value,
+      fileMimeType: fileMimeType.value,
+      fileBase64: fileBase64.value
+    })
+    if (seq !== detectSeq) return
+    const fallback = inferProjectMetadataFallback({ text: textToInspect, fileName: fileName.value })
+    projectName.value = String(res?.projectName || fallback.projectName || '').trim().slice(0, 60)
+    projectCourse.value = String(res?.course ?? fallback.course ?? '').trim().slice(0, 60)
+  } catch {
+    if (seq !== detectSeq) return
+    const fallback = inferProjectMetadataFallback({ text: textToInspect, fileName: fileName.value })
+    projectName.value = fallback.projectName
+    projectCourse.value = fallback.course
+  } finally {
+    if (seq === detectSeq) detectingMetadata.value = false
+  }
+}
+
+watch(pastedText, (val) => {
+  if (pasteDetectTimer) clearTimeout(pasteDetectTimer)
+  if (!String(val || '').trim()) return
+  pasteDetectTimer = setTimeout(() => {
+    if (!metadataEditedByUser.value) runMetadataDetection()
+  }, 550)
+})
+
+onBeforeUnmount(() => {
+  if (pasteDetectTimer) clearTimeout(pasteDetectTimer)
+})
+
 function readFile(file) {
   if (file.size > MAX_FILE_BYTES) {
     error.value = 'That file is too large. Please attach a document under 6 MB.'
@@ -170,33 +220,68 @@ function readFile(file) {
   fileName.value = file.name
   fileSize.value = file.size
   fileMimeType.value = file.type || (/\.pdf$/i.test(file.name) ? 'application/pdf' : 'application/octet-stream')
+  extractedFileText.value = ''
+  if (mode.value === 'create' && !metadataEditedByUser.value) {
+    projectName.value = ''
+    projectCourse.value = ''
+  }
+
+  if (isReadableTextFile(file)) {
+    const textReader = new FileReader()
+    textReader.onload = () => {
+      if (typeof textReader.result === 'string') {
+        extractedFileText.value = textReader.result.slice(0, 18000)
+      }
+    }
+    textReader.readAsText(file)
+  }
+
   const reader = new FileReader()
   reader.onload = () => {
     if (typeof reader.result === 'string') {
       const comma = reader.result.indexOf(',')
       fileBase64.value = comma !== -1 ? reader.result.slice(comma + 1) : reader.result
+      runMetadataDetection()
     }
   }
   reader.readAsDataURL(file)
 }
 
 function clearFile() {
+  detectSeq++
+  detectingMetadata.value = false
   fileName.value = ''
   fileSize.value = 0
   fileMimeType.value = ''
   fileBase64.value = ''
+  extractedFileText.value = ''
+  if (!pastedText.value.trim() && !metadataEditedByUser.value) {
+    projectName.value = mode.value === 'edit' ? (s.project?.name || '') : ''
+    projectCourse.value = mode.value === 'edit' ? (s.project?.course || '') : ''
+  }
 }
 
 async function continueToAnalysis() {
   if (saving.value) return
-  if (mode.value === 'create' && !projectName.value.trim()) {
-    error.value = 'Give your project a name first.'
-    return
-  }
   if (!hasDocument.value) {
-    error.value = 'Add a document first: drop a file or paste your brief below.'
+    error.value = 'Add a document first: drop a file or paste your brief above.'
     return
   }
+  if (detectingMetadata.value && !projectName.value.trim()) {
+    // Wait briefly or fall back cleanly so user can enter straight away
+    const fallback = inferProjectMetadataFallback({
+      text: pastedText.value.trim() || extractedFileText.value.trim(),
+      fileName: fileName.value
+    })
+    projectName.value = fallback.projectName
+    if (!projectCourse.value.trim()) projectCourse.value = fallback.course
+  }
+  const resolvedName = projectName.value.trim() || inferProjectMetadataFallback({
+    text: pastedText.value.trim() || extractedFileText.value.trim(),
+    fileName: fileName.value
+  }).projectName
+  const resolvedCourse = projectCourse.value.trim()
+
   saving.value = true
   error.value = ''
   try {
@@ -205,11 +290,12 @@ async function continueToAnalysis() {
       .map((m) => normalizeEmail(m.email))
       .filter((e) => e && e !== selfEmail)
     const allInviteEmails = [...new Set(workspaceInviteEmails)]
+    const docContent = pastedText.value.trim() || extractedFileText.value.trim()
 
     if (mode.value === 'create') {
       const id = await s.addProject({
-        name: projectName.value.trim(),
-        course: projectCourse.value.trim(),
+        name: resolvedName,
+        course: resolvedCourse,
         budget: 0
       })
       if (!id) {
@@ -225,16 +311,20 @@ async function continueToAnalysis() {
         fileSize: fileSize.value,
         fileMimeType: fileMimeType.value,
         fileBase64: fileBase64.value,
-        content: pastedText.value.trim(),
+        content: docContent,
         teamSize: teamSize.value,
-        assignedMembers: assignedWorkspaceMembers.value
+        assignedMembers: assignedWorkspaceMembers.value,
+        enterSpace: true
       })
       if (!ok) {
-        error.value = 'Add a document first: drop a file or paste your brief below.'
+        error.value = 'Add a document first: drop a file or paste your brief above.'
         return
       }
-      s.notify(`Created ${projectName.value.trim()}${invited ? ` and assigned ${invited} ${invited === 1 ? 'teammate' : 'teammates'}` : ''}. Syncy is analyzing your brief.`)
+      s.notify(`Entered "${resolvedName}"${invited ? ` with ${invited} invited ${invited === 1 ? 'teammate' : 'teammates'}` : ''}.`)
     } else {
+      if (resolvedName !== (s.project?.name || '') || resolvedCourse !== (s.project?.course || '')) {
+        await s.updateProjectDetails({ name: resolvedName, course: resolvedCourse })
+      }
       for (const email of workspaceInviteEmails) {
         await s.inviteMember(email)
       }
@@ -243,16 +333,18 @@ async function continueToAnalysis() {
         fileSize: fileSize.value,
         fileMimeType: fileMimeType.value,
         fileBase64: fileBase64.value,
-        content: pastedText.value.trim(),
+        content: docContent,
         teamSize: teamSize.value,
-        assignedMembers: assignedWorkspaceMembers.value
+        assignedMembers: assignedWorkspaceMembers.value,
+        enterSpace: true
       })
       if (!ok) {
-        error.value = 'Add a document first: drop a file or paste your brief below.'
+        error.value = 'Add a document first: drop a file or paste your brief above.'
         return
       }
+      s.notify(`Saved setup for "${resolvedName}".`)
     }
-    router.push({ path: '/distribution', query: { stage: 'analysis' } })
+    router.push('/dashboard')
   } finally {
     saving.value = false
   }
@@ -281,14 +373,7 @@ function skipSetup() {
         <span class="setup-workspace-pill">{{ mode === 'create' ? 'New project' : (s.project?.name || 'Workspace') }}</span>
       </div>
       <h1 class="setup-title">Put your document &amp; choose your team</h1>
-      <p class="setup-subtitle">Upload or paste your assignment brief, then set how many people are in one team.</p>
-
-      <div v-if="mode === 'create'" class="setup-section">
-        <div class="form-grid">
-          <label class="span-all">Project name<input v-model="projectName" maxlength="60" placeholder="e.g. Sustainable campus app"></label>
-          <label class="span-all">Course or label<input v-model="projectCourse" maxlength="60" placeholder="Optional, e.g. ENV302"></label>
-        </div>
-      </div>
+      <p class="setup-subtitle">Upload or paste your assignment brief, enter your project details, and set how many people are in one team.</p>
 
       <div class="setup-section">
         <label class="setup-label" for="setup-file">Project document</label>
@@ -325,6 +410,29 @@ function skipSetup() {
           class="setup-textarea"
           placeholder="Paste your assignment brief, outline, or key requirements here."
         ></textarea>
+      </div>
+
+      <div class="setup-section">
+        <div class="form-grid">
+          <label class="span-all">
+            Project name
+            <input
+              v-model="projectName"
+              maxlength="60"
+              :placeholder="detectingMetadata ? 'Reading document…' : 'e.g. Sustainable campus app'"
+              @input="metadataEditedByUser = true"
+            />
+          </label>
+          <label class="span-all">
+            Course or label
+            <input
+              v-model="projectCourse"
+              maxlength="60"
+              :placeholder="detectingMetadata ? 'Reading document…' : 'Optional, e.g. ENV302'"
+              @input="metadataEditedByUser = true"
+            />
+          </label>
+        </div>
       </div>
 
       <div class="setup-section">
@@ -427,7 +535,7 @@ function skipSetup() {
         <button type="button" class="setup-ghost" @click="goBack">Back</button>
         <button v-if="mode === 'create'" type="button" class="setup-ghost" @click="skipSetup">Skip setup</button>
         <button type="button" class="setup-primary" :disabled="saving || !canContinue" @click="continueToAnalysis">
-          {{ saving ? 'Preparing analysis…' : 'Continue to analysis' }}
+          {{ saving ? 'Entering workspace…' : (mode === 'create' ? 'Enter project space' : 'Save & enter space') }}
           <Icon name="ArrowRight" :size="15" />
         </button>
       </div>

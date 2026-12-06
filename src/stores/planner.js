@@ -44,10 +44,12 @@ export function planTaskEvents({ tasks, projectId, events, today }) {
     const due = task.due || today
     const lookbackStart = shiftDay(due, -(MAX_LOOKBACK_DAYS - 1))
     const startDay = lookbackStart < today ? today : lookbackStart
+    // Overdue tasks (due before today) still get blocks, starting today
+    const endDay = due < startDay ? startDay : due
 
     let remaining = effortHours(task.effort) * 60
     let day = startDay
-    while (remaining > 0 && day <= due) {
+    while (remaining > 0 && day <= endDay) {
       const gaps = freeGaps(busy.filter(e => e.date === day))
       for (const [gapStart, gapEnd] of gaps) {
         if (remaining <= 0) break
@@ -63,7 +65,9 @@ export function planTaskEvents({ tasks, projectId, events, today }) {
             end: toTime(cursor + block),
             kind: 'personal',
             location: '',
-            note: `Recommended by AI · ${task.owner || 'You'} · ${task.effort || '2h'} total`
+            note: `[AI] Recommended by AI · ${task.owner || 'You'} · ${task.effort || '2h'} total`,
+            owner: task.owner || '',
+            sourceTaskId: String(task.id)
           })
           busy.push(planned[planned.length - 1])
           remaining -= block

@@ -38,6 +38,10 @@ async function postAnalysis(payload) {
   return data
 }
 
+export async function detectProjectMetadata(params) {
+  return postAnalysis({ action: 'detect-metadata', ...params })
+}
+
 export async function analyzeDocumentForTasks(params) {
   return postAnalysis({ action: 'analyze', ...params })
 }

@@ -1,5 +1,5 @@
 <script setup>
-import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch, watchEffect } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { PanelLeftClose, PanelLeftOpen } from 'lucide-vue-next'
 import { endDemoSession } from './stores/demoSession'
@@ -12,6 +12,7 @@ import { useGithubStore } from './stores/github'
 import { useGdocsStore } from './stores/gdocs'
 import { useAskSyncyStore } from './stores/askSyncy'
 import { useAuthStore } from './stores/auth'
+import { useThemeStore } from './stores/theme'
 import { renderMarkdown } from './utils/markdown'
 import Icon from './components/Icon.vue'
 import Otter from './components/Otter.vue'
@@ -28,6 +29,7 @@ const COLLAPSED_STORAGE_KEY = 'synkita:sidebar-collapsed'
 const calendar = useCalendarStore()
 const availabilityStore = useAvailabilityStore()
 const meetingsStore = useMeetingsStore()
+const themeStore = useThemeStore()
 const githubStore = useGithubStore()
 const gdocsStore = useGdocsStore()
 const askSyncy = useAskSyncyStore()
@@ -279,6 +281,23 @@ const store = useProjectStore()
 const auth = useAuthStore()
 const route = useRoute()
 const router = useRouter()
+
+// Expose active workspace theme on <html> ONLY on workspace routes so
+// teleported menus/modals/dialogs inherit dark-mode tokens while public
+// Welcome & Sign-in pages always retain original Synkita branding.
+watchEffect(() => {
+  if (typeof document === 'undefined') return
+  if (route.meta?.public) {
+    delete document.documentElement.dataset.workspaceTheme
+  } else {
+    document.documentElement.dataset.workspaceTheme = themeStore.themeId
+  }
+})
+onBeforeUnmount(() => {
+  if (typeof document !== 'undefined') {
+    delete document.documentElement.dataset.workspaceTheme
+  }
+})
 
 const menu = ref(false)
 const notifications = ref(false)
@@ -563,6 +582,7 @@ async function leave() {
     v-else
     class="workspace-shell"
     :class="{ 'is-collapsed': sidebarCollapsed, 'is-resizing': isResizing }"
+    :data-theme="themeStore.themeId"
     :style="shellStyle"
   >
     <a class="skip" href="#main" @click.prevent="$el.querySelector('main').focus()">Skip to content</a>
@@ -821,6 +841,7 @@ async function leave() {
               <p v-if="auth.isSignedIn">Signed in to a shared team workspace. Projects, tasks and expenses are synced with your team.</p>
               <p v-else>Changes are stored in this browser. Sign in to sync projects, tasks, and schedules with your team.</p>
               <div class="profile-popover-links">
+                <RouterLink to="/profile" @click="profile = false"><Icon name="User" :size="14" />Profile and settings</RouterLink>
                 <RouterLink v-if="!auth.isSignedIn && isDemoMode" to="/login" @click="profile = false">Sign in to sync</RouterLink>
                 <RouterLink to="/" @click="leave">{{ auth.isSignedIn ? 'Sign out' : 'Exit workspace' }}</RouterLink>
               </div>
@@ -1253,14 +1274,9 @@ async function leave() {
 .workspace-shell {
   --page-gutter: clamp(18px, 2.2vw, 30px);
   font-family: 'Plus Jakarta Sans', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-  color: #172650;
+  color: var(--theme-ink, #172650);
   padding: 10px 10px 10px 0;
-  background:
-    radial-gradient(ellipse 340px 46% at 10% 10%, rgba(98, 150, 255, 0.28), transparent 72%),
-    radial-gradient(ellipse 320px 48% at 92% 76%, rgba(149, 100, 246, 0.22), transparent 72%),
-    radial-gradient(ellipse 260px 32% at 14% 90%, rgba(142, 174, 252, 0.25), transparent 70%),
-    radial-gradient(ellipse 210px 26% at 72% 24%, rgba(255, 255, 255, 0.72), transparent 68%),
-    linear-gradient(178deg, #edf2ff 0%, #f1eeff 46%, #f4f2fd 74%, #eef3ff 100%);
+  background: var(--theme-shell-bg);
   grid-template-columns: var(--workspace-nav-width, 240px) minmax(0, 1fr);
   transition: grid-template-columns 220ms cubic-bezier(0.22, 1, 0.36, 1);
 }
@@ -1315,7 +1331,7 @@ async function leave() {
 }
 
 .workspace-shell .brand-dot {
-  color: #6255dc;
+  color: var(--theme-accent, #6255dc);
 }
 
 .sidebar-collapse-btn {
@@ -1381,7 +1397,7 @@ async function leave() {
 }
 
 .workspace-shell .sidebar nav a.router-link-exact-active svg {
-  color: #3858c8;
+  color: var(--theme-accent, #3858c8);
 }
 
 .workspace-shell .nav-count {
@@ -1398,7 +1414,7 @@ async function leave() {
 .workspace-shell .sidebar-secondary {
   margin-top: 18px;
   padding-top: 14px;
-  border-top: 1px solid rgba(196, 210, 234, 0.72);
+  border-top: 1px solid var(--theme-divider, rgba(196, 210, 234, 0.72));
 }
 
 .workspace-shell .sidebar-people {
@@ -1451,7 +1467,7 @@ async function leave() {
 .workspace-shell .sidebar-bottom {
   margin-top: auto;
   padding-top: 12px;
-  border-top: 1px solid rgba(188, 200, 232, 0.58);
+  border-top: 1px solid var(--theme-divider, rgba(188, 200, 232, 0.58));
   display: grid;
   gap: 2px;
 }
@@ -1591,7 +1607,7 @@ async function leave() {
 .sidebar-resizer:focus-visible::after,
 .workspace-shell.is-resizing .sidebar-resizer::after {
   width: 3px;
-  background: #5b7fe0;
+  background: var(--theme-accent, #5b7fe0);
 }
 
 .sidebar-resizer:focus-visible {
@@ -1617,13 +1633,13 @@ async function leave() {
 /* Large rounded main workspace surface */
 .workspace-shell .app-main {
   border-radius: 20px;
-  border: 1px solid #dce5f3;
+  border: 1px solid var(--theme-border, #dce5f3);
   background: #ffffff;
   box-shadow: 0 6px 28px rgba(23, 38, 80, 0.055);
   overflow-y: auto;
   overflow-x: hidden;
   scrollbar-width: thin;
-  scrollbar-color: #cbd7ea transparent;
+  scrollbar-color: var(--theme-border-strong, #cbd7ea) transparent;
 }
 
 /* Compact, aligned top navigation */
@@ -1673,8 +1689,8 @@ async function leave() {
   gap: 6px;
   padding: 4px 10px;
   border-radius: 999px;
-  background: #f2f5fc;
-  border: 1px solid #e2e9f6;
+  background: var(--theme-accent-soft, #f2f5fc);
+  border: 1px solid var(--theme-border, #e2e9f6);
   color: #4c6084;
   font-size: 11.5px;
   font-weight: 500;
@@ -1709,18 +1725,18 @@ async function leave() {
   align-items: center;
   gap: 7px;
   padding: 3px 10px 3px 4px;
-  border: 1px solid #e2e9f6;
+  border: 1px solid var(--theme-border, #e2e9f6);
   border-radius: 999px;
-  background: #f8fafe;
-  color: #1b2d58;
+  background: var(--theme-accent-soft, #f8fafe);
+  color: var(--theme-ink, #1b2d58);
   font-size: 12.5px;
   font-weight: 600;
   transition: background 150ms ease, border-color 150ms ease;
 }
 
 .topbar-account-btn:hover {
-  background: #eef3fc;
-  border-color: #cfdcf2;
+  background: var(--theme-accent-soft-hover, #eef3fc);
+  border-color: var(--theme-border-strong, #cfdcf2);
 }
 
 .topbar-account-btn .account-avatar {
@@ -1728,8 +1744,8 @@ async function leave() {
   height: 26px;
   border-radius: 50%;
   border: 0;
-  background: linear-gradient(135deg, #d7e4fc, #e6ddfc);
-  color: #213770;
+  background: var(--theme-avatar-bg, linear-gradient(135deg, #d7e4fc, #e6ddfc));
+  color: var(--theme-primary, #213770);
   font-size: 10.5px;
   font-weight: 700;
   display: grid;
@@ -1772,7 +1788,7 @@ async function leave() {
 .profile-popover-links a {
   font-size: 13px;
   font-weight: 600;
-  color: #2f55c7;
+  color: var(--theme-accent, #2f55c7);
 }
 
 .workspace-shell main {
@@ -1806,10 +1822,7 @@ async function leave() {
     padding: 18px 14px;
     align-items: stretch;
     border-radius: 0 20px 20px 0;
-    background:
-      radial-gradient(ellipse 260px 44% at 12% 10%, rgba(98, 150, 255, 0.28), transparent 72%),
-      radial-gradient(ellipse 250px 46% at 90% 78%, rgba(149, 100, 246, 0.22), transparent 72%),
-      linear-gradient(178deg, #edf2ff 0%, #f1eeff 48%, #eef3ff 100%);
+    background: var(--theme-mobile-sidebar-bg);
     box-shadow: 0 18px 50px rgba(23, 38, 80, 0.18);
   }
 
