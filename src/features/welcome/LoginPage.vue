@@ -44,6 +44,9 @@ const redirectTo = () => window.location.origin + window.location.pathname + '#/
 // Keep the existing planned-project / first-project entry behavior.
 function entryRoute() {
   const store = useProjectStore()
+  if (!isDemoMode) {
+    return store.projects.length > 0 ? '/dashboard' : '/setup?create=1'
+  }
   return (store.overviewStages[store.selected] || (store.project?.onboarded ? 'dashboard' : 'setup')) === 'setup' ? '/setup?create=1' : '/dashboard'
 }
 
@@ -68,8 +71,13 @@ async function submit() {
     const result = await submitLogin(supabase, mode.value, { email: email.value, password: password.value, redirectTo: redirectTo() })
     password.value = ''
     if (result.session?.user) {
+      const store = useProjectStore()
       auth.user = result.session.user
-      useProjectStore().displayName = auth.displayName
+      auth.ready = true
+      store.displayName = auth.displayName
+      if (!isDemoMode) {
+        try { await store.loadWorkspace() } catch { /* Enter workspace even if initial fetch fails */ }
+      }
       await router.push(entryRoute())
     } else {
       notice.value = result.message

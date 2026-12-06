@@ -127,7 +127,7 @@ async function extractSchedule() {
       date: /^\d{4}-\d{2}-\d{2}$/.test(e.date) ? e.date : props.selected,
       start: /^\d{2}:\d{2}$/.test(e.start) ? e.start : '09:00',
       end: /^\d{2}:\d{2}$/.test(e.end) ? e.end : '10:00',
-      kind: ['busy', 'team', 'focus', 'deadline'].includes(e.kind) ? e.kind : 'busy'
+      kind: ['busy', 'team', 'personal', 'deadline'].includes(e.kind) ? e.kind : 'busy'
     }))
     checkedEvents.value = extractedEvents.value.map((_, i) => i)
     if (!extractedEvents.value.length) extractError.value = result.reply || 'No classes were detected. Try a clearer screenshot.'

@@ -65,14 +65,14 @@ const days = computed(() => Array.from({ length: 7 }, (_, i) => shiftDay(weekSta
 const labels = [
   { id: 'all', name: 'All' },
   { id: 'team', name: 'Meetings' },
-  { id: 'focus', name: 'Focus' },
+  { id: 'personal', name: 'Personal' },
   { id: 'deadline', name: 'Milestones' }
 ]
 const kindLabels = {
   team: 'Meeting',
-  focus: 'Focus',
-  deadline: 'Milestone',
-  personal: 'Personal'
+  personal: 'Personal',
+  focus: 'Personal',
+  deadline: 'Milestone'
 }
 const hours = Array.from({ length: 10 }, (_, i) => i + 8)
 
@@ -213,8 +213,10 @@ const range = computed(
   () => `${format(days.value[0], { month: 'short', day: 'numeric' })} – ${format(days.value[6], { month: 'short', day: 'numeric' })}`
 )
 
+const roster = computed(() => (s.teamWithInvites?.length ? s.teamWithInvites : s.members))
+
 const teamLoad = computed(() =>
-  s.members.map((m) => ({
+  roster.value.map((m) => ({
     ...m,
     assigned: s.projectTasks.filter((t) => t.owner === m.name).length,
     done: s.projectTasks.filter((t) => t.owner === m.name && t.status === 'Done').length
@@ -397,7 +399,8 @@ const priorityClass = (p) =>
       <label>
         Owner
         <select v-model="formOwner">
-          <option v-for="m in s.members" :key="m.name" :value="m.name">{{ m.name }}</option>
+          <option v-if="!roster.length" :value="currentUserName">{{ currentUserName }}</option>
+          <option v-for="m in roster" :key="m.name" :value="m.name">{{ m.name }}</option>
         </select>
       </label>
       <label>
@@ -907,7 +910,7 @@ const priorityClass = (p) =>
       <header class="contrib-head">
         <div class="contrib-head-left">
           <h2>Team contributions</h2>
-          <span class="team-count-meta">{{ s.members.length }} {{ s.members.length === 1 ? 'member' : 'members' }}</span>
+          <span class="team-count-meta">{{ roster.length }} {{ roster.length === 1 ? 'member' : 'members' }}</span>
           <span
             class="team-info-tip"
             tabindex="0"

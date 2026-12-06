@@ -21,7 +21,7 @@ test('plans work blocks before the deadline avoiding busy calendar slots', () =>
   // 3h -> one 2h block + one 1h block on Dec 1 (free) or Dec 2 after the busy slot
   assert.equal(planned.reduce((sum, e) => sum + (Number(e.end.slice(0, 2)) * 60 + Number(e.end.slice(3))) - (Number(e.start.slice(0, 2)) * 60 + Number(e.start.slice(3))), 0), 180)
   assert.ok(planned.every(e => e.date <= '2026-12-03'))
-  assert.ok(planned.every(e => e.kind === 'focus'))
+  assert.ok(planned.every(e => e.kind === 'personal'))
   // no overlap with the busy 09:00-11:00 class on Dec 2
   const onBusyDay = planned.filter(e => e.date === '2026-12-02')
   assert.ok(onBusyDay.every(e => e.start >= '11:00' || e.end <= '09:00'))

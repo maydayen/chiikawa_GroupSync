@@ -1333,8 +1333,9 @@
   background: #94a3b8;
 }
 
-.overview-page .day-dot.team { background: #38bdf8; }
-.overview-page .day-dot.focus { background: #a855f7; }
+.overview-page .day-dot.team { background: #8b5cf6; }
+.overview-page .day-dot.personal,
+.overview-page .day-dot.focus { background: #38bdf8; }
 .overview-page .day-dot.deadline { background: #f59e0b; }
 
 .overview-page .compact-day-btn.selected .day-dot {
@@ -1415,19 +1416,16 @@
 }
 
 .overview-page .overview-agenda-item.team {
-  background: #e0f2fe;
+  background: #eee8f9;
 }
 
+.overview-page .overview-agenda-item.personal,
 .overview-page .overview-agenda-item.focus {
-  background: #f3e8ff;
+  background: rgba(224, 242, 254, 0.85);
 }
 
 .overview-page .overview-agenda-item.deadline {
   background: #fef3c7;
-}
-
-.overview-page .overview-agenda-item.personal {
-  background: #f1f5f9;
 }
 
 .overview-page .overview-agenda-item:hover {
@@ -1593,10 +1591,10 @@
   z-index: 2;
 }
 
-.overview-page .preview-event.team { background: #e0f2fe; color: #0c4a6e; }
-.overview-page .preview-event.focus { background: #f3e8ff; color: #581c87; }
+.overview-page .preview-event.team { background: #eee8f9; color: #581c87; }
+.overview-page .preview-event.personal,
+.overview-page .preview-event.focus { background: rgba(224, 242, 254, 0.85); border-color: #bae6fd; color: #0c4a6e; }
 .overview-page .preview-event.deadline { background: #fef3c7; color: #78350f; }
-.overview-page .preview-event.personal { background: #f1f5f9; color: #334155; }
 
 .overview-page .preview-event strong {
   font-size: 11px;

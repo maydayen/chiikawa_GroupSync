@@ -38,12 +38,17 @@ const emailInput = ref('')
 const emailError = ref('')
 
 const EXTRA_COLORS = ['#7c8ea6', '#947e9e', '#6a8f7b', '#b58863', '#5f8596', '#8f7b72', '#7185a8', '#a68378']
-const BASE_MEMBERS = [
-  { name: 'You', initials: 'YL', color: '#5c79a4' },
-  { name: 'Amelia', initials: 'AT', color: '#9a85b6' },
-  { name: 'Marcus', initials: 'ML', color: '#629a91' },
-  { name: 'Sarah', initials: 'SK', color: '#c69a5c' }
-]
+// Real signed-in user + invited Gmail addresses; no hardcoded demo teammates.
+const realMembers = computed(() => {
+  const email = auth.user?.email || ''
+  const name = auth.displayName || (email ? email.split('@')[0] : 'You')
+  const initials = (name.slice(0, 2) || 'YO').toUpperCase()
+  return [{ name, initials, color: '#25316D', email }]
+})
+function initialsForEmail(email) {
+  const handle = String(email || '').split('@')[0] || ''
+  return (handle.slice(0, 2) || '??').toUpperCase()
+}
 const QUICK_SIZES = [2, 3, 4, 5, 6]
 
 const fileName = ref('')
@@ -62,16 +67,20 @@ const MAX_FILE_BYTES = 6 * 1024 * 1024
 const hasDocument = computed(() => Boolean(fileName.value || pastedText.value.trim()))
 const canContinue = computed(() => (mode.value === 'edit' || projectName.value.trim()) && hasDocument.value)
 const previewMembers = computed(() => {
-  const n = teamSize.value
-  return Array.from({ length: n }, (_, i) => {
-    if (i < BASE_MEMBERS.length) return { ...BASE_MEMBERS[i] }
-    const num = i + 1
-    return {
-      name: `Member ${num}`,
-      initials: `M${num}`,
-      color: EXTRA_COLORS[(i - BASE_MEMBERS.length) % EXTRA_COLORS.length]
-    }
-  })
+  const invited = pendingEmails.value.map((email) => ({
+    name: email,
+    initials: initialsForEmail(email),
+    color: EXTRA_COLORS[(email.length + 2) % EXTRA_COLORS.length],
+    invited: true
+  }))
+  const known = [...realMembers.value, ...invited]
+  const n = Math.max(teamSize.value, known.length)
+  const rest = Array.from({ length: Math.max(0, n - known.length) }, (_, i) => ({
+    name: `Member ${known.length + i + 1}`,
+    initials: `M${known.length + i + 1}`,
+    color: EXTRA_COLORS[i % EXTRA_COLORS.length]
+  }))
+  return [...known, ...rest]
 })
 
 function addEmail() {
@@ -198,7 +207,7 @@ async function continueToAnalysis() {
         return
       }
     }
-    router.push('/analysis')
+    router.push({ path: '/distribution', query: { stage: 'analysis' } })
   } finally {
     saving.value = false
   }

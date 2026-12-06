@@ -28,7 +28,7 @@ async function loadSignals(){
  signalsLoading.value=true;signalsError.value='';alerts.value=[];nudgeText.value='';nudgeFor.value=null
  try{
   const result=await fetchProjectSignals({
-   tasks:s.projectTasks,members:s.members,expenses:s.projectExpenses,
+   tasks:s.projectTasks,members:s.teamWithInvites,expenses:s.projectExpenses,
    budget:s.project.budget,events:calendar.events.filter(e=>e.project===s.selected),
    due:s.project.due,today:s.today
   })
@@ -73,12 +73,12 @@ async function runQuick(action){
   if(action==='breakdown'){
    const source=(s.contributionDoc?.content||'').trim()
    if(!source&&!s.contributionDoc?.fileBase64){router.push('/setup');return}
-   const result=await refineTasksInConversation({message:'Break this assignment into tasks and assign them across the team.',currentTasks:[],members:s.members,projectName:s.project.name,today:s.today,rubricText:source,documentText:source,fileName:s.contributionDoc?.fileName||'',fileMimeType:s.contributionDoc?.fileMimeType||'',fileBase64:s.contributionDoc?.fileBase64||''})
+   const result=await refineTasksInConversation({message:'Break this assignment into tasks and assign them across the team.',currentTasks:[],members:s.teamWithInvites,projectName:s.project.name,today:s.today,rubricText:source,documentText:source,fileName:s.contributionDoc?.fileName||'',fileMimeType:s.contributionDoc?.fileMimeType||'',fileBase64:s.contributionDoc?.fileBase64||''})
    s.distributedTasks=result.tasks;s.analysisInteractionId=result.interactionId
    quickResult.value=result.reply
    router.push('/analysis')
   }else if(action==='summary'){
-   const result=await requestProgressSummary({tasks:s.projectTasks,members:s.members,expenses:s.projectExpenses,budget:s.project.budget,projectName:s.project.name,today:s.today})
+   const result=await requestProgressSummary({tasks:s.projectTasks,members:s.teamWithInvites,expenses:s.projectExpenses,budget:s.project.budget,projectName:s.project.name,today:s.today})
    quickResult.value=result.reply
   }else if(action==='meeting'){
    proposedSlots.value=findFreeSlots()
@@ -126,7 +126,7 @@ const reportLoading=ref(false),reportError=ref(''),overallReport=ref(null)
 function buildMemberDistributionRows(){
  const ghMap=Object.fromEntries(githubStore.memberStats.map(m=>[m.memberName,m]))
  const gdMap=Object.fromEntries(gdocsStore.memberStats.map(m=>[m.memberName,m]))
- return s.members.map(m=>{
+ return s.teamWithInvites.map(m=>{
   const tasks=s.projectTasks.filter(t=>t.owner===m.name)
   const completed=tasks.filter(t=>t.status==='Done').length
   const overdueCount=tasks.filter(t=>t.status!=='Done'&&t.due&&t.due<s.today).length
@@ -508,7 +508,7 @@ function exportReport(format){
     <div class="progress-meter" role="progressbar" :aria-valuenow="githubStore.completionPercent" aria-valuemin="0" aria-valuemax="100" aria-label="GitHub project completion percentage">
      <i :style="{width:githubStore.completionPercent+'%'}"></i>
     </div>
-    <button type="button" class="button secondary progress-detail-btn" @click="selectSection('github')">
+    <button v-if="githubStore.current.uploadedLinks.length || githubStore.current.repository" type="button" class="button secondary progress-detail-btn" @click="selectSection('github')">
      Open GitHub details
      <Icon name="ArrowRight" :size="15"/>
     </button>
@@ -528,7 +528,7 @@ function exportReport(format){
     <div class="progress-meter" role="progressbar" :aria-valuenow="gdocsStore.completionPercent" aria-valuemin="0" aria-valuemax="100" aria-label="Google Docs project completion percentage">
      <i :style="{width:gdocsStore.completionPercent+'%'}"></i>
     </div>
-   <button type="button" class="button secondary progress-detail-btn" @click="selectSection('docs')">
+   <button v-if="gdocsStore.current.uploadedLinks.length || gdocsStore.current.documents.length" type="button" class="button secondary progress-detail-btn" @click="selectSection('docs')">
     Open Google Docs details
     <Icon name="ArrowRight" :size="15"/>
    </button>

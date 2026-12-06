@@ -235,3 +235,22 @@ create policy "responses write" on public.meeting_responses for all to authentic
 alter publication supabase_realtime add table public.availability;
 alter publication supabase_realtime add table public.meetings;
 alter publication supabase_realtime add table public.meeting_responses;
+
+-- ===== Ensure PostgREST can join project_members -> profiles (fixes PGRST200) =====
+-- The embedded select 'profiles!inner(...)' requires a resolvable relationship.
+-- If migration-shared ran before profiles existed, this FK is missing; add it and reload the schema cache.
+alter table public.project_members
+  drop constraint if exists project_members_user_id_fkey_profiles;
+do $$
+begin
+  if not exists (
+    select 1 from pg_constraint
+    where conname = 'project_members_user_id_profiles_fkey'
+      and conrelid = 'public.project_members'::regclass
+  ) then
+    alter table public.project_members
+      add constraint project_members_user_id_profiles_fkey
+      foreign key (user_id) references public.profiles(id) on delete cascade;
+  end if;
+end $$;
+notify pgrst, 'reload schema';
