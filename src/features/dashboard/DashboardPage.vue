@@ -11,6 +11,7 @@ import { shiftDay, weekStart, parseDay, minutes, layoutEvents } from '../meeting
 import { computeStatusDistribution, computeBudgetSummary } from './overviewMetrics'
 import Icon from '../../components/Icon.vue'
 import Otter from '../../components/Otter.vue'
+import AppSelect from '../../components/AppSelect.vue'
 import OverviewStatusMenu from './OverviewStatusMenu.vue'
 import './overview.css'
 
@@ -459,10 +460,7 @@ const priorityClass = (p) =>
       </label>
       <label>
         Owner
-        <select v-model="formOwner">
-          <option v-if="!roster.length" :value="currentUserName">{{ currentUserName }}</option>
-          <option v-for="m in roster" :key="m.name" :value="m.name">{{ m.name }}</option>
-        </select>
+        <AppSelect v-model="formOwner" label="Owner" :options="roster.length ? roster.map((m) => ({ value: m.name, label: m.name })) : [{ value: currentUserName, label: currentUserName }]" fullWidth />
       </label>
       <label>
         Due date
@@ -470,11 +468,7 @@ const priorityClass = (p) =>
       </label>
       <label>
         Priority
-        <select v-model="formPriority">
-          <option>Low</option>
-          <option>Medium</option>
-          <option>High</option>
-        </select>
+        <AppSelect v-model="formPriority" label="Priority" :options="['Low', 'Medium', 'High']" fullWidth />
       </label>
       <div class="form-actions quick-form-actions">
         <button

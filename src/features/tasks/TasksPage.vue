@@ -1,6 +1,7 @@
 <script setup>
 import { ref, computed, nextTick } from 'vue'
 import { useProjectStore } from '../../stores/project'
+import AppSelect from '../../components/AppSelect.vue'
 import { useGithubStore } from '../../stores/github'
 import { useGdocsStore } from '../../stores/gdocs'
 import { taskCodeFor } from '../../stores/githubAnalytics'
@@ -360,17 +361,9 @@ function resetForm() {
       </div>
 
       <div class="cu-actions">
-        <select v-model="ownerFilter" class="cu-pill-select" aria-label="Filter by owner">
-          <option value="All">Filter: All owners</option>
-          <option value="You">Owner: You (Me)</option>
-          <option v-for="m in s.members" :key="m.name" :value="m.name">Owner: {{ m.name }}</option>
-        </select>
+        <AppSelect v-model="ownerFilter" aria-label="Filter by owner" compact :options="[{ value: 'All', label: 'Filter: All owners' }, { value: 'You', label: 'Owner: You (Me)' }, ...s.members.map((m) => ({ value: m.name, label: 'Owner: ' + m.name }))]" />
 
-        <select v-model="sortBy" class="cu-pill-select" aria-label="Sort tasks">
-          <option value="due">Sort: Due date</option>
-          <option value="priority">Sort: Priority</option>
-          <option value="tag">Sort: Tag</option>
-        </select>
+        <AppSelect v-model="sortBy" aria-label="Sort tasks" compact :options="[{ value: 'due', label: 'Sort: Due date' }, { value: 'priority', label: 'Sort: Priority' }, { value: 'tag', label: 'Sort: Tag' }]" />
       </div>
     </div>
 
@@ -382,26 +375,15 @@ function resetForm() {
       </label>
       <label>
         Owner
-        <select v-model="owner">
-          <option v-for="m in s.members" :key="m.name" :value="m.name">{{ m.name }}</option>
-        </select>
+        <AppSelect v-model="owner" label="Owner" :options="s.members.map((m) => ({ value: m.name, label: m.name }))" fullWidth />
       </label>
       <label>
         Status
-        <select v-model="statusInput">
-          <option value="To do">To Do</option>
-          <option value="In progress">In Progress</option>
-          <option value="Review">Review</option>
-          <option value="Done">Complete</option>
-        </select>
+        <AppSelect v-model="statusInput" label="Status" :options="[{ value: 'To do', label: 'To Do' }, { value: 'In progress', label: 'In Progress' }, { value: 'Review', label: 'Review' }, { value: 'Done', label: 'Complete' }]" fullWidth />
       </label>
       <label>
         Priority
-        <select v-model="priority">
-          <option>Low</option>
-          <option>Medium</option>
-          <option>High</option>
-        </select>
+        <AppSelect v-model="priority" label="Priority" :options="['Low', 'Medium', 'High']" fullWidth />
       </label>
       <label>
         Due date

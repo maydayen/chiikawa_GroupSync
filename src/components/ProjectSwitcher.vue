@@ -171,7 +171,7 @@ onBeforeUnmount(() => {
       aria-haspopup="menu"
       :aria-expanded="open"
       aria-controls="synkita-project-menu"
-      :aria-label="collapsed ? `Switch project: ${activeProject?.name || 'No project yet'}` : `Active project ${activeProject?.name || 'No project yet'}. Open project switcher`"
+      :aria-label="collapsed ? `Switch project: ${activeProject?.name || 'Create a workspace'}` : `Active project ${activeProject?.name || 'No project yet'}. Open project switcher`"
       :title="collapsed && !open ? activeProject?.name || 'No project yet' : undefined"
       @click="toggleMenu"
       @keydown="onTriggerKeydown"
@@ -185,7 +185,7 @@ onBeforeUnmount(() => {
       </span>
       <span v-if="!collapsed" class="ps-copy">
         <strong class="ps-name">{{ activeProject?.name || 'No project yet' }}</strong>
-        <small class="ps-meta">{{ (activeProject?.course || 'Workspace').split(' · ')[0] || 'Workspace' }} · Team space</small>
+        <small class="ps-meta">{{ activeProject?.name ? (activeProject.course || 'Workspace').split(' · ')[0] + ' · Team space' : 'Create a workspace' }}</small>
       </span>
       <ChevronDown v-if="!collapsed" class="ps-chevron" :class="{ rotated: open }" :size="15" :stroke-width="2" aria-hidden="true" />
     </button>
@@ -205,7 +205,13 @@ onBeforeUnmount(() => {
           <div class="ps-menu-heading">Switch project</div>
 
           <div class="ps-list">
-            <div v-if="!projects.length" class="ps-empty">No project yet</div>
+            <div v-if="!projects.length" class="ps-empty">
+             <span class="ps-empty-icon" aria-hidden="true"><Sprout :size="15" :stroke-width="1.9" /></span>
+             <span class="ps-empty-copy">
+               <span class="ps-empty-title">No project yet</span>
+               <span class="ps-empty-desc">Create a workspace to get started</span>
+             </span>
+           </div>
             <button
               v-for="project in projects"
               :key="project.id"
@@ -459,6 +465,46 @@ onBeforeUnmount(() => {
 .ps-item.active .ps-item-icon {
   background: #dce7ff;
   color: #2b4db5;
+}
+
+.ps-empty {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: rgba(96, 125, 224, 0.07);
+  cursor: default;
+}
+
+.ps-empty-icon {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  background: linear-gradient(145deg, #e4edff, #ebe4ff);
+  color: #3652ab;
+  flex-shrink: 0;
+}
+
+.ps-empty-copy {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.ps-empty-title {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #172650;
+  line-height: 1.35;
+}
+
+.ps-empty-desc {
+  font-size: 11px;
+  color: #758087;
+  line-height: 1.35;
 }
 
 .ps-item-copy {
