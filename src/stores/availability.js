@@ -84,6 +84,10 @@ export const useAvailabilityStore = defineStore('availability', {
     replaceFromServer(projectId, rows) {
       this.rows = this.rows.filter((r) => r.project !== projectId)
       this.rows.push(...rows.map(rowFromDb))
+    },
+    resetForSession() {
+      this.rows = []
+      this.loading = false
     }
   }
 })

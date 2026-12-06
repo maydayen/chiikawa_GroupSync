@@ -603,6 +603,16 @@ export const useGithubStore = defineStore('github', {
       } finally {
         this.reportLoading = false
       }
+    },
+    resetForSession() {
+      this.accountConnected = false
+      this.accountUser = null
+      this.accountError = ''
+      this.accessibleRepos = []
+      this.summaryError = ''
+      this.aiError = ''
+      this.reportError = ''
+      this.byProject = {}
     }
   }
 })

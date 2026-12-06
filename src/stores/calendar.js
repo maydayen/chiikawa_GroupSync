@@ -41,12 +41,12 @@ function isUuid(val) {
 
 export const useCalendarStore=defineStore('calendar',{
  state:()=>({
-  events:[
+  events: isDemoMode ? [
    {id:'kickoff',project:'campus',title:'Weekly team check-in',date:demoDay(1),start:'09:00',end:'10:00',kind:'team',location:'Library · Room 2',note:'Share progress and decide the next step.'},
    {id:'focus',project:'campus',title:'Research & writing',date:demoDay(1),start:'10:30',end:'12:00',kind:'personal',location:'',note:'A quiet block to bring the report together.'},
    {id:'review',project:'campus',title:'Design review',date:demoDay(2),start:'14:00',end:'15:00',kind:'team',location:'Studio 4',note:'Review the presentation with the team.'},
    {id:'milestone',project:'campus',title:'First draft milestone',date:demoDay(7),start:'11:00',end:'11:30',kind:'deadline',location:'',note:'Share a draft for team feedback.'}
-  ],
+  ] : [],
   taskEventLinks: readStorageJson(TASK_LINKS_KEY),
   localEventColors: readStorageJson(EVENT_COLORS_KEY)
  }),
@@ -299,6 +299,11 @@ export const useCalendarStore=defineStore('calendar',{
       const target = this.events.find((e) => e.id === eventId)
       if (target) target.sourceTaskId = String(taskId)
     }
+  },
+  resetForSession() {
+    this.events = []
+    this.taskEventLinks = {}
+    this.localEventColors = {}
   }
  }
 })

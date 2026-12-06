@@ -529,15 +529,23 @@ async function confirmRemoveMember(member) {
   if (ok) store.notify(`Removed ${member.name} from "${ws.name}".`)
 }
 
-// Signed-in users load the team's shared content on mount and right after login.
+// Signed-in users load ONLY their authorized shared workspace on mount, login, or account switch.
 let workspaceLoadedFor = null
 async function syncSharedWorkspace() {
-  if (isDemoMode || !auth.isSignedIn || !auth.user?.id) {
-    if (!auth.isSignedIn) workspaceLoadedFor = null
+  if (isDemoMode) return
+  const uid = auth.user?.id || null
+  if (!auth.isSignedIn || !uid) {
+    if (workspaceLoadedFor !== null) {
+      workspaceLoadedFor = null
+      await store.clearSessionState()
+    }
     return
   }
-  if (store.loadingShared || workspaceLoadedFor === auth.user.id) return
-  workspaceLoadedFor = auth.user.id
+  if (workspaceLoadedFor && workspaceLoadedFor !== uid) {
+    await store.clearSessionState()
+  }
+  if (store.loadingShared || workspaceLoadedFor === uid) return
+  workspaceLoadedFor = uid
   await store.loadWorkspace()
 }
 
@@ -545,10 +553,10 @@ onMounted(async () => {
   window.addEventListener('pointerdown', onDocumentPointerDown)
   if (!auth.ready && !isDemoMode) await auth.init()
   await syncSharedWorkspace()
-  if (!store.workspacesLoaded) await store.loadTeamWorkspaces()
+  if (isDemoMode && !store.workspacesLoaded) await store.loadTeamWorkspaces()
 })
 
-watch(() => auth.isSignedIn, () => {
+watch(() => auth.user?.id || null, () => {
   syncSharedWorkspace()
 })
 
@@ -580,7 +588,12 @@ async function leave() {
   endDemoSession()
   store.leaveDemoWorkspace()
   profile.value = false
-  store.unsubscribeRealtime()
+  workspaceLoadedFor = null
+  if (!isDemoMode) {
+    await store.clearSessionState()
+  } else {
+    store.unsubscribeRealtime()
+  }
   router.push('/')
 }
 </script>

@@ -1,7 +1,7 @@
 import { todayKey } from '../src/utils/dateTime.js'
 import crypto from 'node:crypto'
 import { createClient } from '@supabase/supabase-js'
-import { createChatCompletionWithFallback, createIlmuEmbedding, getServerApiKey, parseJsonResponse } from './ilmu.js'
+import { createChatCompletionWithFallback, createIlmuEmbedding, getServerApiKey, HttpError, parseJsonResponse } from './ilmu.js'
 
 const PGVECTOR_DIMS = 768
 
@@ -127,8 +127,17 @@ export async function fetchLiveProjectSnapshot({
   }
 
   // Live RLS-enforced Supabase queries: verifies project access and reads up-to-date numerical data.
+  let verifiedUserId = ''
+  if (typeof supabaseClient.auth?.getUser === 'function') {
+    const { data: authData, error: authErr } = await supabaseClient.auth.getUser()
+    verifiedUserId = authData?.user?.id || ''
+    if (authErr || !verifiedUserId) {
+      throw new HttpError(401, 'You must be signed in to access this project.')
+    }
+  }
+
   const [projRes, memRes, taskRes, expRes, evtRes, availRes, mtgRes] = await Promise.all([
-    supabaseClient.from('projects').select('id,name,course,due_date,budget,currency').eq('id', projectId).maybeSingle(),
+    supabaseClient.from('projects').select('id,name,course,due_date,budget,currency,owner_id').eq('id', projectId).maybeSingle(),
     supabaseClient.from('project_members').select('user_id,role,title_role,skills').eq('project_id', projectId),
     supabaseClient.from('tasks').select('id,title,assignee_id,due_date,status,priority,created_at,updated_at').eq('project_id', projectId).order('created_at', { ascending: true }),
     supabaseClient.from('expenses').select('id,description,amount,spent_on,paid_by').eq('project_id', projectId).order('spent_on'),
@@ -138,8 +147,18 @@ export async function fetchLiveProjectSnapshot({
   ])
 
   if (projRes.error || !projRes.data) {
-    // Fall back only if row isn't visible or DB isn't configured; never expose another project's data.
+    if (verifiedUserId) {
+      throw new HttpError(403, 'You do not have permission to access this project.')
+    }
     return { ...base, dataSource: 'workspace_session' }
+  }
+
+  if (verifiedUserId) {
+    const isOwner = Boolean(projRes.data.owner_id && String(projRes.data.owner_id) === verifiedUserId)
+    const isMember = Array.isArray(memRes.data) && memRes.data.some((m) => String(m.user_id) === verifiedUserId)
+    if (!isOwner && !isMember) {
+      throw new HttpError(403, 'You do not have permission to access this project.')
+    }
   }
 
   const userIds = (memRes.data || []).map(m => m.user_id).filter(Boolean)

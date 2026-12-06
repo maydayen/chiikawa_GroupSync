@@ -12,6 +12,12 @@ import {
   taskToDb, taskFromDb, expenseToDb, expenseFromDb,
   colorForUser, initialsFor, initialsForEmail, normalizeEmail
 } from './supabaseMaps.js'
+import {
+  filterAuthorizedProjects,
+  filterAuthorizedWorkspaces,
+  hasProjectMembership,
+  clearAccountStorageCaches
+} from './workspaceAuth.js'
 
 const BASE_MEMBERS = [
   { name: 'You', initials: 'YL', color: '#5c79a4' },
@@ -41,21 +47,34 @@ function dbError(action) {
 const TEAM_WORKSPACES_KEY = 'synkita:team-workspaces'
 const SELECTED_PROJECT_KEY = 'synkita:selected-project'
 
-function loadSelectedProject() {
+function selectedProjectKey(scope = '') {
+  return scope ? `${SELECTED_PROJECT_KEY}:${scope}` : SELECTED_PROJECT_KEY
+}
+
+function loadSelectedProject(scope = '') {
   if (typeof window === 'undefined') return ''
   try {
-    return window.localStorage.getItem(SELECTED_PROJECT_KEY) || ''
+    return window.localStorage.getItem(selectedProjectKey(scope)) || ''
   } catch {
     return ''
   }
 }
 
-function saveSelectedProject(id) {
+function saveSelectedProject(id, scope = '') {
   if (typeof window === 'undefined' || !id) return
   try {
-    window.localStorage.setItem(SELECTED_PROJECT_KEY, String(id))
+    window.localStorage.setItem(selectedProjectKey(scope), String(id))
   } catch {
     // Ignore storage quota errors
+  }
+}
+
+function clearSelectedProject(scope = '') {
+  if (typeof window === 'undefined') return
+  try {
+    window.localStorage.removeItem(selectedProjectKey(scope))
+  } catch {
+    // Ignore storage errors
   }
 }
 
@@ -142,11 +161,11 @@ function createDefaultDemoWorkspaces() {
 export const useProjectStore = defineStore('project', {
   state: () => ({
     displayName: '',
-    selected: 'new-project',
+    selected: isDemoMode ? 'new-project' : '',
     // Onboarding stage tracked PER PROJECT: seeded projects open straight on
     // the dashboard; only newly created ones start in setup.
-    overviewStages: { 'new-project': 'setup', campus: 'dashboard', studio: 'dashboard' },
-    overviewStage: 'setup',
+    overviewStages: isDemoMode ? { 'new-project': 'setup', campus: 'dashboard', studio: 'dashboard' } : {},
+    overviewStage: isDemoMode ? 'setup' : 'dashboard',
     teamSize: 4,
     contributionDoc: { fileName: '', fileSize: 0, fileMimeType: '', fileBase64: '', content: '' },
     analysisMessages: [],
@@ -156,35 +175,43 @@ export const useProjectStore = defineStore('project', {
     members: [],
     invites: [],
     contexts: {},
-    projects: [
-      { id: 'new-project', name: 'My project', course: 'Custom project', due: 'TBD', budget: 0, status: 'To do', onboarded: false },
-      { id: 'campus', demo: true, onboarded: true, name: 'Sustainable Campus', course: 'ENV302 · Group assignment', due: demoDay(7), budget: 500, status: 'To do' },
-      { id: 'studio', demo: true, onboarded: true, name: 'Design Studio', course: 'DES201 · Team project', due: demoDay(14), budget: 200, status: 'In progress' }
-    ],    tasks: [
-      { id: 1, project: 'campus', title: 'Complete student survey analysis', owner: 'Amelia', due: demoDay(-1), status: 'In progress', priority: 'High' },
-      { id: 2, project: 'campus', title: 'Design the final presentation', owner: 'You', due: demoDay(2), status: 'In progress', priority: 'High' },
-      { id: 3, project: 'campus', title: 'Write sustainability recommendations', owner: 'Marcus', due: demoDay(3), status: 'To do', priority: 'Medium' },
-      { id: 4, project: 'campus', title: 'Review report against the rubric', owner: 'Sarah', due: demoDay(5), status: 'Review', priority: 'Medium' },
-      ...['Research campus energy use', 'Draft the project proposal', 'Collect student responses', 'Outline the final report', 'Compare case studies', 'Define project objectives'].map((title, i) => ({
-        id: i + 5,
-        project: 'campus',
-        title,
-        owner: ['You', 'Amelia', 'Marcus', 'Sarah'][i % 4],
-        due: demoDay(-3),
-        status: 'Done',
-        priority: 'Medium'
-      }))
-    ],
-    expenses: [
-      { id: 1, project: 'campus', name: 'Presentation materials', owner: 'You', amount: 48, date: demoDay(-3) },
-      { id: 2, project: 'campus', name: 'Survey printing', owner: 'Marcus', amount: 32, date: demoDay(-2) },
-      { id: 3, project: 'campus', name: 'Prototype supplies', owner: 'Sarah', amount: 105, date: demoDay(-1) }
-    ],
+    projects: isDemoMode
+      ? [
+          { id: 'new-project', name: 'My project', course: 'Custom project', due: 'TBD', budget: 0, status: 'To do', onboarded: false },
+          { id: 'campus', demo: true, onboarded: true, name: 'Sustainable Campus', course: 'ENV302 · Group assignment', due: demoDay(7), budget: 500, status: 'To do' },
+          { id: 'studio', demo: true, onboarded: true, name: 'Design Studio', course: 'DES201 · Team project', due: demoDay(14), budget: 200, status: 'In progress' }
+        ]
+      : [],
+    tasks: isDemoMode
+      ? [
+          { id: 1, project: 'campus', title: 'Complete student survey analysis', owner: 'Amelia', due: demoDay(-1), status: 'In progress', priority: 'High' },
+          { id: 2, project: 'campus', title: 'Design the final presentation', owner: 'You', due: demoDay(2), status: 'In progress', priority: 'High' },
+          { id: 3, project: 'campus', title: 'Write sustainability recommendations', owner: 'Marcus', due: demoDay(3), status: 'To do', priority: 'Medium' },
+          { id: 4, project: 'campus', title: 'Review report against the rubric', owner: 'Sarah', due: demoDay(5), status: 'Review', priority: 'Medium' },
+          ...['Research campus energy use', 'Draft the project proposal', 'Collect student responses', 'Outline the final report', 'Compare case studies', 'Define project objectives'].map((title, i) => ({
+            id: i + 5,
+            project: 'campus',
+            title,
+            owner: ['You', 'Amelia', 'Marcus', 'Sarah'][i % 4],
+            due: demoDay(-3),
+            status: 'Done',
+            priority: 'Medium'
+          }))
+        ]
+      : [],
+    expenses: isDemoMode
+      ? [
+          { id: 1, project: 'campus', name: 'Presentation materials', owner: 'You', amount: 48, date: demoDay(-3) },
+          { id: 2, project: 'campus', name: 'Survey printing', owner: 'Marcus', amount: 32, date: demoDay(-2) },
+          { id: 3, project: 'campus', name: 'Prototype supplies', owner: 'Sarah', amount: 105, date: demoDay(-1) }
+        ]
+      : [],
     meetings: [],
     teamWorkspaces: [],
     workspacesLoaded: false,
     teamWorkspacesTableMissing: false,
     loadingShared: false,
+    sharedLoadedFor: '',
     realtimeChannel: null,
     notice: '',
     notifications: [],
@@ -270,49 +297,159 @@ export const useProjectStore = defineStore('project', {
     },
 
     // ===== Shared-workspace loading =====
+    async clearSessionState({ clearStorage = true } = {}) {
+      this.unsubscribeRealtime()
+      this.selected = isDemoMode ? 'new-project' : ''
+      this.projects = []
+      this.members = []
+      this.invites = []
+      this.tasks = []
+      this.expenses = []
+      this.meetings = []
+      this.contexts = {}
+      this.overviewStages = {}
+      this.overviewStage = isDemoMode ? 'setup' : 'dashboard'
+      this.contributionDoc = { fileName: '', fileSize: 0, fileMimeType: '', fileBase64: '', content: '' }
+      this.analysisMessages = []
+      this.distributedTasks = []
+      this.analysisSummary = ''
+      this.analysisInteractionId = null
+      this.teamWorkspaces = []
+      this.workspacesLoaded = false
+      this.sharedLoadedFor = ''
+      this.notifications = []
+      this.assistantOpen = false
+      this.displayName = ''
+
+      useCalendarStore().resetForSession()
+      const [{ useAvailabilityStore }, { useMeetingsStore }, { useAskSyncyStore }] = await Promise.all([
+        import('./availability.js'),
+        import('./meetings.js'),
+        import('./askSyncy.js')
+      ])
+      useAvailabilityStore().resetForSession()
+      useMeetingsStore().resetForSession()
+      useAskSyncyStore().resetForSession()
+      try {
+        const [{ useGithubStore }, { useGdocsStore }] = await Promise.all([
+          import('./github.js'),
+          import('./gdocs.js')
+        ])
+        useGithubStore().resetForSession()
+        useGdocsStore().resetForSession()
+      } catch {
+        // Optional integration stores unavailable in bare Node test runtime
+      }
+
+      if (clearStorage) clearAccountStorageCaches()
+    },
+
     async loadWorkspace() {
       if (isDemoMode) {
         await this.loadTeamWorkspaces()
         return
       }
       const auth = useAuthStore()
-      if (!auth.user) return
+      const uid = auth.user?.id || ''
+      if (!uid) {
+        await this.clearSessionState({ clearStorage: false })
+        return
+      }
+      // Never retain in-memory data when switching between accounts in the same browser.
+      if (this.sharedLoadedFor && this.sharedLoadedFor !== uid) {
+        await this.clearSessionState({ clearStorage: true })
+      }
       this.loadingShared = true
+      let loadedSelected = false
       try {
         await this.loadProjects()
         if (this.projects.length) {
-          // Restore the project the user was last viewing (survives refresh);
-          // fall back to the first project only if it no longer exists.
-          const saved = loadSelectedProject()
+          // Restore the project this specific user was last viewing;
+          // fall back to their first authorized project if unavailable.
+          const saved = loadSelectedProject(uid)
           if (!this.selected || this.selected === 'new-project' || !this.projects.some((p) => p.id === this.selected)) {
             const restore = saved && this.projects.some((p) => p.id === saved) ? saved : this.projects[0].id
             this.selected = restore
           }
-          saveSelectedProject(this.selected)
-          await this.loadProjectData(this.selected)
+          saveSelectedProject(this.selected, uid)
+          loadedSelected = await this.loadProjectData(this.selected)
+          if (!loadedSelected && this.projects.length) {
+            this.selected = this.projects[0].id
+            saveSelectedProject(this.selected, uid)
+            loadedSelected = await this.loadProjectData(this.selected)
+          }
+        }
+        if (!this.projects.length || !loadedSelected) {
+          this.unsubscribeRealtime()
+          this.selected = ''
+          this.members = []
+          this.invites = []
+          this.tasks = []
+          this.expenses = []
+          useCalendarStore().resetForSession()
+          const [{ useAvailabilityStore }, { useMeetingsStore }] = await Promise.all([
+            import('./availability.js'),
+            import('./meetings.js')
+          ])
+          useAvailabilityStore().resetForSession()
+          useMeetingsStore().resetForSession()
+          clearSelectedProject(uid)
         }
         await this.loadTeamWorkspaces()
+        this.sharedLoadedFor = uid
       } finally {
         this.loadingShared = false
       }
-      this.subscribeRealtime()
+      if (this.selected && loadedSelected) this.subscribeRealtime()
     },
 
     async loadProjects() {
-      // Projects the user belongs to, plus ones they were invited to.
-      let res = await supabase
-        .from('projects')
-        .select('id,name,course,due_date,budget,status,project_members(user_id)')
+      const auth = useAuthStore()
+      const uid = auth.user?.id || ''
+      if (!uid) {
+        this.projects = []
+        return
+      }
+      // Strictly retrieve only projects where the authenticated user is the owner
+      // or holds an accepted membership row in project_members (never pending invites).
+      const { data: memberRows, error: memberErr } = await supabase
+        .from('project_members')
+        .select('project_id,role')
+        .eq('user_id', uid)
+      if (memberErr) {
+        this.notify(dbError('load projects', memberErr))
+        return
+      }
+      const acceptedIds = new Set((memberRows || []).map((m) => m.project_id).filter(Boolean))
+
+      const fetchProjects = async (cols) => {
+        const queries = [
+          supabase.from('projects').select(cols).eq('owner_id', uid)
+        ]
+        if (acceptedIds.size) {
+          queries.push(supabase.from('projects').select(cols).in('id', [...acceptedIds]))
+        }
+        const results = await Promise.all(queries)
+        const firstErr = results.find((r) => r.error)?.error || null
+        if (firstErr) return { data: null, error: firstErr }
+        const merged = []
+        for (const r of results) {
+          if (Array.isArray(r.data)) merged.push(...r.data)
+        }
+        return { data: merged, error: null }
+      }
+
+      let res = await fetchProjects('id,name,course,due_date,budget,status,owner_id')
       if (res.error && /status/i.test(res.error.message || '')) {
-        res = await supabase
-          .from('projects')
-          .select('id,name,course,due_date,budget,project_members(user_id)')
+        res = await fetchProjects('id,name,course,due_date,budget,owner_id')
       }
       const { data, error } = res
       if (error) { this.notify(dbError('load projects', error)); return }
+      const authorized = filterAuthorizedProjects(data || [], uid, acceptedIds)
       const statusMap = { todo: 'To do', in_progress: 'In progress', review: 'Review', done: 'Done' }
-      this.projects = data.map((p) => ({
+      this.projects = authorized.map((p) => ({
         id: p.id,
+        ownerId: p.owner_id || null,
         name: p.name,
         course: p.course || 'Custom project',
         due: p.due_date || 'TBD',
@@ -327,6 +464,10 @@ export const useProjectStore = defineStore('project', {
     },
 
     async loadProjectData(projectId) {
+      const auth = useAuthStore()
+      const uid = auth.user?.id || ''
+      if (!uid || !projectId) return false
+      const targetProject = this.projects.find((p) => p.id === projectId) || null
       const [membersRes, tasksRes, expensesRes, invitesRes] = await Promise.all([
         // Query members directly (no embedded join) so a missing FK to profiles never breaks the team load.
         supabase.from('project_members').select('user_id,role').eq('project_id', projectId),
@@ -334,7 +475,26 @@ export const useProjectStore = defineStore('project', {
         supabase.from('expenses').select('*').eq('project_id', projectId).order('spent_on'),
         supabase.from('project_invites').select('id,email,status').eq('project_id', projectId)
       ])
-      if (membersRes.error) { this.notify(dbError('load the team', membersRes.error)); return }
+      if (membersRes.error) { this.notify(dbError('load the team', membersRes.error)); return false }
+      // Defense-in-depth: refuse to load any project where the signed-in user is
+      // neither an accepted project member nor the project owner.
+      if (!hasProjectMembership(membersRes.data, uid, targetProject?.ownerId)) {
+        this.unsubscribeRealtime()
+        this.projects = this.projects.filter((p) => p.id !== projectId)
+        if (this.selected === projectId) this.selected = ''
+        this.members = []
+        this.invites = []
+        this.tasks = []
+        this.expenses = []
+        useCalendarStore().resetForSession()
+        const [{ useAvailabilityStore }, { useMeetingsStore }] = await Promise.all([
+          import('./availability.js'),
+          import('./meetings.js')
+        ])
+        useAvailabilityStore().resetForSession()
+        useMeetingsStore().resetForSession()
+        return false
+      }
       // Fetch profile details separately and enrich by user_id; fall back to email/placeholder when no profile row exists.
       const userIds = membersRes.data.map((m) => m.user_id).filter(Boolean)
       let profilesById = {}
@@ -342,10 +502,9 @@ export const useProjectStore = defineStore('project', {
         const { data: profiles } = await supabase.from('profiles').select('id,display_name,email,color').in('id', userIds)
         for (const prof of profiles || []) profilesById[prof.id] = prof
       }
-      const auth = useAuthStore()
       this.members = membersRes.data.map((m, i) => {
         const profile = profilesById[m.user_id] || {}
-        const name = profile.display_name || profile.email || (m.user_id === auth.user?.id ? 'You' : `Member ${i + 1}`)
+        const name = profile.display_name || profile.email || (m.user_id === uid ? 'You' : `Member ${i + 1}`)
         return {
           id: m.user_id,
           name,
@@ -367,6 +526,7 @@ export const useProjectStore = defineStore('project', {
       const { useMeetingsStore } = await import('./meetings')
       await useAvailabilityStore().loadFor(projectId)
       await useMeetingsStore().loadFor(projectId)
+      return true
     },
 
     subscribeRealtime() {
@@ -421,13 +581,23 @@ export const useProjectStore = defineStore('project', {
         this.selected = id
         if (previous !== id) this.switchContext(null)
         saveSelectedProject(id)
-        return
+        return true
+      }
+      const auth = useAuthStore()
+      const uid = auth.user?.id || ''
+      if (!uid || !id || !this.projects.some((p) => p.id === id)) {
+        return false
       }
       this.unsubscribeRealtime()
       this.selected = id
-      saveSelectedProject(id)
-      await this.loadProjectData(id)
+      saveSelectedProject(id, uid)
+      const ok = await this.loadProjectData(id)
+      if (!ok) {
+        clearSelectedProject(uid)
+        return false
+      }
       this.subscribeRealtime()
+      return true
     },
 
     async addProject({ name, course = '', due, budget = 0 }) {
@@ -766,43 +936,75 @@ export const useProjectStore = defineStore('project', {
       const workspaces = []
       const seenNames = new Set()
 
-      // 1. Load standalone team workspaces if migration-workspaces.sql is applied
+      // 1. Load standalone team workspaces ONLY where the signed-in user is owner or active member
       if (!this.teamWorkspacesTableMissing) {
         try {
-          const { data: wsRows, error: wsErr } = await supabase
-            .from('team_workspaces')
-            .select('id,name,owner_id,linked_project_id,created_at')
-            .order('created_at', { ascending: false })
-          if (wsErr && isMissingTableError(wsErr)) {
+          const uid = auth.user.id
+          const { data: myActiveMemberships, error: memSelfErr } = await supabase
+            .from('team_workspace_members')
+            .select('workspace_id')
+            .eq('user_id', uid)
+            .eq('status', 'active')
+          if (memSelfErr && isMissingTableError(memSelfErr)) {
             this.teamWorkspacesTableMissing = true
-          } else if (!wsErr && Array.isArray(wsRows) && wsRows.length) {
-            const wsIds = wsRows.map((w) => w.id)
-            const { data: memRows } = await supabase
-              .from('team_workspace_members')
-              .select('*')
-              .in('workspace_id', wsIds)
-            for (const w of wsRows) {
-              const members = (memRows || [])
-                .filter((m) => m.workspace_id === w.id)
-                .map((m) => ({
-                  id: m.user_id || m.id,
-                  rowId: m.id,
-                  name: m.display_name || m.email,
-                  email: m.email,
-                  initials: m.display_name ? initialsFor(m.display_name) : initialsForEmail(m.email),
-                  color: m.color || colorForUser(m.email),
-                  role: m.role || 'member',
-                  status: m.status || 'active'
-                }))
-              workspaces.push({
-                id: w.id,
-                name: w.name,
-                ownerId: w.owner_id || null,
-                linkedProjectId: w.linked_project_id || null,
-                source: 'workspace',
-                members
-              })
-              seenNames.add(String(w.name).toLowerCase())
+          } else if (!memSelfErr) {
+            const activeWsIds = [...new Set((myActiveMemberships || []).map((m) => m.workspace_id).filter(Boolean))]
+            const wsQueries = [
+              supabase
+                .from('team_workspaces')
+                .select('id,name,owner_id,linked_project_id,created_at')
+                .eq('owner_id', uid)
+                .order('created_at', { ascending: false })
+            ]
+            if (activeWsIds.length) {
+              wsQueries.push(
+                supabase
+                  .from('team_workspaces')
+                  .select('id,name,owner_id,linked_project_id,created_at')
+                  .in('id', activeWsIds)
+                  .order('created_at', { ascending: false })
+              )
+            }
+            const wsResults = await Promise.all(wsQueries)
+            const wsErr = wsResults.find((r) => r.error)?.error || null
+            if (wsErr && isMissingTableError(wsErr)) {
+              this.teamWorkspacesTableMissing = true
+            } else if (!wsErr) {
+              const rawWsRows = []
+              for (const r of wsResults) {
+                if (Array.isArray(r.data)) rawWsRows.push(...r.data)
+              }
+              const wsRows = filterAuthorizedWorkspaces(rawWsRows, uid, activeWsIds)
+              if (wsRows.length) {
+                const wsIds = wsRows.map((w) => w.id)
+                const { data: memRows } = await supabase
+                  .from('team_workspace_members')
+                  .select('*')
+                  .in('workspace_id', wsIds)
+                for (const w of wsRows) {
+                  const members = (memRows || [])
+                    .filter((m) => m.workspace_id === w.id)
+                    .map((m) => ({
+                      id: m.user_id || m.id,
+                      rowId: m.id,
+                      name: m.display_name || m.email,
+                      email: m.email,
+                      initials: m.display_name ? initialsFor(m.display_name) : initialsForEmail(m.email),
+                      color: m.color || colorForUser(m.email),
+                      role: m.role || 'member',
+                      status: m.status || 'active'
+                    }))
+                  workspaces.push({
+                    id: w.id,
+                    name: w.name,
+                    ownerId: w.owner_id || null,
+                    linkedProjectId: w.linked_project_id || null,
+                    source: 'workspace',
+                    members
+                  })
+                  seenNames.add(String(w.name).toLowerCase())
+                }
+              }
             }
           }
         } catch {

@@ -183,6 +183,12 @@ export const useMeetingsStore = defineStore('meetings', {
         this.responses = this.responses.filter((r) => !meetings.some((m) => m.id === r.meetingId))
         this.responses.push(...responses.map(responseFromDb))
       }
+    },
+    resetForSession() {
+      this.meetings = []
+      this.responses = []
+      this.pendingMarkers = []
+      this.loading = false
     }
   }
 })

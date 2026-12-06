@@ -792,6 +792,20 @@ export const useAskSyncyStore = defineStore('askSyncy', {
       }
       pending.status = 'CANCELLED'
       return true
+    },
+
+    resetForSession() {
+      this.messagesByProject = {}
+      this.conversationIdByProject = {}
+      this.reportsByProject = {}
+      this.auditLogsByProject = {}
+      this.activeReportId = null
+      this.loading = false
+      this.reportLoading = false
+      this.actionExecutingId = ''
+      this.error = ''
+      this.reportError = ''
+      this.lastUserMessage = ''
     }
   }
 })

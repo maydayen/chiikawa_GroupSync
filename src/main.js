@@ -69,6 +69,12 @@ router.beforeEach(async (to) => {
   const auth = useAuthStore()
   if (!auth.ready) await auth.init()
   if (!auth.isSignedIn) return { path: '/login' }
+  const store = useProjectStore(pinia)
+  if (store.sharedLoadedFor === auth.user?.id && store.selected && !store.projects.some((p) => p.id === store.selected)) {
+    const fallback = store.projects[0]?.id || ''
+    if (fallback) await store.selectProject(fallback)
+    else store.selected = ''
+  }
   return true
 })
 

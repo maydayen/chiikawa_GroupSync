@@ -5,6 +5,7 @@ import { computed, nextTick, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { ArrowUpRight } from 'lucide-vue-next'
 import { useProjectStore } from '../../stores/project'
+import { isDemoMode } from '../../services/supabase'
 import { useCalendarStore } from '../../stores/calendar'
 import { useAuthStore } from '../../stores/auth'
 import { useGithubStore } from '../../stores/github'
@@ -503,8 +504,26 @@ const priorityClass = (p) =>
       </div>
     </section>
 
+    <!-- Empty state for signed-in users who do not yet own or belong to any project -->
+    <section
+      v-if="!isDemoMode && !s.loadingShared && !s.projects.length"
+      class="panel overview-empty-workspace"
+      aria-label="No projects yet"
+      style="padding: 36px 24px; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 12px; margin-top: 8px;"
+    >
+      <Icon name="FolderOpen" :size="28" />
+      <h2 style="margin: 0; font-size: 18px;">No projects yet</h2>
+      <p class="muted" style="margin: 0; max-width: 440px;">
+        You do not belong to any projects yet. Create your first project workspace or accept an email invitation link from a teammate.
+      </p>
+      <RouterLink to="/setup?create=1" class="button primary" style="margin-top: 4px;">
+        <Icon name="Plus" :size="15" />
+        Create your first project
+      </RouterLink>
+    </section>
+
     <!-- Dashboard rows: uniform 20px vertical rhythm -->
-    <div class="overview-stack">
+    <div v-else class="overview-stack">
     <!-- THREE ASYMMETRIC SUMMARY CARDS (2:1:1 desktop, interactive mesh gradient cards) -->
     <div class="overview-metrics" aria-label="Project summary">
       <!-- Card 1: Project Progress (~50%, sky blue / cyan / periwinkle mesh gradient) -->
