@@ -4008,6 +4008,49 @@ html[data-workspace-theme="midnight-aurora"] .meeting-cancel {
   color: var(--dm-text);
 }
 
+.workspace-shell[data-theme="midnight-aurora"] .cu-replan-strip {
+  background: rgba(245, 158, 11, 0.12);
+  border-color: rgba(245, 158, 11, 0.35);
+  color: #fde68a;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .cu-replan-panel {
+  background: var(--dm-card);
+  border-color: rgba(146, 221, 235, 0.28);
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .cu-replan-eyebrow {
+  color: var(--dm-cyan);
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .cu-replan-head h2,
+.workspace-shell[data-theme="midnight-aurora"] .cu-replan-item-top strong {
+  color: var(--dm-text);
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .cu-replan-advice,
+.workspace-shell[data-theme="midnight-aurora"] .cu-replan-reason,
+.workspace-shell[data-theme="midnight-aurora"] .cu-replan-prev,
+.workspace-shell[data-theme="midnight-aurora"] .cu-replan-date-field {
+  color: var(--dm-text-secondary);
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .cu-replan-item {
+  background: var(--dm-subtle);
+  border-color: var(--dm-border-subtle);
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .cu-replan-date-field input {
+  background: var(--dm-input);
+  border-color: var(--dm-border);
+  color: var(--dm-text);
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .cu-replan-session-chip {
+  background: rgba(65, 107, 198, 0.28);
+  color: var(--dm-cyan);
+}
+
 .workspace-shell[data-theme="midnight-aurora"] .appearance-live-preview {
   background: var(--dm-subtle);
   border-color: var(--dm-border-subtle);

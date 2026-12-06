@@ -255,6 +255,9 @@ export const useProjectStore = defineStore('project', {
     workspaceProjectLinks: {},
     leaveRequests: [],
     leaveRequestsTableMissing: false,
+    replanProposalsByProject: {},
+    lastReplanFingerprintByProject: {},
+    replanLoading: false,
     workspacesLoaded: false,
     workspacesLoadedAt: 0,
     workspacesLoadedFor: '',
@@ -316,6 +319,7 @@ export const useProjectStore = defineStore('project', {
     workspaceHierarchy: (s) => groupProjectsByWorkspace(s.teamWorkspaces, s.projects),
     pendingLeaveRequestsFor: (s) => (workspaceId) =>
       (s.leaveRequests || []).filter((r) => r.workspaceId === workspaceId && r.status === LEAVE_REQUEST_STATUS.PENDING),
+    activeReplanProposal: (s) => s.replanProposalsByProject[s.selected] || null,
     matchingWorkspacesForSize: (s) => (size) => {
       const target = Number(size) || 0
       if (target < 1) return []
@@ -376,6 +380,9 @@ export const useProjectStore = defineStore('project', {
       this.teamWorkspaces = []
       this.workspaceProjectLinks = {}
       this.leaveRequests = []
+      this.replanProposalsByProject = {}
+      this.lastReplanFingerprintByProject = {}
+      this.replanLoading = false
       this.workspacesLoaded = false
       this.workspacesLoadedAt = 0
       this.workspacesLoadedFor = ''
@@ -1180,6 +1187,183 @@ export const useProjectStore = defineStore('project', {
       }
       await this.updateTask(id, patch)
       return { ok: true, patch }
+    },
+
+    // ===== Phase 3: Adaptive Replanning & Recovery Workflow =====
+    async assessAndSuggestReplan({ force = false, requirementsChanged = false, requirementsVersion = '' } = {}) {
+      const pid = this.selected
+      if (!pid || this.replanLoading) return null
+      this.replanLoading = true
+      try {
+        const [{ requestAdaptiveReplan }, { useAvailabilityStore }, { useProductivityPreferencesStore }] = await Promise.all([
+          import('../services/ilmuService.js'),
+          import('./availability.js'),
+          import('./productivityPreferences.js')
+        ])
+        const auth = useAuthStore()
+        const calendar = useCalendarStore()
+        const availabilityStore = useAvailabilityStore()
+        const prodStore = useProductivityPreferencesStore()
+        const memberPreferences = { ...(prodStore.teamPrefsByUserId || {}) }
+        if (auth.user?.id) memberPreferences[auth.user.id] = { ...prodStore.prefs }
+        if (auth.displayName) memberPreferences[auth.displayName] = { ...prodStore.prefs }
+        memberPreferences.You = { ...prodStore.prefs }
+
+        const workspace = {
+          project: {
+            id: pid,
+            name: this.project?.name || 'Project',
+            course: this.project?.course || '',
+            due: this.project?.due || 'TBD'
+          },
+          today: this.today,
+          timeZone: this.timeZone,
+          members: this.members.map((m) => ({
+            id: m.id,
+            name: m.name,
+            email: m.email || '',
+            role: m.role || 'member',
+            skills: m.skills || []
+          })),
+          memberPreferences,
+          tasks: this.projectTasks.map((t) => ({
+            id: t.id,
+            title: t.title,
+            owner: t.owner,
+            status: t.status,
+            priority: t.priority,
+            due: t.due,
+            targetDate: t.targetDate || '',
+            revisedTargetDate: t.revisedTargetDate || '',
+            estimatedHours: t.estimatedHours ?? null,
+            remainingHours: t.remainingHours ?? null,
+            effort: t.effort || '',
+            dependsOnTaskIds: Array.isArray(t.dependsOnTaskIds) ? t.dependsOnTaskIds : []
+          })),
+          events: calendar.events.filter((e) => e.project === pid),
+          availability: availabilityStore.forProject(pid),
+          rubric: {
+            fileName: this.contributionDoc?.fileName || '',
+            content: String(this.contributionDoc?.content || '').slice(0, 8000)
+          }
+        }
+
+        const res = await requestAdaptiveReplan({
+          projectId: pid,
+          workspace,
+          lastFingerprint: force ? '' : (this.lastReplanFingerprintByProject[pid] || ''),
+          force,
+          requirementsChanged,
+          requirementsVersion
+        })
+
+        if (res?.fingerprint) {
+          this.lastReplanFingerprintByProject = { ...this.lastReplanFingerprintByProject, [pid]: res.fingerprint }
+        }
+        if (res?.skipped) {
+          this.notify('Conditions have not changed since your last replanning check.')
+          return res
+        }
+        if (!res?.needsReplanning || !res?.proposal) {
+          delete this.replanProposalsByProject[pid]
+          this.notify(res?.message || 'All open tasks are on track — no replanning required.')
+          return res
+        }
+        this.replanProposalsByProject = { ...this.replanProposalsByProject, [pid]: res.proposal }
+        return res
+      } catch (err) {
+        this.notify(err?.message || 'Could not assess replanning right now.')
+        return null
+      } finally {
+        this.replanLoading = false
+      }
+    },
+
+    async applyReplanProposal({ acceptedTaskIds = null, customTargets = {}, acceptRedistributions = {} } = {}) {
+      const pid = this.selected
+      const proposal = this.replanProposalsByProject[pid]
+      if (!proposal || !Array.isArray(proposal.changes) || !proposal.changes.length) return false
+
+      const acceptedSet = Array.isArray(acceptedTaskIds) ? new Set(acceptedTaskIds.map(String)) : null
+      const calendar = useCalendarStore()
+      const newSessions = []
+      let appliedCount = 0
+
+      for (const ch of proposal.changes) {
+        if (acceptedSet && !acceptedSet.has(String(ch.taskId))) continue
+        const task = this.tasks.find((t) => String(t.id) === String(ch.taskId))
+        if (!task || task.status === 'Done') continue
+
+        const chosenTarget = isDateOnly(customTargets[ch.taskId]) ? customTargets[ch.taskId] : ch.revisedTargetDate
+        if (!isDateOnly(chosenTarget)) continue
+        // Never allow replanning to postpone the official deadline (`due`)
+        const safeTarget = isDateOnly(task.due) && chosenTarget > task.due ? task.due : chosenTarget
+
+        let revPatch
+        try {
+          revPatch = applyTargetRevision(task, {
+            revisedTargetDate: safeTarget,
+            reason: ch.explanation || 'Approved adaptive replanning adjustment.',
+            actor: 'syncy-replan'
+          })
+        } catch {
+          continue
+        }
+
+        const shouldReassign = Boolean(
+          ch.redistributed &&
+          ch.suggestedOwner &&
+          ch.suggestedOwner !== task.owner &&
+          acceptRedistributions[ch.taskId] !== false
+        )
+
+        await this.updateTask(task.id, {
+          ...revPatch,
+          ...(shouldReassign ? { owner: ch.suggestedOwner } : {})
+        })
+        appliedCount += 1
+
+        if (Array.isArray(ch.suggestedSessions) && ch.suggestedSessions.length) {
+          ch.suggestedSessions.forEach((sess, idx) => {
+            if (isDateOnly(sess?.date) && parseTime(sess?.start) !== null && parseTime(sess?.end) !== null) {
+              newSessions.push({
+                id: `ai-task-${pid}-replan-${task.id}-${idx}`,
+                project: pid,
+                title: task.title,
+                date: sess.date,
+                start: formatTime(parseTime(sess.start)),
+                end: formatTime(parseTime(sess.end)),
+                kind: 'personal',
+                location: '',
+                note: `AI replanned session · ${shouldReassign ? ch.suggestedOwner : task.owner}`,
+                sourceTaskId: String(task.id)
+              })
+            }
+          })
+        }
+      }
+
+      if (newSessions.length) {
+        // Replace previous AI sessions only for the replanned tasks (no duplicate calendar events!)
+        const replannedIds = new Set(newSessions.map((e) => e.sourceTaskId))
+        const existingOtherAi = calendar.events.filter(
+          (e) => e.project === pid && e.id.startsWith('ai-task-') && !replannedIds.has(String(e.sourceTaskId || ''))
+        )
+        await calendar.addPlannedTaskEvents({ project: pid, events: [...existingOtherAi, ...newSessions] })
+      }
+
+      this.replanProposalsByProject = { ...this.replanProposalsByProject, [pid]: null }
+      this.notify(`Applied adaptive recovery plan to ${appliedCount} ${appliedCount === 1 ? 'task' : 'tasks'}. Official deadlines preserved.`)
+      return true
+    },
+
+    dismissReplanProposal() {
+      const pid = this.selected
+      const proposal = this.replanProposalsByProject[pid]
+      if (proposal?.fingerprint) {
+        this.lastReplanFingerprintByProject = { ...this.lastReplanFingerprintByProject, [pid]: proposal.fingerprint }
+      }
+      this.replanProposalsByProject = { ...this.replanProposalsByProject, [pid]: null }
     },
 
     async deleteTask(id) {

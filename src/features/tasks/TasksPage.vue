@@ -1,6 +1,6 @@
 <script setup>
 import { formatDate, isDateOnly } from '../../utils/dateTime.js'
-import { ref, computed, nextTick } from 'vue'
+import { ref, reactive, computed, nextTick, watch } from 'vue'
 import { useProjectStore } from '../../stores/project'
 import { useProductivityPreferencesStore } from '../../stores/productivityPreferences'
 import {
@@ -385,6 +385,54 @@ function resetForm() {
   linkBranch.value = ''
   showForm.value = false
 }
+
+// ===== Phase 3: Adaptive Replanning & Recovery Review =====
+const tasksNeedingReplan = computed(() =>
+  s.projectTasks.filter((t) => {
+    if (t.status === 'Done') return false
+    const st = getTaskPlanStatus(t).status
+    return st === 'Target Missed' || st === 'Replanning Required' || st === 'Officially Overdue'
+  })
+)
+
+const activeReplan = computed(() => s.activeReplanProposal)
+const replanSelectedIds = reactive({})
+const replanCustomTargets = reactive({})
+const replanAcceptReassign = reactive({})
+const applyingReplan = ref(false)
+
+watch(activeReplan, (prop) => {
+  for (const k of Object.keys(replanSelectedIds)) delete replanSelectedIds[k]
+  for (const k of Object.keys(replanCustomTargets)) delete replanCustomTargets[k]
+  for (const k of Object.keys(replanAcceptReassign)) delete replanAcceptReassign[k]
+  if (!prop?.changes) return
+  for (const ch of prop.changes) {
+    replanSelectedIds[ch.taskId] = true
+    replanCustomTargets[ch.taskId] = ch.revisedTargetDate || ''
+    replanAcceptReassign[ch.taskId] = Boolean(ch.redistributed)
+  }
+}, { immediate: true })
+
+async function triggerReplanAssessment() {
+  await s.assessAndSuggestReplan({ force: true })
+}
+
+async function confirmApplyReplan() {
+  if (!activeReplan.value || applyingReplan.value) return
+  applyingReplan.value = true
+  try {
+    const acceptedTaskIds = Object.entries(replanSelectedIds)
+      .filter(([, checked]) => checked)
+      .map(([id]) => id)
+    await s.applyReplanProposal({
+      acceptedTaskIds,
+      customTargets: { ...replanCustomTargets },
+      acceptRedistributions: { ...replanAcceptReassign }
+    })
+  } finally {
+    applyingReplan.value = false
+  }
+}
 </script>
 
 <template>
@@ -539,6 +587,94 @@ function resetForm() {
         <button class="button primary">{{ editingId !== null ? 'Save changes' : 'Add task' }}</button>
       </div>
     </form>
+
+    <div
+      v-if="tasksNeedingReplan.length && !activeReplan"
+      class="cu-replan-strip"
+      role="status"
+    >
+      <div class="cu-replan-strip-copy">
+        <Icon name="Sparkles" :size="15" />
+        <span>
+          <strong>{{ tasksNeedingReplan.length }} {{ tasksNeedingReplan.length === 1 ? 'task needs' : 'tasks need' }} recovery review.</strong>
+          Syncy can propose revised targets and alternative working sessions without changing official deadlines.
+        </span>
+      </div>
+      <button
+        type="button"
+        class="button secondary cu-replan-btn"
+        :disabled="s.replanLoading"
+        @click="triggerReplanAssessment"
+      >
+        {{ s.replanLoading ? 'Assessing…' : 'Assess recovery plan' }}
+      </button>
+    </div>
+
+    <section v-if="activeReplan" class="panel cu-replan-panel" aria-label="Adaptive replanning proposal">
+      <header class="cu-replan-head">
+        <div>
+          <span class="cu-replan-eyebrow">
+            {{ activeReplan.feasible ? 'ADAPTIVE RECOVERY PLAN' : 'DEADLINE CAPACITY RISK' }}
+          </span>
+          <h2>{{ activeReplan.summary }}</h2>
+        </div>
+        <button type="button" class="icon-button" aria-label="Dismiss recovery proposal" @click="s.dismissReplanProposal()">
+          <Icon name="X" :size="16" />
+        </button>
+      </header>
+
+      <ul v-if="activeReplan.priorityAdvice?.length" class="cu-replan-advice">
+        <li v-for="(line, idx) in activeReplan.priorityAdvice" :key="idx">{{ line }}</li>
+      </ul>
+
+      <div class="cu-replan-list">
+        <div v-for="ch in activeReplan.changes" :key="ch.taskId" class="cu-replan-item">
+          <label class="cu-replan-check">
+            <input v-model="replanSelectedIds[ch.taskId]" type="checkbox" />
+            <div class="cu-replan-item-body">
+              <div class="cu-replan-item-top">
+                <strong>{{ ch.title }}</strong>
+                <span class="cu-tag cu-replan-deadline-pill">
+                  Official deadline: {{ ch.officialDeadline ? formatDate(ch.officialDeadline, { month: 'short', day: 'numeric' }) : 'TBD' }}
+                </span>
+              </div>
+              <p class="cu-replan-reason">{{ ch.explanation }}</p>
+              <div class="cu-replan-controls">
+                <label class="cu-replan-date-field">
+                  <span>Revised target</span>
+                  <input
+                    v-model="replanCustomTargets[ch.taskId]"
+                    type="date"
+                    :max="ch.officialDeadline || undefined"
+                  />
+                </label>
+                <span v-if="ch.previousTargetDate" class="cu-replan-prev">
+                  Previous target: {{ formatDate(ch.previousTargetDate, { month: 'short', day: 'numeric' }) }}
+                </span>
+                <label v-if="ch.redistributed" class="cu-replan-reassign">
+                  <input v-model="replanAcceptReassign[ch.taskId]" type="checkbox" />
+                  <span>Reassign {{ ch.currentOwner }} → {{ ch.suggestedOwner }}</span>
+                </label>
+              </div>
+              <div v-if="ch.suggestedSessions?.length" class="cu-replan-sessions">
+                <span v-for="(sess, sIdx) in ch.suggestedSessions.slice(0, 3)" :key="sIdx" class="cu-replan-session-chip">
+                  {{ formatDate(sess.date, { weekday: 'short', day: 'numeric', month: 'short' }) }} · {{ sess.start }}–{{ sess.end }}
+                </span>
+              </div>
+            </div>
+          </label>
+        </div>
+      </div>
+
+      <footer class="cu-replan-actions">
+        <button type="button" class="button secondary" :disabled="applyingReplan" @click="s.dismissReplanProposal()">
+          Dismiss
+        </button>
+        <button type="button" class="button primary" :disabled="applyingReplan" @click="confirmApplyReplan">
+          {{ applyingReplan ? 'Applying…' : 'Approve & apply recovery plan' }}
+        </button>
+      </footer>
+    </section>
 
     <div v-if="viewMode === 'board'" class="cu-board">
       <section
@@ -992,6 +1128,45 @@ function resetForm() {
 .cu-target-input-row { display: flex; gap: 6px; align-items: center; }
 .cu-target-input-row input { flex: 1; min-width: 0; }
 .cu-suggest-target-btn { padding: 8px 11px; font-size: 12px; white-space: nowrap; }
+
+/* Phase 3: Compact Adaptive Replanning Strip & Review Panel */
+.cu-replan-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 11px 14px;
+  margin-bottom: 14px;
+  border-radius: 12px;
+  border: 1px solid #fde68a;
+  background: #fffbeb;
+  color: #78350f;
+  font-size: 12.5px;
+}
+.cu-replan-strip-copy { display: flex; align-items: center; gap: 8px; flex: 1; min-width: 220px; }
+.cu-replan-btn { padding: 6px 12px; font-size: 12px; white-space: nowrap; }
+.cu-replan-panel { margin-bottom: 16px; display: grid; gap: 12px; border: 1px solid #c7d2fe; background: #f8faff; }
+.cu-replan-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
+.cu-replan-eyebrow { display: inline-block; font-size: 10.5px; font-weight: 700; letter-spacing: 0.08em; color: #3730a3; margin-bottom: 4px; }
+.cu-replan-head h2 { margin: 0; font-size: 14.5px; color: #172650; line-height: 1.4; }
+.cu-replan-advice { margin: 0; padding-left: 18px; font-size: 12.5px; color: #475569; display: grid; gap: 4px; }
+.cu-replan-list { display: grid; gap: 10px; }
+.cu-replan-item { padding: 11px 13px; border-radius: 10px; background: #ffffff; border: 1px solid #e2e8f0; }
+.cu-replan-check { display: flex; align-items: flex-start; gap: 10px; cursor: pointer; }
+.cu-replan-check > input { margin-top: 3px; accent-color: #25316d; }
+.cu-replan-item-body { flex: 1; min-width: 0; display: grid; gap: 6px; }
+.cu-replan-item-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.cu-replan-deadline-pill { font-size: 11px; padding: 2px 8px; background: #e0f2fe; color: #0369a1; }
+.cu-replan-reason { margin: 0; font-size: 12px; line-height: 1.45; color: #475569; }
+.cu-replan-controls { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; font-size: 12px; }
+.cu-replan-date-field { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; color: #334155; }
+.cu-replan-date-field input { padding: 4px 8px; border: 1px solid #cbd5e1; border-radius: 7px; font-size: 12px; }
+.cu-replan-prev { font-size: 11.5px; color: #64748b; }
+.cu-replan-reassign { display: inline-flex; align-items: center; gap: 5px; font-weight: 600; color: #7c3aed; }
+.cu-replan-sessions { display: flex; flex-wrap: wrap; gap: 6px; }
+.cu-replan-session-chip { font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 999px; background: #eef2ff; color: #3730a3; }
+.cu-replan-actions { display: flex; justify-content: flex-end; gap: 8px; }
 .cu-card-footer { display: flex; align-items: center; justify-content: space-between; padding-top: 10px; margin-top: 4px; border-top: 1px solid #eef2f6; }
 .cu-assignee { display: flex; align-items: center; gap: 7px; }
 .cu-avatar { width: 24px; height: 24px; border-radius: 50%; color: #ffffff; font-size: 10px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; }

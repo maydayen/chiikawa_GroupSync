@@ -1741,6 +1741,26 @@ export async function handleAnalysisPayload(payload, { apiKey, supabaseUrl, supa
     return handleAskSyncyPayload(payload, { apiKey, supabaseUrl, supabaseAnonKey, accessToken })
   }
 
+  if (payload.action === 'replan') {
+    const { createUserSupabaseClient } = await import('./rag.js')
+    const { runAdaptiveReplanning } = await import('./replanning.js')
+    const supabaseClient = createUserSupabaseClient({
+      supabaseUrl,
+      supabaseAnonKey,
+      accessToken: accessToken || payload?.accessToken
+    })
+    return runAdaptiveReplanning({
+      projectId: payload?.projectId || payload?.workspace?.project?.id || '',
+      workspace: payload?.workspace || {},
+      supabaseClient,
+      lastFingerprint: payload?.lastFingerprint || '',
+      force: Boolean(payload?.force),
+      requirementsChanged: Boolean(payload?.requirementsChanged),
+      requirementsVersion: payload?.requirementsVersion || '',
+      apiKey: apiKey || process.env.ILMU_API_KEY || ''
+    })
+  }
+
   if (payload.action === 'sync-knowledge') {
     const {
       createUserSupabaseClient,
