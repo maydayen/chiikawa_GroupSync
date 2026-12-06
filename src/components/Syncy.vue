@@ -6,6 +6,7 @@
     :class="[
       `mood-${status}`,
       `pose-${pose}`,
+      `env-${environment}`,
       {
         moving: animated,
         'is-waving': waving,
@@ -16,6 +17,7 @@
         'has-notice': hasNotice
       }
     ]"
+    :data-syncy-env="environment"
     viewBox="-12 -20 304 350"
     aria-hidden="true"
   >
@@ -32,6 +34,7 @@
       <path d="M91 164 Q66 196 66 250 Q66 300 140 300 Q214 300 214 250 Q214 196 189 164Z" fill="#35477F" stroke="#19274E" stroke-width="6"/>
       <path d="M176 176 Q198 202 200 245 Q194 210 174 184Z" fill="#475B96" opacity="0.55"/>
       <ellipse cx="140" cy="242" rx="51" ry="47" fill="#F8F3EA"/>
+      <g class="planner-wrap">
       <g class="planner" transform="translate(88, 200) rotate(-7 28 32)">
         <rect x="4" y="5" width="56" height="68" rx="8" fill="#19274E" opacity="0.14"/>
         <rect x="5" y="4" width="56" height="66" rx="7" fill="#FFFDF8" stroke="#19274E" stroke-width="3.5"/>
@@ -44,25 +47,62 @@
         <path d="M28 43 H37" stroke="#A6C4F0" stroke-width="2.2" stroke-linecap="round" opacity="0.8"/>
         <path d="M29 64 V75 L33.5 71.5 L38 75 V64Z" fill="#E39A6D" stroke="#19274E" stroke-width="2.2" stroke-linejoin="round"/>
       </g>
+      </g>
       <g class="paw left-paw">
         <ellipse cx="83" cy="238" rx="25" ry="15" transform="rotate(-24 83 238)" fill="#46588F" stroke="#19274E" stroke-width="5.5"/>
         <path d="M92 232 L100 230" stroke="#19274E" stroke-width="3.5" stroke-linecap="round"/>
+      </g>
+      <!-- Morning variation: small warm ceramic coffee mug cradled neatly by right paw -->
+      <g class="syncy-morning-cup">
+        <g class="cup-steam" fill="none" stroke="#FFF9EE" stroke-width="2.4" stroke-linecap="round">
+          <path class="steam-wisp steam-a" d="M170 218 Q166 210 171 203"/>
+          <path class="steam-wisp steam-b" d="M180 216 Q184 208 179 200"/>
+        </g>
+        <path d="M193 236 C203 236 204 251 193 251" fill="none" stroke="#19274E" stroke-width="4" stroke-linecap="round"/>
+        <path d="M193 236 C201 236 202 251 193 251" fill="none" stroke="#FFFDF8" stroke-width="1.6" stroke-linecap="round"/>
+        <path d="M159 228 H193 L191 259 Q190 267 176 267 Q162 267 161 259 Z" fill="#FFFDF8" stroke="#19274E" stroke-width="3.8" stroke-linejoin="round"/>
+        <path d="M161 241 H191 L190 253 H162 Z" fill="#E6A97B" opacity="0.86"/>
+        <ellipse cx="176" cy="228" rx="17" ry="4.5" fill="#7D5239" stroke="#19274E" stroke-width="3.2"/>
+        <path d="M168 228 Q176 226 184 228" stroke="#C8956C" stroke-width="1.8" stroke-linecap="round" opacity="0.75"/>
+        <g class="morning-right-paw">
+          <ellipse cx="198" cy="252" rx="22" ry="13.5" transform="rotate(24 198 252)" fill="#46588F" stroke="#19274E" stroke-width="5.2"/>
+          <path d="M190 247 L182 245" stroke="#19274E" stroke-width="3.2" stroke-linecap="round"/>
+        </g>
       </g>
       <g class="head">
         <path d="M51 65 Q37 54 24 65 Q8 82 31 99 Q20 125 28 150 Q40 185 140 185 Q240 185 252 150 Q260 125 249 99 Q272 82 256 65 Q243 54 229 65 Q198 17 140 17 Q82 17 51 65Z" fill="#33457F" stroke="#19274E" stroke-width="6" stroke-linejoin="round"/>
         <path d="M141 20 Q199 22 229 68 Q244 61 253 68 Q266 81 245 94Z" fill="#5367A1"/>
         <path d="M29 123 Q53 114 80 128 Q104 140 121 123 Q140 103 159 123 Q176 140 200 128 Q227 114 251 123 Q257 156 229 170 Q200 184 140 182 Q80 184 51 170 Q23 156 29 123Z" fill="#F8F3EA"/>
-        <ellipse cx="64" cy="148" rx="10" ry="5.5" fill="#E48F96" opacity="0.24"/>
-        <ellipse cx="216" cy="148" rx="10" ry="5.5" fill="#E48F96" opacity="0.24"/>
+        <ellipse class="syncy-cheek" cx="64" cy="148" rx="10" ry="5.5" fill="#E48F96" opacity="0.24"/>
+        <ellipse class="syncy-cheek" cx="216" cy="148" rx="10" ry="5.5" fill="#E48F96" opacity="0.24"/>
+        <!-- Night variation: soft indigo sleep mask resting cleanly above the forehead -->
+        <g class="syncy-night-mask">
+          <path d="M56 59 Q74 49 88 47 M224 59 Q206 49 192 47" fill="none" stroke="#233262" stroke-width="5" stroke-linecap="round"/>
+          <path d="M84 44 C84 32 106 27 125 32 Q140 36 155 32 C174 27 196 32 196 44 C196 56 177 62 158 59 Q140 55 122 59 C103 62 84 56 84 44 Z" fill="#5D72BD" stroke="#19274E" stroke-width="4.2" stroke-linejoin="round"/>
+          <path d="M94 39 Q114 33 132 37 M148 37 Q166 33 186 39" fill="none" stroke="#8CA1E8" stroke-width="2.4" stroke-linecap="round" opacity="0.72"/>
+          <path d="M103 47 Q112 52 121 47 M159 47 Q168 52 177 47" fill="none" stroke="#DCE5FF" stroke-width="2.2" stroke-linecap="round" opacity="0.82"/>
+        </g>
         <g class="brows" stroke="#F8F3EA" stroke-width="7" stroke-linecap="round">
           <path v-if="status === 'thinking'" d="M85 75 L98 79 M182 77 H195"/>
           <path v-else-if="hasError" d="M84 82 Q91 77 98 79 M182 79 Q189 77 196 82"/>
           <path v-else-if="pose === 'signup' || hasNotice" d="M85 77 Q91.5 73 98 77 M182 77 Q188.5 73 195 77"/>
+          <path v-else-if="environment === 'morning'" d="M85 77 Q91.5 74 98 77 M182 77 Q188.5 74 195 77"/>
+          <path v-else-if="environment === 'evening'" d="M85 80 Q91.5 78.5 98 80.5 M182 80.5 Q188.5 78.5 195 80"/>
           <path v-else d="M85 79 H98 M182 79 H195"/>
         </g>
         <g class="eyes" fill="#F8F3EA">
           <ellipse cx="92" cy="105" rx="7" ry="11"/>
           <ellipse cx="188" cy="105" rx="7" ry="11"/>
+          <!-- Morning subtle bright sparkle -->
+          <g class="syncy-morning-glints" fill="#FFFFFF">
+            <circle cx="94.5" cy="100.5" r="2.1"/>
+            <circle cx="190.5" cy="100.5" r="2.1"/>
+          </g>
+          <!-- Evening soft calm upper lid curve -->
+          <g class="syncy-evening-lids">
+            <path d="M83 93 H101 V99 Q92 96 83 99 Z" fill="#33457F"/>
+            <path d="M179 93 H197 V99 Q188 96 179 99 Z" fill="#33457F"/>
+          </g>
         </g>
         <path d="M126 132 Q140 126 154 132 Q158 137 146 147 Q140 152 134 147 Q122 137 126 132Z" fill="#19274E"/>
         <g fill="none" stroke="#19274E" stroke-width="4.8" stroke-linecap="round" stroke-linejoin="round">
@@ -75,8 +115,8 @@
             <path d="M128 164 Q140 159 152 164 Q146 171 140 171 Q134 171 128 164Z" fill="#DC7A82" stroke="none"/>
           </template>
           <template v-else>
-            <path d="M140 148 V157" stroke-width="4.2"/>
-            <path d="M113 153 Q140 175 167 153"/>
+            <path d="M140 149 V157"/>
+            <path d="M119 156 Q129.5 168 140 157 Q150.5 168 161 156"/>
           </template>
         </g>
       </g>
@@ -140,6 +180,7 @@ const props = defineProps({
   notificationKey: { type: [String, Number], default: 0 },
   variant: { type: String, default: 'default' },
   pose: { type: String, default: 'signin' },
+  environment: { type: String, default: 'daytime' },
   focusedField: { type: String, default: '' },
   passwordVisible: { type: Boolean, default: false },
   hasError: { type: Boolean, default: false },
@@ -211,10 +252,45 @@ const palette = { normal: '#477CF5', thinking: '#9254F4', success: '#16B86A', wa
 .habitat-syncy .brows,
 .habitat-syncy .eyes,
 .habitat-syncy .greeting-paw,
-.habitat-syncy .planner { transition: transform .36s cubic-bezier(.22, 1, .36, 1); }
+.habitat-syncy .planner { transition: transform .48s cubic-bezier(.22, 1, .36, 1), opacity .48s ease; }
 .habitat-syncy .greeting-paw { transform-box: view-box; transform-origin: 196px 206px; }
 .habitat-syncy .brows { transform-box: fill-box; transform-origin: center; }
-.habitat-syncy .planner { transform-box: fill-box; transform-origin: center; }
+.habitat-syncy .planner-wrap { transform-box: fill-box; transform-origin: center; transition: transform .48s cubic-bezier(.22, 1, .36, 1); }
+.habitat-syncy .steam-wisp { transform-box: fill-box; transform-origin: center bottom; }
+.habitat-syncy .syncy-morning-cup,
+.habitat-syncy .syncy-night-mask,
+.habitat-syncy .syncy-morning-glints,
+.habitat-syncy .syncy-evening-lids {
+  opacity: 0;
+  transition: opacity .55s ease, transform .55s cubic-bezier(.22, 1, .36, 1);
+}
+.habitat-syncy .syncy-morning-cup { transform-box: fill-box; transform-origin: center bottom; transform: translateY(6px) scale(.94); }
+.habitat-syncy .syncy-night-mask { transform-box: fill-box; transform-origin: center; transform: translateY(-4px) scale(.96); }
+.habitat-syncy .syncy-cheek { transition: opacity .55s ease; }
+
+/* Morning: warm cup cradled by right paw, fresh expression, subtle rising steam */
+.habitat-syncy.env-morning .greeting-paw { opacity: 0; pointer-events: none; }
+.habitat-syncy.env-morning .syncy-morning-cup { opacity: 1; transform: translateY(0) scale(1); }
+.habitat-syncy.env-morning .syncy-morning-glints { opacity: 0.92; }
+.habitat-syncy.env-morning .head { transform: translateY(-1px); }
+.habitat-syncy.env-morning.moving .steam-a { animation: cup-steam 3.6s ease-in-out infinite; }
+.habitat-syncy.env-morning.moving .steam-b { animation: cup-steam 4.2s ease-in-out 1.1s infinite; }
+
+/* Evening: softer relaxed posture, calmer lowered wave, gentle focus on the notebook */
+.habitat-syncy.env-evening .greeting-paw { transform: rotate(12deg); }
+.habitat-syncy.env-evening .planner-wrap { transform: rotate(3.5deg) translateY(1px); }
+.habitat-syncy.env-evening .head { transform: rotate(-1.5deg); }
+.habitat-syncy.env-evening .syncy-evening-lids { opacity: 1; }
+.habitat-syncy.env-evening .syncy-cheek { opacity: 0.32; }
+.habitat-syncy.env-evening.moving .habitat-idle { animation-duration: 5.6s; }
+.habitat-syncy.env-evening.moving .tail { animation-duration: 6.6s; }
+
+/* Night: cozy sleep mask resting above forehead with original open welcoming eyes & pose */
+.habitat-syncy.env-night .syncy-night-mask { opacity: 1; transform: translateY(0) scale(1); }
+.habitat-syncy.env-night .syncy-cheek { opacity: 0.3; }
+.habitat-syncy.env-night.moving .habitat-idle { animation-duration: 5.8s; }
+.habitat-syncy.env-night.moving .tail { animation-duration: 6.4s; }
+
 .habitat-syncy.moving .habitat-idle { animation: habitat-breathe 4.8s ease-in-out infinite; }
 .habitat-syncy.moving .tail { animation: habitat-tail 5.6s ease-in-out infinite; }
 .habitat-syncy.moving .eyes { animation: habitat-blink 5.4s ease-in-out infinite; }
@@ -248,5 +324,6 @@ const palette = { normal: '#477CF5', thinking: '#9254F4', success: '#16B86A', wa
 @keyframes habitat-tail { 0%,100% { transform: rotate(-1.5deg); } 50% { transform: rotate(2.5deg); } }
 @keyframes habitat-blink { 0%,46%,50%,100% { transform: scaleY(1); } 48% { transform: scaleY(.08); } }
 @keyframes habitat-wave { 0% { transform: rotate(0); } 22% { transform: rotate(-14deg); } 42% { transform: rotate(4deg); } 64% { transform: rotate(-12deg); } 84% { transform: rotate(2deg); } 100% { transform: rotate(0); } }
+@keyframes cup-steam { 0%,100% { transform: translateY(0); opacity: 0.32; } 50% { transform: translateY(-4px); opacity: 0.78; } }
 @media (prefers-reduced-motion: reduce) { .sync-otter * { animation: none !important; transition: none !important; } }
 </style>

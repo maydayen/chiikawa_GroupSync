@@ -338,6 +338,7 @@ defineProps({
           variant="habitat"
           :status="busy ? 'thinking' : 'normal'"
           :pose="mode"
+          :environment="environment"
           :focused-field="focusedField"
           :password-visible="passwordVisible"
           :has-error="hasError"
