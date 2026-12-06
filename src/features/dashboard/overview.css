@@ -1068,11 +1068,12 @@
   border-radius: 14px;
   padding: 22px 18px;
 }
+/* Seamless mascot: no frame box — the otter floats directly on the
+   card gradient, scaled so it fills the column comfortably. */
 .overview-page .syncy-avatar {
-  width: 116px; height: 116px; flex-shrink: 0;
-  border-radius: 24px; overflow: hidden;
-  background: #FCF6F6; border: 1px solid #EAD3D3;
-  box-shadow: 0 10px 26px rgba(37, 49, 109, 0.12);
+  width: 132px; height: 132px; flex-shrink: 0;
+  display: grid; place-items: center;
+  background: transparent; border: 0; box-shadow: none;
 }
 .overview-page .syncy-avatar .otter { width: 100%; height: 100%; }
 .overview-page .syncy-status-summary {
