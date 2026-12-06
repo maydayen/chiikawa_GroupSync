@@ -14,6 +14,7 @@ import { useGdocsStore } from './stores/gdocs'
 import { useAskSyncyStore } from './stores/askSyncy'
 import { useAuthStore } from './stores/auth'
 import { useThemeStore } from './stores/theme'
+import { useProductivityPreferencesStore } from './stores/productivityPreferences'
 import { getWorkspacePermissions, isWorkspacePendingStatus } from './stores/workspacePermissions'
 import { renderMarkdown } from './utils/markdown'
 import Icon from './components/Icon.vue'
@@ -33,6 +34,7 @@ const calendar = useCalendarStore()
 const availabilityStore = useAvailabilityStore()
 const meetingsStore = useMeetingsStore()
 const themeStore = useThemeStore()
+const productivityPrefsStore = useProductivityPreferencesStore()
 const githubStore = useGithubStore()
 const gdocsStore = useGdocsStore()
 const askSyncy = useAskSyncyStore()
@@ -669,14 +671,20 @@ async function syncSharedWorkspace() {
   }
   if (store.loadingShared || workspaceLoadedFor === uid) return
   workspaceLoadedFor = uid
-  await store.loadWorkspace()
+  await Promise.all([
+    store.loadWorkspace(),
+    productivityPrefsStore.loadForUser(uid)
+  ])
 }
 
 onMounted(async () => {
   window.addEventListener('pointerdown', onDocumentPointerDown)
   if (!auth.ready && !isDemoMode) await auth.init()
   await syncSharedWorkspace()
-  if (isDemoMode && !store.workspacesLoaded) await store.loadTeamWorkspaces()
+  if (isDemoMode) {
+    if (!store.workspacesLoaded) await store.loadTeamWorkspaces()
+    await productivityPrefsStore.loadForUser('demo')
+  }
 })
 
 watch(() => auth.user?.id || null, () => {

@@ -19,6 +19,14 @@ import {
   clearAccountStorageCaches
 } from './workspaceAuth.js'
 import { getWorkspacePermissions, isWorkspacePendingStatus } from './workspacePermissions.js'
+import { applyTargetRevision, buildPlanningHistoryEntry, parseEffortHours } from '../utils/taskPlanning.js'
+
+function isMissingColumnError(error) {
+  if (!error) return false
+  const code = String(error.code || '')
+  const msg = String(error.message || '').toLowerCase()
+  return code === '42703' || code === 'PGRST204' || msg.includes('column') && (msg.includes('does not exist') || msg.includes('schema cache'))
+}
 
 const PROJECT_CACHE_TTL_MS = 15_000
 const TEAM_WORKSPACES_TTL_MS = 30_000
@@ -348,14 +356,16 @@ export const useProjectStore = defineStore('project', {
       this.displayName = ''
 
       useCalendarStore().resetForSession()
-      const [{ useAvailabilityStore }, { useMeetingsStore }, { useAskSyncyStore }] = await Promise.all([
+      const [{ useAvailabilityStore }, { useMeetingsStore }, { useAskSyncyStore }, { useProductivityPreferencesStore }] = await Promise.all([
         import('./availability.js'),
         import('./meetings.js'),
-        import('./askSyncy.js')
+        import('./askSyncy.js'),
+        import('./productivityPreferences.js')
       ])
       useAvailabilityStore().resetForSession()
       useMeetingsStore().resetForSession()
       useAskSyncyStore().resetForSession()
+      useProductivityPreferencesStore().resetForSession()
       try {
         const [{ useGithubStore }, { useGdocsStore }] = await Promise.all([
           import('./github.js'),
@@ -901,33 +911,108 @@ export const useProjectStore = defineStore('project', {
 
     // ===== Tasks =====
     async addTask(task) {
+      const normalizedStatus = task.status || 'To do'
+      const estimatedHours = parseEffortHours(task.estimatedHours ?? task.effort, null)
+      const remainingHours = normalizedStatus === 'Done'
+        ? 0
+        : parseEffortHours(task.remainingHours, estimatedHours)
+      const enriched = {
+        status: normalizedStatus,
+        ...task,
+        ...(task.targetDate !== undefined ? { targetDate: task.targetDate || '' } : {}),
+        ...(task.revisedTargetDate !== undefined ? { revisedTargetDate: task.revisedTargetDate || '' } : {}),
+        ...(estimatedHours !== null ? { estimatedHours } : {}),
+        ...(remainingHours !== null ? { remainingHours } : {}),
+        ...(normalizedStatus === 'Done' ? { completedAt: task.completedAt || new Date().toISOString() } : {}),
+        ...(task.dependsOnTaskIds !== undefined ? { dependsOnTaskIds: task.dependsOnTaskIds } : {}),
+        ...(task.planningHistory !== undefined
+          ? { planningHistory: task.planningHistory }
+          : (task.targetDate ? {
+            planningHistory: [buildPlanningHistoryEntry({
+              type: 'target_set',
+              newTarget: task.targetDate,
+              reason: 'Initial completion target set separately from official deadline.',
+              actor: 'user'
+            })]
+          } : {}))
+      }
+
       if (isDemoMode) {
-        this.tasks.push({ status: 'To do', ...task, id: Date.now(), project: this.selected })
+        this.tasks.push({ ...enriched, id: Date.now(), project: this.selected })
         this.notify('Task added to the project.')
         return
       }
-      const { data, error } = await supabase
+      let { data, error } = await supabase
         .from('tasks')
-        .insert({ project_id: this.selected, ...taskToDb(task, this.memberByName) })
+        .insert({ project_id: this.selected, ...taskToDb(enriched, this.memberByName) })
         .select('*')
         .single()
+      if (error && isMissingColumnError(error)) {
+        const retry = await supabase
+          .from('tasks')
+          .insert({ project_id: this.selected, ...taskToDb(enriched, this.memberByName, { includePlanning: false }) })
+          .select('*')
+          .single()
+        data = retry.data
+        error = retry.error
+      }
       if (error) { this.notify(dbError('add the task')); return }
-      this.tasks.push(taskFromDb(data, this.memberById))
+      this.tasks.push({
+        ...taskFromDb(data, this.memberById),
+        ...(enriched.targetDate && !data.ai_target_date ? { targetDate: enriched.targetDate } : {}),
+        ...(enriched.revisedTargetDate && !data.revised_target_date ? { revisedTargetDate: enriched.revisedTargetDate } : {}),
+        ...(enriched.estimatedHours != null && data.estimated_effort_hours == null ? { estimatedHours: enriched.estimatedHours } : {}),
+        ...(enriched.remainingHours != null && data.remaining_effort_hours == null ? { remainingHours: enriched.remainingHours } : {}),
+        ...(enriched.planningHistory?.length && !Array.isArray(data.planning_history) ? { planningHistory: enriched.planningHistory } : {})
+      })
       this.invalidateProjectCache(this.selected)
       this.notify('Task added to the shared project.')
     },
 
     async updateTask(id, updates) {
       const target = this.tasks.find((t) => t.id === id)
-      if (target) Object.assign(target, updates)
+      const patch = { ...updates }
+      if (patch.status === 'Done' && target?.status !== 'Done' && patch.completedAt === undefined) {
+        patch.completedAt = new Date().toISOString()
+        if (patch.remainingHours === undefined && (target?.estimatedHours != null || target?.remainingHours != null)) {
+          patch.remainingHours = 0
+        }
+      } else if (patch.status && patch.status !== 'Done' && target?.status === 'Done' && patch.completedAt === undefined) {
+        patch.completedAt = null
+      }
+      if (target) Object.assign(target, patch)
       if (isDemoMode) { this.notify('Task updated.'); return }
-      const { error } = await supabase
+      const merged = { ...target, ...patch }
+      let { error } = await supabase
         .from('tasks')
-        .update(taskToDb({ ...target, ...updates }, this.memberByName))
+        .update(taskToDb(merged, this.memberByName))
         .eq('id', id)
+      if (error && isMissingColumnError(error)) {
+        const retry = await supabase
+          .from('tasks')
+          .update(taskToDb(merged, this.memberByName, { includePlanning: false }))
+          .eq('id', id)
+        error = retry.error
+      }
       if (error) { this.notify(dbError('update the task')); return }
       this.invalidateProjectCache(this.selected)
       this.notify('Task updated for everyone.')
+    },
+
+    // Updates a task's revised target date while strictly preserving the
+    // original official deadline (`due`) and appending to `planningHistory`.
+    async updateTaskTarget(id, { revisedTargetDate, reason = '', actor = 'user' } = {}) {
+      const target = this.tasks.find((t) => t.id === id)
+      if (!target) return { ok: false, error: 'Task not found.' }
+      let patch
+      try {
+        patch = applyTargetRevision(target, { revisedTargetDate, reason, actor })
+      } catch (err) {
+        this.notify(err.message || 'Invalid target date.')
+        return { ok: false, error: err.message }
+      }
+      await this.updateTask(id, patch)
+      return { ok: true, patch }
     },
 
     async deleteTask(id) {
@@ -2263,25 +2348,37 @@ export const useProjectStore = defineStore('project', {
       this.overviewStages[this.selected] = 'dashboard'
       // Replace only this project's tasks: AI-generated tasks must never mix
       // with demo data, and demo tasks must not override generated ones.
-      const mapped = this.distributedTasks.map((t, i) => ({
-        id: Date.now() + i,
-        project: this.selected,
-        title: t.title.trim() || `Task ${i + 1}`,
-        owner: t.owner || 'You',
-        due: t.due || this.today,
-        status: 'To do',
-        priority: t.priority || 'Medium',
-        effort: t.effort || '2h'
-      }))
+      const mapped = this.distributedTasks.map((t, i) => {
+        const est = parseEffortHours(t.estimatedHours ?? t.effort, 2)
+        return {
+          id: Date.now() + i,
+          project: this.selected,
+          title: t.title.trim() || `Task ${i + 1}`,
+          owner: t.owner || 'You',
+          due: t.due || this.today,
+          ...(t.targetDate ? { targetDate: t.targetDate } : {}),
+          estimatedHours: est,
+          remainingHours: est,
+          status: 'To do',
+          priority: t.priority || 'Medium',
+          effort: t.effort || `${est}h`
+        }
+      })
       if (isDemoMode) {
         const remaining = this.tasks.filter((t) => t.project !== this.selected)
         this.tasks = [...remaining, ...mapped]
       } else {
         const { error: deleteErr } = await supabase.from('tasks').delete().eq('project_id', this.selected)
         if (deleteErr) { this.notify(dbError('replace the previous tasks')); return }
-        const { error } = await supabase.from('tasks').insert(
+        let { error } = await supabase.from('tasks').insert(
           mapped.map((t) => ({ project_id: this.selected, ...taskToDb(t, this.memberByName) }))
         )
+        if (error && isMissingColumnError(error)) {
+          const retry = await supabase.from('tasks').insert(
+            mapped.map((t) => ({ project_id: this.selected, ...taskToDb(t, this.memberByName, { includePlanning: false }) }))
+          )
+          error = retry.error
+        }
         if (error) { this.notify(dbError('save the distributed tasks')); return }
         const { data } = await supabase.from('tasks').select('*').eq('project_id', this.selected)
         if (data) this.tasks = data.map((row) => taskFromDb(row, this.memberById))

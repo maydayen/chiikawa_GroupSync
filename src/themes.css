@@ -3830,6 +3830,46 @@ html[data-workspace-theme="midnight-aurora"] .meeting-cancel {
   color: var(--dm-text-secondary);
 }
 
+.workspace-shell[data-theme="midnight-aurora"] .prod-style-card {
+  background: var(--dm-subtle);
+  border-color: var(--dm-border-subtle);
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .prod-style-card:hover {
+  border-color: rgba(146, 221, 235, 0.45);
+  background: var(--dm-elevated);
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .prod-style-card.selected {
+  border-color: var(--dm-cyan);
+  background: rgba(65, 107, 198, 0.22);
+  box-shadow: 0 0 0 2px rgba(146, 221, 235, 0.2);
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .prod-style-top strong {
+  color: var(--dm-text);
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .prod-style-card small {
+  color: var(--dm-text-secondary);
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .prod-default-badge,
+.workspace-shell[data-theme="midnight-aurora"] .prod-buffer-badge {
+  background: rgba(65, 107, 198, 0.28);
+  color: var(--dm-cyan);
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .prod-flex-note {
+  background: var(--dm-subtle);
+  border-color: var(--dm-border-subtle);
+  color: var(--dm-text-secondary);
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .prod-flex-note svg {
+  color: var(--dm-cyan);
+}
+
 .workspace-shell[data-theme="midnight-aurora"] .appearance-live-preview {
   background: var(--dm-subtle);
   border-color: var(--dm-border-subtle);

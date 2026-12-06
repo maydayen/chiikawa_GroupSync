@@ -2,6 +2,13 @@
 import { formatDate, isDateOnly } from '../../utils/dateTime.js'
 import { ref, computed, nextTick } from 'vue'
 import { useProjectStore } from '../../stores/project'
+import { useProductivityPreferencesStore } from '../../stores/productivityPreferences'
+import {
+  classifyTaskStatus,
+  computeRecommendedTargetDate,
+  getActiveTargetDate,
+  parseEffortHours
+} from '../../utils/taskPlanning'
 import AppSelect from '../../components/AppSelect.vue'
 import { useGithubStore } from '../../stores/github'
 import { useGdocsStore } from '../../stores/gdocs'
@@ -9,6 +16,7 @@ import { taskCodeFor } from '../../stores/githubAnalytics'
 import Icon from '../../components/Icon.vue'
 
 const s = useProjectStore()
+const prodStore = useProductivityPreferencesStore()
 const g = useGithubStore()
 const gd = useGdocsStore()
 
@@ -34,6 +42,9 @@ const inlineTags = ref('')
 const title = ref('')
 const owner = ref('You')
 const due = ref(s.today)
+const targetDate = ref('')
+const estimatedHours = ref('')
+const targetSuggestionNote = ref('')
 const priority = ref('Medium')
 const statusInput = ref('To do')
 const tagInput = ref('')
@@ -124,12 +135,62 @@ function getDueBadge(task) {
     return { text: `Done · ${formatted}`, bg: '#dcfce7', color: '#166534' }
   }
   if (isDateOnly(task.due) && task.due < s.today) {
-    return { text: `Overdue · ${formatted}`, bg: '#fee2e2', color: '#b91c1c' }
+    return { text: `Officially Overdue · ${formatted}`, bg: '#fee2e2', color: '#b91c1c' }
   }
   if (task.due === s.today) {
-    return { text: `Due Today · ${formatted}`, bg: '#ffedd5', color: '#c2410c' }
+    return { text: `Deadline Today · ${formatted}`, bg: '#ffedd5', color: '#c2410c' }
   }
-  return { text: `Due ${formatted}`, bg: '#e0f2fe', color: '#0369a1' }
+  return { text: `Deadline ${formatted}`, bg: '#e0f2fe', color: '#0369a1' }
+}
+
+function getTaskPlanStatus(task) {
+  return classifyTaskStatus(task, {
+    today: s.today,
+    maxDailyWorkloadHours: prodStore.prefs.maxDailyWorkloadHours
+  })
+}
+
+function getTargetBadge(task) {
+  const activeTarget = getActiveTargetDate(task)
+  if (!activeTarget || task.status === 'Done') return null
+  const plan = getTaskPlanStatus(task)
+  const formatted = formatDate(activeTarget, { month: 'short', day: 'numeric' })
+  if (plan.status === 'Target Missed') {
+    return { text: `Target Missed · ${formatted}`, bg: '#fef3c7', color: '#92400e', title: plan.reason }
+  }
+  if (plan.status === 'Replanning Required') {
+    return { text: `Replan Needed · ${formatted}`, bg: '#fee2e2', color: '#991b1b', title: plan.reason }
+  }
+  if (plan.status === 'Replanned') {
+    return { text: `Replanned · ${formatted}`, bg: '#ede9fe', color: '#5b21b6', title: plan.reason }
+  }
+  if (plan.status === 'Target Approaching') {
+    return { text: `Target Soon · ${formatted}`, bg: '#ffedd5', color: '#9a3412', title: plan.reason }
+  }
+  return { text: `Target ${formatted}`, bg: '#eef2ff', color: '#3730a3', title: plan.reason }
+}
+
+function getEffortLabel(task) {
+  const hrs = parseEffortHours(task.estimatedHours ?? task.effort, null)
+  return hrs !== null ? `${hrs}h` : ''
+}
+
+function suggestFormTargetDate() {
+  targetSuggestionNote.value = ''
+  if (!isDateOnly(due.value)) {
+    targetSuggestionNote.value = 'Select an official deadline first.'
+    return
+  }
+  const rec = computeRecommendedTargetDate({
+    officialDeadline: due.value,
+    prefs: prodStore.prefs,
+    today: s.today,
+    estimatedHours: parseEffortHours(estimatedHours.value, 2)
+  })
+  targetDate.value = rec.targetDate || ''
+  targetSuggestionNote.value = rec.schedulingRisk
+    ? `Risk: ${rec.schedulingRisk}`
+    : `Suggested using ${prodStore.workingStyleMeta.label} (~${rec.bufferHoursApplied}h buffer before official deadline).`
 }
 
 function getTaskTags(task) {
@@ -249,6 +310,9 @@ function openCreate(defaultStatus = 'To do') {
   title.value = ''
   owner.value = 'You'
   due.value = s.today
+  targetDate.value = ''
+  estimatedHours.value = ''
+  targetSuggestionNote.value = ''
   priority.value = 'Medium'
   statusInput.value = defaultStatus
   tagInput.value = ''
@@ -260,6 +324,10 @@ function openEdit(task) {
   title.value = task.title
   owner.value = task.owner
   due.value = task.due
+  targetDate.value = getActiveTargetDate(task)
+  const hrs = parseEffortHours(task.estimatedHours ?? task.effort, null)
+  estimatedHours.value = hrs !== null ? String(hrs) : ''
+  targetSuggestionNote.value = ''
   priority.value = task.priority
   statusInput.value = task.status
   tagInput.value = task.tags?.map((tg) => tg.label).join(', ') || ''
@@ -269,6 +337,8 @@ function openEdit(task) {
 function saveTask() {
   if (!title.value.trim()) return
   const parsedTags = parseTags(tagInput.value)
+  const est = parseEffortHours(estimatedHours.value, null)
+  const cleanTarget = isDateOnly(targetDate.value) ? targetDate.value : ''
 
   const payload = {
     title: title.value.trim(),
@@ -276,6 +346,8 @@ function saveTask() {
     due: due.value,
     priority: priority.value,
     status: statusInput.value,
+    ...(cleanTarget ? { targetDate: cleanTarget } : {}),
+    ...(est !== null ? { estimatedHours: est, effort: `${est}h` } : {}),
     ...(parsedTags.length ? { tags: parsedTags } : {})
   }
 
@@ -304,6 +376,9 @@ function removeTask(task) {
 
 function resetForm() {
   title.value = ''
+  targetDate.value = ''
+  estimatedHours.value = ''
+  targetSuggestionNote.value = ''
   editingId.value = null
   linkCommitSha.value = ''
   linkPrNumber.value = ''
@@ -401,8 +476,22 @@ function resetForm() {
         <AppSelect v-model="priority" label="Priority" :options="['Low', 'Medium', 'High']" fullWidth />
       </label>
       <label>
-        Due date
+        Official deadline
         <input type="date" v-model="due" required />
+      </label>
+      <label>
+        AI / personal target date (optional)
+        <div class="cu-target-input-row">
+          <input type="date" v-model="targetDate" :max="due || undefined" />
+          <button type="button" class="button secondary cu-suggest-target-btn" @click="suggestFormTargetDate">
+            Suggest
+          </button>
+        </div>
+        <small v-if="targetSuggestionNote" class="muted">{{ targetSuggestionNote }}</small>
+      </label>
+      <label>
+        Estimated effort (hours, optional)
+        <input v-model="estimatedHours" type="number" min="0.5" max="200" step="0.5" placeholder="e.g. 3" />
       </label>
       <label class="span-all">
         Tags (comma-separated, optional)
@@ -534,6 +623,20 @@ function resetForm() {
               </span>
 
               <span
+                v-if="getTargetBadge(t)"
+                class="cu-tag cu-target-pill"
+                :style="{ background: getTargetBadge(t).bg, color: getTargetBadge(t).color }"
+                :title="getTargetBadge(t).title"
+              >
+                <Icon name="Clock" :size="12" />
+                {{ getTargetBadge(t).text }}
+              </span>
+
+              <span v-if="getEffortLabel(t)" class="cu-tag cu-effort-pill">
+                {{ getEffortLabel(t) }}
+              </span>
+
+              <span
                 v-for="tag in getTaskTags(t)"
                 :key="tag.label"
                 class="cu-tag"
@@ -659,9 +762,19 @@ function resetForm() {
               </div>
             </td>
             <td>
-              <span class="cu-tag cu-due-pill" :style="{ background: getDueBadge(t).bg, color: getDueBadge(t).color }">
-                {{ getDueBadge(t).text }}
-              </span>
+              <div class="cu-deadline-stack">
+                <span class="cu-tag cu-due-pill" :style="{ background: getDueBadge(t).bg, color: getDueBadge(t).color }">
+                  {{ getDueBadge(t).text }}
+                </span>
+                <span
+                  v-if="getTargetBadge(t)"
+                  class="cu-tag cu-target-pill"
+                  :style="{ background: getTargetBadge(t).bg, color: getTargetBadge(t).color }"
+                  :title="getTargetBadge(t).title"
+                >
+                  {{ getTargetBadge(t).text }}
+                </span>
+              </div>
             </td>
             <td>
               <span class="cu-priority" :style="{ color: priorityColor(t.priority) }">
@@ -726,9 +839,19 @@ function resetForm() {
               </div>
             </td>
             <td>
-              <span class="cu-tag cu-due-pill" :style="{ background: getDueBadge(t).bg, color: getDueBadge(t).color }">
-                {{ getDueBadge(t).text }}
-              </span>
+              <div class="cu-deadline-stack">
+                <span class="cu-tag cu-due-pill" :style="{ background: getDueBadge(t).bg, color: getDueBadge(t).color }">
+                  {{ getDueBadge(t).text }}
+                </span>
+                <span
+                  v-if="getTargetBadge(t)"
+                  class="cu-tag cu-target-pill"
+                  :style="{ background: getTargetBadge(t).bg, color: getTargetBadge(t).color }"
+                  :title="getTargetBadge(t).title"
+                >
+                  {{ getTargetBadge(t).text }}
+                </span>
+              </div>
             </td>
             <td>
               <span class="cu-priority" :style="{ color: priorityColor(t.priority) }">
@@ -863,6 +986,12 @@ function resetForm() {
 .cu-tags { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
 .cu-tag { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; font-weight: 500; padding: 5px 12px; border-radius: 999px; background: rgba(241, 245, 249, 0.8); color: #475569; border: 1px solid rgba(226, 232, 240, 0.7); }
 .cu-due-pill { font-weight: 700; }
+.cu-target-pill { font-weight: 600; }
+.cu-effort-pill { font-weight: 600; font-size: 11px; }
+.cu-deadline-stack { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
+.cu-target-input-row { display: flex; gap: 6px; align-items: center; }
+.cu-target-input-row input { flex: 1; min-width: 0; }
+.cu-suggest-target-btn { padding: 8px 11px; font-size: 12px; white-space: nowrap; }
 .cu-card-footer { display: flex; align-items: center; justify-content: space-between; padding-top: 10px; margin-top: 4px; border-top: 1px solid #eef2f6; }
 .cu-assignee { display: flex; align-items: center; gap: 7px; }
 .cu-avatar { width: 24px; height: 24px; border-radius: 50%; color: #ffffff; font-size: 10px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; }

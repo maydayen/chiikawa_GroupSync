@@ -56,24 +56,67 @@ export function initialsForEmail(email) {
 }
 
 // UI task (owner is a member name) -> DB row (assignee_id uuid)
-export function taskToDb(task, memberIdByName) {
-  return {
+// `due_date` remains the authoritative official deadline. Optional Phase 1
+// adaptive planning fields are included only when present on the task object
+// (and `options.includePlanning !== false`) for backwards compatibility with
+// pre-migration databases and existing unit tests.
+export function taskToDb(task, memberIdByName, { includePlanning = true } = {}) {
+  const row = {
     title: String(task.title || '').trim(),
     assignee_id: memberIdByName?.[task.owner] || null,
     due_date: task.due || null,
     status: statusToDb(task.status),
     priority: priorityToDb(task.priority)
   }
+
+  if (!includePlanning) return row
+
+  if (task.targetDate !== undefined) {
+    row.ai_target_date = task.targetDate || null
+  }
+  if (task.revisedTargetDate !== undefined) {
+    row.revised_target_date = task.revisedTargetDate || null
+  }
+  if (task.estimatedHours !== undefined) {
+    const val = Number(task.estimatedHours)
+    row.estimated_effort_hours = Number.isFinite(val) && val > 0 ? Math.round(val * 100) / 100 : null
+  }
+  if (task.remainingHours !== undefined) {
+    const val = Number(task.remainingHours)
+    row.remaining_effort_hours = Number.isFinite(val) && val >= 0 ? Math.round(val * 100) / 100 : null
+  }
+  if (task.completedAt !== undefined) {
+    row.completed_at = task.completedAt || null
+  }
+  if (task.dependsOnTaskIds !== undefined) {
+    row.depends_on_task_ids = Array.isArray(task.dependsOnTaskIds)
+      ? task.dependsOnTaskIds.map((id) => String(id)).filter(Boolean)
+      : []
+  }
+  if (task.planningHistory !== undefined) {
+    row.planning_history = Array.isArray(task.planningHistory) ? task.planningHistory : []
+  }
+
+  return row
 }
 
 export function taskFromDb(row, memberById) {
   const member = row.assignee_id ? memberById?.[row.assignee_id] : null
+  const est = row.estimated_effort_hours != null ? Number(row.estimated_effort_hours) : null
+  const rem = row.remaining_effort_hours != null ? Number(row.remaining_effort_hours) : null
   return {
     id: row.id,
     project: row.project_id,
     title: row.title,
     owner: member?.name || 'Unassigned',
     due: row.due_date || '',
+    targetDate: row.ai_target_date || '',
+    revisedTargetDate: row.revised_target_date || '',
+    estimatedHours: Number.isFinite(est) && est > 0 ? est : null,
+    remainingHours: Number.isFinite(rem) && rem >= 0 ? rem : null,
+    completedAt: row.completed_at || null,
+    dependsOnTaskIds: Array.isArray(row.depends_on_task_ids) ? row.depends_on_task_ids : [],
+    planningHistory: Array.isArray(row.planning_history) ? row.planning_history : [],
     status: statusFromDb(row.status),
     priority: priorityFromDb(row.priority)
   }
