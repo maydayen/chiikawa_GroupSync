@@ -670,7 +670,7 @@ async function leave() {
       </form>
       <small>Changes update your Task Distribution board.</small>
     </aside>
-    <div class="floating-agent">
+    <div v-if="route.path !== '/dashboard' && route.path !== '/assistant'" class="floating-agent">
       <button
         v-if="showSyncyPoke"
         type="button"
