@@ -165,6 +165,15 @@ function addQuickTask() {
   if (s.notify) s.notify('Task added to workspace.')
 }
 
+async function completeTask(task) {
+  await s.updateTask(task.id, { status: 'Done' })
+  if (s.notify) s.notify('Task completed. Nice teamwork!')
+}
+
+async function updateTaskStatus(task, event) {
+  await s.updateTask(task.id, { status: event.target.value })
+}
+
 const statusClass = (t) =>
   t.status === 'Done'
     ? 'status-done'
@@ -500,7 +509,7 @@ const statusClass = (t) =>
                 type="button"
                 class="task-check"
                 :aria-label="`Mark ${task.title} complete`"
-                @click="task.status = 'Done'; s.notify('Task completed. Nice teamwork!')"
+                @click="completeTask(task)"
               ></button>
 
               <div class="task-row-info">
@@ -519,7 +528,7 @@ const statusClass = (t) =>
                   <span>{{ task.status === 'Done' ? 'Completed' : task.status }}</span>
                   <Icon class="status-chevron" name="ChevronDown" :size="12" />
                 </span>
-                <select v-model="task.status" class="status-select" :aria-label="`Status for ${task.title}`">
+                <select :value="task.status" class="status-select" :aria-label="`Status for ${task.title}`" @change="updateTaskStatus(task, $event)">
                   <option>To do</option>
                   <option>In progress</option>
                   <option>Review</option>
