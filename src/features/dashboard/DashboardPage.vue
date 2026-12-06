@@ -708,9 +708,40 @@ const priorityClass = (p) =>
       </div>
     </div>
 
-    <!-- MIDDLE ROW: 3 equal columns — Weekly schedule | Project tasks | Syncy assistant -->
-    <div class="working-desk desk-grid">
-      <!-- COLUMN 1: Project tasks (+ resources beneath) -->
+    <!-- Subtle contextual Syncy strip (links to overdue task or Syncy assistant) -->
+    <div
+      class="syncy-inline-strip"
+      :class="{ 'is-alert': s.late.length > 0, 'is-success': s.mood === 'success' }"
+      role="note"
+      aria-label="Syncy recommendation"
+    >
+      <div class="syncy-strip-art"><Otter :state="s.mood" /></div>
+      <p class="syncy-strip-text">
+        <strong>{{ s.late.length ? 'Needs a quick check-in:' : s.mood === 'success' ? 'Everything is wrapped up:' : 'Looking steady:' }}</strong>
+        {{
+          s.late.length
+            ? `${s.late[0].owner} has a task past its due date. A quick check-in could help things move forward.`
+            : s.mood === 'success'
+              ? 'All project tasks are complete. Great teamwork!'
+              : 'No overdue tasks — your team has room to focus on what comes next.'
+        }}
+      </p>
+      <button
+        v-if="s.late.length"
+        type="button"
+        class="syncy-strip-action"
+        @click="openSyncyLateTask"
+      >
+        Review task
+      </button>
+      <RouterLink v-else to="/assistant" class="syncy-strip-action">
+        Open Syncy
+      </RouterLink>
+    </div>
+
+    <!-- OPEN ASYMMETRIC WORKING DESK (Left ~60% Tasks + Resources | Right ~40% Weekly schedule) -->
+    <div class="working-desk">
+      <!-- LEFT COLUMN (~60%): Independently sized Project tasks + Project resources -->
       <div class="desk-left-col">
         <section ref="tasksSectionRef" class="desk-tasks" aria-label="Project tasks">
           <header class="desk-section-head desk-tasks-head">
@@ -875,9 +906,55 @@ const priorityClass = (p) =>
           </div>
         </section>
 
+        <!-- Compact Project resources directly underneath Project tasks -->
+        <section class="desk-resources" aria-label="Project resources">
+          <div class="resources-strip">
+            <span class="resources-label">Project resources</span>
+            <div class="resources-links">
+              <a
+                v-if="linkedRepo?.htmlUrl"
+                :href="linkedRepo.htmlUrl"
+                target="_blank"
+                rel="noopener noreferrer"
+                class="resource-chip linked"
+              >
+                <Icon name="GitBranch" :size="13" />
+                <span>{{ linkedRepo.fullName || linkedRepo.name }}</span>
+              </a>
+              <RouterLink v-else :to="{ path: '/assistant', query: { tab: 'github' } }" class="resource-chip">
+                <Icon name="GitBranch" :size="13" />
+                <span>Link GitHub repo</span>
+              </RouterLink>
+
+              <a
+                v-if="linkedDoc?.url"
+                :href="linkedDoc.url"
+                target="_blank"
+                rel="noopener noreferrer"
+                class="resource-chip linked"
+              >
+                <Icon name="FileText" :size="13" />
+                <span>{{ linkedDoc.title || 'Google Docs report' }}</span>
+              </a>
+              <RouterLink v-else :to="{ path: '/assistant', query: { tab: 'docs' } }" class="resource-chip">
+                <Icon name="FileText" :size="13" />
+                <span>Link Google Docs</span>
+              </RouterLink>
+
+              <RouterLink
+                :to="{ path: '/distribution', query: { stage: 'analysis' } }"
+                class="resource-chip"
+                :class="{ linked: rubricReady }"
+              >
+                <Icon name="FileCode" :size="13" />
+                <span>{{ rubricReady ? rubricTitle : 'Add assignment brief' }}</span>
+              </RouterLink>
+            </div>
+          </div>
+        </section>
       </div>
 
-      <!-- COLUMN 2: Weekly schedule -->
+      <!-- RIGHT COLUMN (~40%): Compact Weekly Schedule (separated by subtle hairline divider) -->
       <section class="desk-schedule" aria-label="Weekly schedule">
         <header class="desk-section-head schedule-head">
           <div class="schedule-title-wrap">
@@ -1018,77 +1095,6 @@ const priorityClass = (p) =>
         </div>
       </section>
     </div>
-
-      <!-- COLUMN 3: Syncy assistant card (minimal, centered) -->
-      <aside class="desk-syncy" aria-label="Syncy assistant">
-        <div class="syncy-avatar"><Otter :state="s.mood" /></div>
-
-        <div class="syncy-insight" :class="{ 'is-alert': s.late.length > 0, 'is-success': s.mood === 'success' }">
-          <strong class="syncy-insight-head">{{ s.late.length ? 'Needs a quick check-in:' : s.mood === 'success' ? 'Everything is wrapped up:' : 'Looking steady:' }}</strong>
-          <p class="syncy-insight-text">
-            {{
-              s.late.length
-                ? `${s.late[0].owner} has a task past its due date.`
-                : s.mood === 'success'
-                  ? 'All project tasks are complete. Great teamwork!'
-                  : 'No overdue tasks — your team has room to focus.'
-            }}
-          </p>
-        </div>
-
-        <RouterLink to="/assistant" class="button primary syncy-open-btn">
-          <Icon name="Sparkles" :size="14" />Open Syncy
-        </RouterLink>
-      </aside>
-
-    <!-- Project resources: full-width strip below the 3-column row -->
-      <!-- Compact Project resources underneath the 3-column row -->
-      <section class="desk-resources" aria-label="Project resources">
-        <div class="resources-strip">
-          <span class="resources-label">Project resources</span>
-          <div class="resources-links">
-            <a
-              v-if="linkedRepo?.htmlUrl"
-              :href="linkedRepo.htmlUrl"
-              target="_blank"
-              rel="noopener noreferrer"
-              class="resource-chip linked"
-            >
-              <Icon name="GitBranch" :size="13" />
-              <span>{{ linkedRepo.fullName || linkedRepo.name }}</span>
-            </a>
-            <RouterLink v-else :to="{ path: '/assistant', query: { tab: 'github' } }" class="resource-chip">
-              <Icon name="GitBranch" :size="13" />
-              <span>Link GitHub repo</span>
-            </RouterLink>
-
-            <a
-              v-if="linkedDoc?.url"
-              :href="linkedDoc.url"
-              target="_blank"
-              rel="noopener noreferrer"
-              class="resource-chip linked"
-            >
-              <Icon name="FileText" :size="13" />
-              <span>{{ linkedDoc.title || 'Google Docs report' }}</span>
-            </a>
-            <RouterLink v-else :to="{ path: '/assistant', query: { tab: 'docs' } }" class="resource-chip">
-              <Icon name="FileText" :size="13" />
-              <span>Link Google Docs</span>
-            </RouterLink>
-
-            <RouterLink
-              :to="{ path: '/distribution', query: { stage: 'analysis' } }"
-              class="resource-chip"
-              :class="{ linked: rubricReady }"
-            >
-              <Icon name="FileCode" :size="13" />
-              <span>{{ rubricReady ? rubricTitle : 'Add assignment brief' }}</span>
-            </RouterLink>
-          </div>
-        </div>
-      </section>
-
 
     <!-- FULL-WIDTH BOTTOM STRIP: Team contributions -->
     <section class="desk-contributions" aria-label="Team contributions">
