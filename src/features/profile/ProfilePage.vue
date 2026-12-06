@@ -1,6 +1,6 @@
 <script setup>
 import { computed, reactive, ref, watch } from 'vue'
-import { Check } from 'lucide-vue-next'
+import { Check, Moon } from 'lucide-vue-next'
 import { useAuthStore } from '../../stores/auth'
 import { useProjectStore } from '../../stores/project'
 import { useThemeStore, readStoredPreferences, writeStoredPreferences } from '../../stores/theme'
@@ -214,6 +214,10 @@ function savePassword() {
                 {{ themeStore.currentTheme.collection === 'special' ? 'Special Edition' : 'Classic' }}
               </span>
               <span v-if="themeStore.isDefault" class="live-default-pill">Default</span>
+              <span v-if="themeStore.isDark" class="live-dark-pill">
+                <Moon :size="11" :stroke-width="2.2" aria-hidden="true" />
+                Dark mode
+              </span>
             </div>
             <strong>{{ themeStore.currentTheme.name }}</strong>
             <p>{{ themeStore.currentTheme.subtitle }}</p>
@@ -265,7 +269,7 @@ function savePassword() {
               <h3>Special Edition</h3>
               <span class="special-edition-tag">Mesh collection</span>
             </div>
-            <span>Luminous three-tone organic mesh gradients</span>
+            <span>Luminous organic mesh gradients &amp; dark mode</span>
           </div>
           <div class="theme-grid" role="radiogroup" aria-label="Special Edition themes">
             <button
@@ -274,11 +278,15 @@ function savePassword() {
               type="button"
               role="radio"
               class="theme-card is-special"
-              :class="{ selected: themeStore.themeId === theme.id }"
+              :class="{ selected: themeStore.themeId === theme.id, 'is-dark-card': theme.isDark }"
               :aria-checked="themeStore.themeId === theme.id"
               @click="selectTheme(theme.id)"
             >
               <span class="theme-swatch" :style="{ background: theme.previewBg }" aria-hidden="true">
+                <span v-if="theme.isDark" class="theme-badge-dark">
+                  <Moon :size="11" :stroke-width="2.2" />
+                  <span>Dark</span>
+                </span>
                 <span v-if="themeStore.themeId === theme.id" class="theme-check-badge">
                   <Check :size="12" :stroke-width="2.6" />
                 </span>

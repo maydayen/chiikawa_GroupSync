@@ -7,6 +7,7 @@ import {
   CLASSIC_THEMES,
   SPECIAL_EDITION_THEMES,
   ALL_THEMES,
+  LEGACY_THEME_MAP,
   normalizeThemeId,
   readStoredPreferences,
   writeStoredPreferences,
@@ -23,20 +24,22 @@ function createMemoryStorage(initial = {}) {
   }
 }
 
-test('theme collections include Original Aurora default and all 6 Special Edition mesh themes', () => {
+test('simplified theme collections contain 3 Classic and 3 Special Edition themes including Midnight Aurora', () => {
   assert.equal(DEFAULT_THEME_ID, 'aurora')
-  assert.equal(CLASSIC_THEMES[0].id, 'aurora')
+  assert.deepEqual(
+    CLASSIC_THEMES.map((t) => t.id),
+    ['aurora', 'sage', 'slate']
+  )
   assert.equal(CLASSIC_THEMES[0].name, 'Original Aurora')
 
-  const specialIds = SPECIAL_EDITION_THEMES.map((t) => t.id)
-  assert.deepEqual(specialIds, [
-    'daydream',
-    'sunset-sorbet',
-    'cotton-candy',
-    'morning-dew',
-    'golden-hour',
-    'moonstone'
-  ])
+  assert.deepEqual(
+    SPECIAL_EDITION_THEMES.map((t) => t.id),
+    ['daydream', 'sunset-sorbet', 'midnight-aurora']
+  )
+
+  const midnight = SPECIAL_EDITION_THEMES.find((t) => t.id === 'midnight-aurora')
+  assert.equal(midnight.isDark, true)
+  assert.equal(midnight.name, 'Midnight Aurora')
 
   for (const theme of SPECIAL_EDITION_THEMES) {
     assert.equal(theme.collection, 'special')
@@ -45,15 +48,24 @@ test('theme collections include Original Aurora default and all 6 Special Editio
     assert.ok(radialMatches.length >= 3, `${theme.name} should use layered CSS radial gradients`)
   }
 
-  assert.equal(ALL_THEMES.length, CLASSIC_THEMES.length + SPECIAL_EDITION_THEMES.length)
+  assert.equal(ALL_THEMES.length, 6)
 })
 
-test('normalizeThemeId falls back to aurora for invalid values', () => {
+test('normalizeThemeId gracefully maps removed legacy themes and falls back to aurora for unknown values', () => {
   assert.equal(normalizeThemeId('daydream'), 'daydream')
-  assert.equal(normalizeThemeId('moonstone'), 'moonstone')
+  assert.equal(normalizeThemeId('midnight-aurora'), 'midnight-aurora')
+  assert.equal(normalizeThemeId('sand'), 'sunset-sorbet')
+  assert.equal(normalizeThemeId('golden-hour'), 'sunset-sorbet')
+  assert.equal(normalizeThemeId('rose'), 'daydream')
+  assert.equal(normalizeThemeId('cotton-candy'), 'daydream')
+  assert.equal(normalizeThemeId('morning-dew'), 'sage')
+  assert.equal(normalizeThemeId('moonstone'), 'slate')
   assert.equal(normalizeThemeId('unknown-theme'), 'aurora')
   assert.equal(normalizeThemeId(null), 'aurora')
   assert.equal(normalizeThemeId(undefined), 'aurora')
+  for (const mapped of Object.values(LEGACY_THEME_MAP)) {
+    assert.ok(ALL_THEMES.some((t) => t.id === mapped))
+  }
 })
 
 test('theme persistence shares PROFILE_PREF_KEY without clobbering existing profile preferences', () => {
@@ -62,23 +74,25 @@ test('theme persistence shares PROFILE_PREF_KEY without clobbering existing prof
       timezone: 'Asia/Singapore',
       startOfWeek: 'Sunday',
       notifications: 'mentions',
-      density: 'compact'
+      density: 'compact',
+      theme: 'moonstone'
     })
   })
 
-  assert.equal(readStoredTheme(storage), 'aurora')
-  writeStoredPreferences({ theme: 'golden-hour' }, storage)
+  // Legacy saved theme resolves cleanly to closest remaining theme
+  assert.equal(readStoredTheme(storage), 'slate')
+  writeStoredPreferences({ theme: 'midnight-aurora' }, storage)
 
   const saved = readStoredPreferences(storage)
-  assert.equal(saved.theme, 'golden-hour')
+  assert.equal(saved.theme, 'midnight-aurora')
   assert.equal(saved.timezone, 'Asia/Singapore')
   assert.equal(saved.startOfWeek, 'Sunday')
   assert.equal(saved.notifications, 'mentions')
   assert.equal(saved.density, 'compact')
-  assert.equal(readStoredTheme(storage), 'golden-hour')
+  assert.equal(readStoredTheme(storage), 'midnight-aurora')
 })
 
-test('useThemeStore switches themes immediately and resets cleanly to Original Aurora', () => {
+test('useThemeStore switches themes immediately, exposes isDark, and resets cleanly to Original Aurora', () => {
   const prevStorage = globalThis.localStorage
   globalThis.localStorage = createMemoryStorage({
     [PROFILE_PREF_KEY]: JSON.stringify({ timezone: 'Asia/Kuala_Lumpur' })
@@ -88,22 +102,23 @@ test('useThemeStore switches themes immediately and resets cleanly to Original A
     const store = useThemeStore()
     assert.equal(store.themeId, 'aurora')
     assert.equal(store.isDefault, true)
+    assert.equal(store.isDark, false)
+
+    store.setTheme('midnight-aurora')
+    assert.equal(store.themeId, 'midnight-aurora')
+    assert.equal(store.currentTheme.name, 'Midnight Aurora')
+    assert.equal(store.isDark, true)
+    assert.equal(store.isDefault, false)
+    assert.equal(readStoredTheme(globalThis.localStorage), 'midnight-aurora')
 
     store.setTheme('cotton-candy')
-    assert.equal(store.themeId, 'cotton-candy')
-    assert.equal(store.currentTheme.name, 'Cotton Candy')
-    assert.equal(store.isDefault, false)
-    assert.equal(readStoredTheme(globalThis.localStorage), 'cotton-candy')
-
-    store.setTheme('invalid-id')
-    assert.equal(store.themeId, 'aurora')
-
-    store.setTheme('sunset-sorbet')
-    assert.equal(store.themeId, 'sunset-sorbet')
+    assert.equal(store.themeId, 'daydream')
+    assert.equal(store.isDark, false)
 
     store.resetTheme()
     assert.equal(store.themeId, 'aurora')
     assert.equal(store.isDefault, true)
+    assert.equal(store.isDark, false)
     assert.equal(readStoredPreferences(globalThis.localStorage).timezone, 'Asia/Kuala_Lumpur')
   } finally {
     if (prevStorage === undefined) delete globalThis.localStorage

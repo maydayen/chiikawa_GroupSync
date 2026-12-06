@@ -1,12 +1,13 @@
 /* Synkita shared workspace theme system.
-   Strictly scoped to .workspace-shell so public Welcome and Sign-in pages
-   always preserve Synkita's original branding.
-   Functional semantic colours (task statuses, priorities, overdue alerts,
-   calendar event categories, financial chart meanings) are intentionally
-   kept independent of the active workspace theme. */
+   Strictly scoped to .workspace-shell and html[data-workspace-theme] (which is
+   unset on public Welcome / Sign-in / Invite routes) so public pages always
+   preserve Synkita's original branding.
+   Functional semantic meanings (task statuses, priorities, overdue alerts,
+   calendar categories, financial chart meanings) are preserved across all
+   light themes and thoughtfully adapted for dark surfaces in Midnight Aurora. */
 
 .workspace-shell {
-  /* Default: Original Aurora */
+  /* Default: Original Aurora (Classic) */
   --theme-shell-bg:
     radial-gradient(ellipse 340px 46% at 10% 10%, rgba(98, 150, 255, 0.28), transparent 72%),
     radial-gradient(ellipse 320px 48% at 92% 76%, rgba(149, 100, 246, 0.22), transparent 72%),
@@ -23,6 +24,12 @@
     radial-gradient(ellipse 70% 70% at 50% 110%, rgba(222, 212, 251, 0.55), transparent 72%),
     linear-gradient(165deg, #e4ebfc 0%, #e9e2fb 55%, #f2f0fc 100%);
   --theme-hero-shadow: 0 10px 34px rgba(43, 61, 116, 0.12);
+
+  --theme-surface-canvas: #ffffff;
+  --theme-surface-card: #ffffff;
+  --theme-surface-subtle: #f6f7fa;
+  --theme-surface-input: #fbfcff;
+  --theme-surface-overlay: #ffffff;
 
   --theme-primary: #243552;
   --theme-primary-hover: #1C2B44;
@@ -71,7 +78,7 @@
 }
 
 /* ==========================================================================
-   CLASSIC COLLECTION
+   CLASSIC COLLECTION (Misty Sage, Slate Mist)
    ========================================================================== */
 
 .workspace-shell[data-theme="sage"] {
@@ -127,110 +134,6 @@
   --theme-card-accent-shadow: 0 10px 24px -10px rgba(62, 124, 102, 0.20), 0 2px 6px rgba(34, 62, 54, 0.05);
 }
 
-.workspace-shell[data-theme="sand"] {
-  --theme-shell-bg:
-    radial-gradient(ellipse 340px 46% at 12% 10%, rgba(232, 198, 142, 0.32), transparent 72%),
-    radial-gradient(ellipse 300px 44% at 90% 80%, rgba(242, 218, 174, 0.26), transparent 72%),
-    radial-gradient(ellipse 210px 26% at 72% 24%, rgba(255, 255, 255, 0.74), transparent 68%),
-    linear-gradient(178deg, #faf4e8 0%, #fbf7ee 52%, #fdfaf3 100%);
-  --theme-mobile-sidebar-bg:
-    radial-gradient(ellipse 260px 44% at 12% 10%, rgba(232, 198, 142, 0.32), transparent 72%),
-    linear-gradient(178deg, #faf4e8 0%, #fcf8ef 100%);
-  --theme-hero-bg:
-    radial-gradient(ellipse 56% 90% at 12% 8%, rgba(234, 198, 140, 0.50), transparent 66%),
-    radial-gradient(ellipse 50% 84% at 88% 12%, rgba(244, 222, 178, 0.44), transparent 68%),
-    linear-gradient(165deg, #f7eedc 0%, #faf3e6 56%, #fdfaf3 100%);
-  --theme-hero-shadow: 0 10px 30px rgba(124, 92, 42, 0.11);
-
-  --theme-primary: #443524;
-  --theme-primary-hover: #35291B;
-  --theme-primary-grad: linear-gradient(135deg, #473624, #6c5134);
-  --theme-primary-shadow: 0 8px 20px rgba(68, 53, 36, 0.22);
-
-  --theme-accent: #8D642A;
-  --theme-accent-text: #7D5824;
-  --theme-accent-soft: #f7f1e5;
-  --theme-accent-soft-hover: #efe5d2;
-  --theme-avatar-bg: linear-gradient(135deg, #f2e1c2, #f7ebd4);
-
-  --theme-border: #e8decb;
-  --theme-border-strong: #d8c7a8;
-  --theme-divider: rgba(218, 202, 172, 0.72);
-  --theme-focus-ring: rgba(141, 100, 42, 0.22);
-
-  --theme-card-primary-mesh:
-    radial-gradient(66% 84% at 10% 0%, rgba(242, 212, 158, 0.52) 0%, rgba(242, 212, 158, 0) 70%),
-    radial-gradient(60% 74% at 90% 4%, rgba(236, 218, 186, 0.44) 0%, rgba(236, 218, 186, 0) 70%),
-    linear-gradient(180deg, rgba(250, 243, 230, 0.74) 0%, rgba(253, 250, 243, 0.36) 54%, #ffffff 100%);
-  --theme-card-primary-mesh-hover:
-    radial-gradient(68% 86% at 10% 0%, rgba(236, 200, 138, 0.40) 0%, rgba(236, 200, 138, 0) 72%);
-  --theme-card-primary-border: #eadcc2;
-  --theme-card-primary-border-hover: #dac59e;
-  --theme-card-primary-shadow: 0 10px 24px -10px rgba(141, 100, 42, 0.22), 0 2px 6px rgba(68, 53, 36, 0.05);
-
-  --theme-card-accent-mesh:
-    radial-gradient(66% 80% at 12% 0%, rgba(236, 218, 192, 0.52) 0%, rgba(236, 218, 192, 0) 70%),
-    radial-gradient(60% 74% at 92% 6%, rgba(246, 224, 202, 0.46) 0%, rgba(246, 224, 202, 0) 70%),
-    linear-gradient(180deg, rgba(251, 246, 238, 0.70) 0%, rgba(253, 251, 247, 0.34) 54%, #ffffff 100%);
-  --theme-card-accent-mesh-hover:
-    radial-gradient(68% 82% at 12% 0%, rgba(228, 204, 174, 0.38) 0%, rgba(228, 204, 174, 0) 72%);
-  --theme-card-accent-border: #eadfd0;
-  --theme-card-accent-border-hover: #d8c7b0;
-  --theme-card-accent-shadow: 0 10px 24px -10px rgba(141, 100, 42, 0.18), 0 2px 6px rgba(68, 53, 36, 0.05);
-}
-
-.workspace-shell[data-theme="rose"] {
-  --theme-shell-bg:
-    radial-gradient(ellipse 340px 46% at 12% 10%, rgba(236, 172, 192, 0.32), transparent 72%),
-    radial-gradient(ellipse 300px 44% at 90% 80%, rgba(244, 200, 214, 0.26), transparent 72%),
-    radial-gradient(ellipse 210px 26% at 72% 24%, rgba(255, 255, 255, 0.74), transparent 68%),
-    linear-gradient(178deg, #fdf0f4 0%, #fcf3f6 52%, #fef7f9 100%);
-  --theme-mobile-sidebar-bg:
-    radial-gradient(ellipse 260px 44% at 12% 10%, rgba(236, 172, 192, 0.32), transparent 72%),
-    linear-gradient(178deg, #fdf0f4 0%, #fdf4f7 100%);
-  --theme-hero-bg:
-    radial-gradient(ellipse 56% 90% at 12% 8%, rgba(236, 170, 190, 0.50), transparent 66%),
-    radial-gradient(ellipse 50% 84% at 88% 12%, rgba(244, 202, 218, 0.44), transparent 68%),
-    linear-gradient(165deg, #fbe8ee 0%, #fcf0f4 56%, #fef7f9 100%);
-  --theme-hero-shadow: 0 10px 30px rgba(132, 58, 84, 0.11);
-
-  --theme-primary: #472B38;
-  --theme-primary-hover: #38212C;
-  --theme-primary-grad: linear-gradient(135deg, #4b2d3b, #75455a);
-  --theme-primary-shadow: 0 8px 20px rgba(71, 43, 56, 0.22);
-
-  --theme-accent: #9C4866;
-  --theme-accent-text: #8A3E59;
-  --theme-accent-soft: #faedf2;
-  --theme-accent-soft-hover: #f4dfe7;
-  --theme-avatar-bg: linear-gradient(135deg, #f6d5e0, #fae3eb);
-
-  --theme-border: #edd8e0;
-  --theme-border-strong: #dfbccc;
-  --theme-divider: rgba(224, 192, 204, 0.72);
-  --theme-focus-ring: rgba(156, 72, 102, 0.22);
-
-  --theme-card-primary-mesh:
-    radial-gradient(66% 84% at 10% 0%, rgba(244, 188, 206, 0.50) 0%, rgba(244, 188, 206, 0) 70%),
-    radial-gradient(60% 74% at 90% 4%, rgba(236, 200, 224, 0.44) 0%, rgba(236, 200, 224, 0) 70%),
-    linear-gradient(180deg, rgba(252, 240, 244, 0.74) 0%, rgba(254, 248, 250, 0.36) 54%, #ffffff 100%);
-  --theme-card-primary-mesh-hover:
-    radial-gradient(68% 86% at 10% 0%, rgba(238, 170, 192, 0.38) 0%, rgba(238, 170, 192, 0) 72%);
-  --theme-card-primary-border: #f0d4de;
-  --theme-card-primary-border-hover: #e2b8c8;
-  --theme-card-primary-shadow: 0 10px 24px -10px rgba(156, 72, 102, 0.22), 0 2px 6px rgba(71, 43, 56, 0.05);
-
-  --theme-card-accent-mesh:
-    radial-gradient(66% 80% at 12% 0%, rgba(238, 206, 226, 0.50) 0%, rgba(238, 206, 226, 0) 70%),
-    radial-gradient(60% 74% at 92% 6%, rgba(248, 212, 222, 0.46) 0%, rgba(248, 212, 222, 0) 70%),
-    linear-gradient(180deg, rgba(252, 243, 248, 0.70) 0%, rgba(254, 250, 252, 0.34) 54%, #ffffff 100%);
-  --theme-card-accent-mesh-hover:
-    radial-gradient(68% 82% at 12% 0%, rgba(230, 190, 216, 0.38) 0%, rgba(230, 190, 216, 0) 72%);
-  --theme-card-accent-border: #eddbe5;
-  --theme-card-accent-border-hover: #dcc0d0;
-  --theme-card-accent-shadow: 0 10px 24px -10px rgba(156, 72, 102, 0.18), 0 2px 6px rgba(71, 43, 56, 0.05);
-}
-
 .workspace-shell[data-theme="slate"] {
   --theme-shell-bg:
     radial-gradient(ellipse 340px 46% at 12% 10%, rgba(144, 170, 204, 0.30), transparent 72%),
@@ -284,10 +187,10 @@
 }
 
 /* ==========================================================================
-   SPECIAL EDITION COLLECTION — Organic Multicoloured Layered Mesh Gradients
+   SPECIAL EDITION COLLECTION (Daydream, Sunset Sorbet, Midnight Aurora)
    ========================================================================== */
 
-/* 1. Daydream — pastel pink, lavender and aqua */
+/* Daydream — pastel pink, lavender and aqua */
 .workspace-shell[data-theme="daydream"] {
   --theme-shell-bg:
     radial-gradient(ellipse 350px 46% at 8% 10%, rgba(249, 184, 216, 0.42), transparent 70%),
@@ -349,7 +252,7 @@
   --theme-card-accent-shadow: 0 10px 24px -10px rgba(96, 138, 168, 0.22), 0 2px 6px rgba(57, 43, 78, 0.05);
 }
 
-/* 2. Sunset Sorbet — peach, rose and butter yellow */
+/* Sunset Sorbet — peach, rose and butter yellow */
 .workspace-shell[data-theme="sunset-sorbet"] {
   --theme-shell-bg:
     radial-gradient(ellipse 350px 46% at 8% 10%, rgba(253, 194, 158, 0.46), transparent 70%),
@@ -411,257 +314,104 @@
   --theme-card-accent-shadow: 0 10px 24px -10px rgba(176, 92, 108, 0.22), 0 2px 6px rgba(74, 48, 43, 0.05);
 }
 
-/* 3. Cotton Candy — soft pink, sky blue and lilac */
-.workspace-shell[data-theme="cotton-candy"] {
-  --theme-shell-bg:
-    radial-gradient(ellipse 350px 46% at 8% 10%, rgba(250, 190, 224, 0.44), transparent 70%),
-    radial-gradient(ellipse 330px 48% at 92% 38%, rgba(158, 212, 252, 0.42), transparent 72%),
-    radial-gradient(ellipse 300px 42% at 16% 88%, rgba(210, 188, 252, 0.40), transparent 70%),
-    radial-gradient(ellipse 220px 28% at 68% 18%, rgba(255, 255, 255, 0.72), transparent 68%),
-    linear-gradient(176deg, #fef2f8 0%, #eff6ff 48%, #f6f0fe 100%);
-  --theme-mobile-sidebar-bg:
-    radial-gradient(ellipse 260px 44% at 10% 10%, rgba(250, 190, 224, 0.44), transparent 70%),
-    radial-gradient(ellipse 250px 46% at 90% 48%, rgba(158, 212, 252, 0.42), transparent 72%),
-    radial-gradient(ellipse 240px 42% at 18% 92%, rgba(210, 188, 252, 0.40), transparent 70%),
-    linear-gradient(176deg, #fef2f8 0%, #eff6ff 50%, #f6f0fe 100%);
-  --theme-hero-bg:
-    radial-gradient(ellipse 56% 92% at 10% 12%, rgba(250, 188, 222, 0.56), transparent 66%),
-    radial-gradient(ellipse 52% 86% at 54% -6%, rgba(158, 212, 252, 0.54), transparent 66%),
-    radial-gradient(ellipse 56% 88% at 92% 76%, rgba(210, 186, 252, 0.52), transparent 68%),
-    linear-gradient(162deg, #fdeef6 0%, #ecf4ff 52%, #f4edfe 100%);
-  --theme-hero-shadow: 0 10px 32px rgba(84, 78, 148, 0.12);
+/* ==========================================================================
+   MIDNIGHT AURORA — Complete Dark Mode Tokens
+   (Indigo #354B7C, Violet #483363, Canvas #171E2D, Cards #222B40,
+    Accent #8799DD, Text #E8EDF9 / #A7B3CB, Borders #343E52)
+   ========================================================================== */
 
-  --theme-primary: #2D355A;
-  --theme-primary-hover: #222847;
-  --theme-primary-grad: linear-gradient(135deg, #2f3860, #594b92);
-  --theme-primary-shadow: 0 8px 20px rgba(45, 53, 90, 0.22);
-
-  --theme-accent: #5D54B4;
-  --theme-accent-text: #50489E;
-  --theme-accent-soft: #f2f1fc;
-  --theme-accent-soft-hover: #e6e4fa;
-  --theme-avatar-bg: linear-gradient(135deg, #fad6ea, #cde6fc);
-
-  --theme-border: #e0def3;
-  --theme-border-strong: #c9c4ea;
-  --theme-divider: rgba(204, 202, 234, 0.74);
-  --theme-focus-ring: rgba(93, 84, 180, 0.22);
-
-  --theme-card-primary-mesh:
-    radial-gradient(64% 82% at 8% 0%, rgba(164, 214, 252, 0.56) 0%, rgba(164, 214, 252, 0) 70%),
-    radial-gradient(58% 74% at 52% -6%, rgba(250, 196, 226, 0.50) 0%, rgba(250, 196, 226, 0) 68%),
-    radial-gradient(62% 78% at 94% 6%, rgba(212, 190, 252, 0.52) 0%, rgba(212, 190, 252, 0) 70%),
-    linear-gradient(180deg, rgba(242, 246, 254, 0.72) 0%, rgba(250, 249, 255, 0.34) 54%, #ffffff 100%);
-  --theme-card-primary-mesh-hover:
-    radial-gradient(66% 84% at 10% 0%, rgba(142, 202, 250, 0.42) 0%, rgba(142, 202, 250, 0) 72%),
-    radial-gradient(60% 76% at 52% -4%, rgba(246, 174, 214, 0.38) 0%, rgba(246, 174, 214, 0) 70%),
-    radial-gradient(64% 78% at 92% 6%, rgba(196, 172, 250, 0.38) 0%, rgba(196, 172, 250, 0) 72%);
-  --theme-card-primary-border: #d9def6;
-  --theme-card-primary-border-hover: #bfc6ee;
-  --theme-card-primary-shadow: 0 10px 24px -10px rgba(93, 84, 180, 0.24), 0 2px 6px rgba(45, 53, 90, 0.05);
-
-  --theme-card-accent-mesh:
-    radial-gradient(66% 82% at 10% 0%, rgba(250, 196, 226, 0.54) 0%, rgba(250, 196, 226, 0) 70%),
-    radial-gradient(58% 74% at 54% -6%, rgba(214, 194, 252, 0.48) 0%, rgba(214, 194, 252, 0) 68%),
-    radial-gradient(62% 76% at 94% 6%, rgba(168, 216, 252, 0.50) 0%, rgba(168, 216, 252, 0) 70%),
-    linear-gradient(180deg, rgba(251, 242, 250, 0.70) 0%, rgba(252, 249, 254, 0.34) 54%, #ffffff 100%);
-  --theme-card-accent-mesh-hover:
-    radial-gradient(68% 82% at 10% 0%, rgba(246, 174, 214, 0.40) 0%, rgba(246, 174, 214, 0) 72%),
-    radial-gradient(64% 78% at 92% 6%, rgba(146, 204, 250, 0.36) 0%, rgba(146, 204, 250, 0) 72%);
-  --theme-card-accent-border: #e6d8f0;
-  --theme-card-accent-border-hover: #d4bee5;
-  --theme-card-accent-shadow: 0 10px 24px -10px rgba(132, 92, 168, 0.22), 0 2px 6px rgba(45, 53, 90, 0.05);
+html[data-workspace-theme="midnight-aurora"] {
+  color-scheme: dark;
+  --dm-canvas: #171E2D;
+  --dm-card: #222B40;
+  --dm-subtle: #1C2437;
+  --dm-elevated: #28334D;
+  --dm-input: #1A2233;
+  --dm-overlay: #1E273B;
+  --dm-border: #343E52;
+  --dm-border-strong: #465370;
+  --dm-text: #E8EDF9;
+  --dm-text-muted: #A7B3CB;
+  --dm-text-soft: #8593B0;
+  --dm-accent: #8799DD;
+  --dm-primary: #5268B2;
+  --dm-primary-hover: #6278C4;
 }
 
-/* 4. Morning Dew — mint, cyan and cream */
-.workspace-shell[data-theme="morning-dew"] {
-  --theme-shell-bg:
-    radial-gradient(ellipse 350px 46% at 8% 10%, rgba(160, 232, 200, 0.44), transparent 70%),
-    radial-gradient(ellipse 330px 48% at 92% 38%, rgba(152, 226, 240, 0.40), transparent 72%),
-    radial-gradient(ellipse 310px 44% at 14% 88%, rgba(250, 238, 198, 0.50), transparent 70%),
-    radial-gradient(ellipse 220px 28% at 68% 18%, rgba(255, 255, 255, 0.74), transparent 68%),
-    linear-gradient(176deg, #effaf5 0%, #edf9fc 48%, #fcf9ef 100%);
-  --theme-mobile-sidebar-bg:
-    radial-gradient(ellipse 260px 44% at 10% 10%, rgba(160, 232, 200, 0.44), transparent 70%),
-    radial-gradient(ellipse 250px 46% at 90% 48%, rgba(152, 226, 240, 0.40), transparent 72%),
-    radial-gradient(ellipse 240px 42% at 18% 92%, rgba(250, 238, 198, 0.50), transparent 70%),
-    linear-gradient(176deg, #effaf5 0%, #edf9fc 50%, #fcf9ef 100%);
-  --theme-hero-bg:
-    radial-gradient(ellipse 56% 92% at 10% 12%, rgba(156, 230, 198, 0.56), transparent 66%),
-    radial-gradient(ellipse 52% 86% at 54% -6%, rgba(152, 226, 240, 0.52), transparent 66%),
-    radial-gradient(ellipse 56% 88% at 92% 76%, rgba(250, 236, 196, 0.58), transparent 68%),
-    linear-gradient(162deg, #eaf8f1 0%, #e8f7fa 52%, #fbf7ea 100%);
-  --theme-hero-shadow: 0 10px 32px rgba(36, 102, 94, 0.11);
-
-  --theme-primary: #1E3C39;
-  --theme-primary-hover: #162E2C;
-  --theme-primary-grad: linear-gradient(135deg, #1f3f3c, #2f6660);
-  --theme-primary-shadow: 0 8px 20px rgba(30, 60, 57, 0.22);
-
-  --theme-accent: #27766E;
-  --theme-accent-text: #226760;
-  --theme-accent-soft: #ebf7f5;
-  --theme-accent-soft-hover: #dcf0ec;
-  --theme-avatar-bg: linear-gradient(135deg, #cdeee0, #d4f0f5);
-
-  --theme-border: #d4e8e3;
-  --theme-border-strong: #b6d8d0;
-  --theme-divider: rgba(182, 218, 210, 0.74);
-  --theme-focus-ring: rgba(39, 118, 110, 0.22);
-
-  --theme-card-primary-mesh:
-    radial-gradient(64% 82% at 8% 0%, rgba(164, 232, 202, 0.54) 0%, rgba(164, 232, 202, 0) 70%),
-    radial-gradient(58% 74% at 52% -6%, rgba(156, 228, 240, 0.50) 0%, rgba(156, 228, 240, 0) 68%),
-    radial-gradient(62% 78% at 94% 6%, rgba(250, 238, 202, 0.56) 0%, rgba(250, 238, 202, 0) 70%),
-    linear-gradient(180deg, rgba(238, 249, 246, 0.72) 0%, rgba(248, 252, 251, 0.34) 54%, #ffffff 100%);
-  --theme-card-primary-mesh-hover:
-    radial-gradient(66% 84% at 10% 0%, rgba(142, 222, 188, 0.40) 0%, rgba(142, 222, 188, 0) 72%),
-    radial-gradient(60% 76% at 52% -4%, rgba(134, 218, 234, 0.36) 0%, rgba(134, 218, 234, 0) 70%),
-    radial-gradient(64% 78% at 92% 6%, rgba(246, 230, 180, 0.40) 0%, rgba(246, 230, 180, 0) 72%);
-  --theme-card-primary-border: #cbe5dd;
-  --theme-card-primary-border-hover: #add5c9;
-  --theme-card-primary-shadow: 0 10px 24px -10px rgba(39, 118, 110, 0.22), 0 2px 6px rgba(30, 60, 57, 0.05);
-
-  --theme-card-accent-mesh:
-    radial-gradient(66% 82% at 10% 0%, rgba(162, 228, 240, 0.52) 0%, rgba(162, 228, 240, 0) 70%),
-    radial-gradient(58% 74% at 54% -6%, rgba(250, 240, 208, 0.54) 0%, rgba(250, 240, 208, 0) 68%),
-    radial-gradient(62% 76% at 94% 6%, rgba(172, 234, 208, 0.50) 0%, rgba(172, 234, 208, 0) 70%),
-    linear-gradient(180deg, rgba(238, 248, 250, 0.70) 0%, rgba(249, 252, 252, 0.34) 54%, #ffffff 100%);
-  --theme-card-accent-mesh-hover:
-    radial-gradient(68% 82% at 10% 0%, rgba(140, 218, 234, 0.38) 0%, rgba(140, 218, 234, 0) 72%),
-    radial-gradient(64% 78% at 92% 6%, rgba(148, 224, 192, 0.36) 0%, rgba(148, 224, 192, 0) 72%);
-  --theme-card-accent-border: #cde4e8;
-  --theme-card-accent-border-hover: #afd4db;
-  --theme-card-accent-shadow: 0 10px 24px -10px rgba(45, 118, 132, 0.20), 0 2px 6px rgba(30, 60, 57, 0.05);
+html[data-workspace-theme="midnight-aurora"] body {
+  background: #121826;
+  color: #E8EDF9;
 }
 
-/* 5. Golden Hour — champagne, apricot and blush */
-.workspace-shell[data-theme="golden-hour"] {
+.workspace-shell[data-theme="midnight-aurora"] {
   --theme-shell-bg:
-    radial-gradient(ellipse 350px 46% at 8% 10%, rgba(248, 228, 178, 0.52), transparent 70%),
-    radial-gradient(ellipse 330px 48% at 92% 38%, rgba(252, 200, 160, 0.42), transparent 72%),
-    radial-gradient(ellipse 300px 42% at 16% 88%, rgba(246, 194, 206, 0.42), transparent 70%),
-    radial-gradient(ellipse 220px 28% at 68% 18%, rgba(255, 255, 255, 0.74), transparent 68%),
-    linear-gradient(176deg, #fdf9ee 0%, #fdf4ec 50%, #fcf2f4 100%);
+    radial-gradient(ellipse 360px 46% at 10% 10%, rgba(78, 108, 178, 0.44), transparent 72%),
+    radial-gradient(ellipse 340px 48% at 92% 76%, rgba(102, 72, 146, 0.42), transparent 72%),
+    radial-gradient(ellipse 280px 36% at 14% 90%, rgba(62, 86, 146, 0.36), transparent 70%),
+    linear-gradient(176deg, #253456 0%, #242646 48%, #20213c 76%, #1c243b 100%);
   --theme-mobile-sidebar-bg:
-    radial-gradient(ellipse 260px 44% at 10% 10%, rgba(248, 228, 178, 0.52), transparent 70%),
-    radial-gradient(ellipse 250px 46% at 90% 48%, rgba(252, 200, 160, 0.42), transparent 72%),
-    radial-gradient(ellipse 240px 42% at 18% 92%, rgba(246, 194, 206, 0.42), transparent 70%),
-    linear-gradient(176deg, #fdf9ee 0%, #fdf4ec 50%, #fcf2f4 100%);
+    radial-gradient(ellipse 260px 44% at 12% 10%, rgba(78, 108, 178, 0.46), transparent 72%),
+    radial-gradient(ellipse 250px 46% at 90% 78%, rgba(102, 72, 146, 0.44), transparent 72%),
+    linear-gradient(178deg, #243354 0%, #232544 52%, #1b2236 100%);
   --theme-hero-bg:
-    radial-gradient(ellipse 56% 92% at 10% 12%, rgba(248, 228, 176, 0.62), transparent 66%),
-    radial-gradient(ellipse 52% 86% at 54% -6%, rgba(252, 200, 158, 0.54), transparent 66%),
-    radial-gradient(ellipse 56% 88% at 92% 76%, rgba(246, 192, 206, 0.54), transparent 68%),
-    linear-gradient(162deg, #fcf6e6 0%, #fcf1e8 52%, #fbeef1 100%);
-  --theme-hero-shadow: 0 10px 32px rgba(146, 98, 66, 0.12);
+    radial-gradient(ellipse 58% 92% at 10% 10%, rgba(78, 110, 184, 0.56), transparent 66%),
+    radial-gradient(ellipse 52% 86% at 88% 12%, rgba(108, 76, 156, 0.52), transparent 68%),
+    radial-gradient(ellipse 70% 70% at 50% 110%, rgba(135, 153, 221, 0.22), transparent 72%),
+    linear-gradient(162deg, #243354 0%, #2b274b 54%, #1e263a 100%);
+  --theme-hero-shadow: 0 12px 32px rgba(7, 11, 20, 0.42);
 
-  --theme-primary: #453428;
-  --theme-primary-hover: #36281F;
-  --theme-primary-grad: linear-gradient(135deg, #483629, #775640);
-  --theme-primary-shadow: 0 8px 20px rgba(69, 52, 40, 0.22);
+  --theme-surface-canvas: #171E2D;
+  --theme-surface-card: #222B40;
+  --theme-surface-subtle: #1C2437;
+  --theme-surface-input: #1A2233;
+  --theme-surface-overlay: #1E273B;
 
-  --theme-accent: #9A623F;
-  --theme-accent-text: #865435;
-  --theme-accent-soft: #faf3eb;
-  --theme-accent-soft-hover: #f4e6d8;
-  --theme-avatar-bg: linear-gradient(135deg, #f8e6be, #f9d4dc);
+  --theme-primary: #5268B2;
+  --theme-primary-hover: #6278C4;
+  --theme-primary-grad: linear-gradient(135deg, #4b61ab, #64539c);
+  --theme-primary-shadow: 0 8px 20px rgba(10, 14, 28, 0.4);
 
-  --theme-border: #ede0d4;
-  --theme-border-strong: #dec7b4;
-  --theme-divider: rgba(226, 204, 186, 0.74);
-  --theme-focus-ring: rgba(154, 98, 63, 0.22);
+  --theme-accent: #8799DD;
+  --theme-accent-text: #A2B3F0;
+  --theme-accent-soft: rgba(135, 153, 221, 0.14);
+  --theme-accent-soft-hover: rgba(135, 153, 221, 0.22);
+  --theme-avatar-bg: linear-gradient(135deg, #354B7C, #483363);
 
+  --theme-border: #343E52;
+  --theme-border-strong: #465370;
+  --theme-divider: rgba(135, 153, 221, 0.2);
+  --theme-focus-ring: rgba(135, 153, 221, 0.3);
+  --theme-ink: #E8EDF9;
+  --theme-ink-muted: #A7B3CB;
+
+  /* Overview mesh cards in Midnight Aurora */
   --theme-card-primary-mesh:
-    radial-gradient(64% 82% at 8% 0%, rgba(248, 228, 180, 0.58) 0%, rgba(248, 228, 180, 0) 70%),
-    radial-gradient(58% 74% at 52% -6%, rgba(252, 204, 166, 0.50) 0%, rgba(252, 204, 166, 0) 68%),
-    radial-gradient(62% 78% at 94% 6%, rgba(246, 198, 210, 0.50) 0%, rgba(246, 198, 210, 0) 70%),
-    linear-gradient(180deg, rgba(253, 247, 236, 0.72) 0%, rgba(254, 251, 246, 0.34) 54%, #ffffff 100%);
+    radial-gradient(68% 84% at 8% 0%, rgba(84, 122, 198, 0.44) 0%, rgba(84, 122, 198, 0) 70%),
+    radial-gradient(58% 72% at 54% -6%, rgba(88, 150, 174, 0.30) 0%, rgba(88, 150, 174, 0) 68%),
+    radial-gradient(62% 76% at 94% 4%, rgba(114, 92, 176, 0.40) 0%, rgba(114, 92, 176, 0) 70%),
+    linear-gradient(180deg, rgba(40, 52, 82, 0.72) 0%, rgba(34, 43, 64, 0.92) 60%, #222B40 100%);
   --theme-card-primary-mesh-hover:
-    radial-gradient(66% 84% at 10% 0%, rgba(244, 216, 154, 0.44) 0%, rgba(244, 216, 154, 0) 72%),
-    radial-gradient(60% 76% at 52% -4%, rgba(250, 186, 142, 0.38) 0%, rgba(250, 186, 142, 0) 70%),
-    radial-gradient(64% 78% at 92% 6%, rgba(242, 178, 194, 0.38) 0%, rgba(242, 178, 194, 0) 72%);
-  --theme-card-primary-border: #efe0cb;
-  --theme-card-primary-border-hover: #e0c7a6;
-  --theme-card-primary-shadow: 0 10px 24px -10px rgba(154, 98, 63, 0.22), 0 2px 6px rgba(69, 52, 40, 0.05);
+    radial-gradient(68% 86% at 10% 0%, rgba(102, 140, 214, 0.34) 0%, rgba(102, 140, 214, 0) 72%),
+    radial-gradient(64% 78% at 92% 4%, rgba(132, 108, 196, 0.32) 0%, rgba(132, 108, 196, 0) 72%);
+  --theme-card-primary-border: #3A4B6E;
+  --theme-card-primary-border-hover: #536896;
+  --theme-card-primary-shadow: 0 12px 28px -10px rgba(7, 11, 22, 0.65), 0 2px 8px rgba(135, 153, 221, 0.10);
 
   --theme-card-accent-mesh:
-    radial-gradient(66% 82% at 10% 0%, rgba(246, 200, 212, 0.52) 0%, rgba(246, 200, 212, 0) 70%),
-    radial-gradient(58% 74% at 54% -6%, rgba(250, 230, 188, 0.52) 0%, rgba(250, 230, 188, 0) 68%),
-    radial-gradient(62% 76% at 94% 6%, rgba(252, 208, 174, 0.48) 0%, rgba(252, 208, 174, 0) 70%),
-    linear-gradient(180deg, rgba(252, 244, 244, 0.70) 0%, rgba(254, 250, 249, 0.34) 54%, #ffffff 100%);
+    radial-gradient(66% 80% at 10% 0%, rgba(114, 88, 168, 0.44) 0%, rgba(114, 88, 168, 0) 70%),
+    radial-gradient(56% 72% at 54% -8%, rgba(84, 108, 174, 0.34) 0%, rgba(84, 108, 174, 0) 68%),
+    radial-gradient(62% 76% at 94% 6%, rgba(144, 92, 142, 0.34) 0%, rgba(144, 92, 142, 0) 70%),
+    linear-gradient(180deg, rgba(44, 42, 72, 0.72) 0%, rgba(34, 43, 64, 0.92) 60%, #222B40 100%);
   --theme-card-accent-mesh-hover:
-    radial-gradient(68% 82% at 10% 0%, rgba(242, 180, 196, 0.38) 0%, rgba(242, 180, 196, 0) 72%),
-    radial-gradient(64% 78% at 92% 6%, rgba(248, 190, 148, 0.36) 0%, rgba(248, 190, 148, 0) 72%);
-  --theme-card-accent-border: #efdcdc;
-  --theme-card-accent-border-hover: #dfc0c0;
-  --theme-card-accent-shadow: 0 10px 24px -10px rgba(164, 102, 108, 0.20), 0 2px 6px rgba(69, 52, 40, 0.05);
-}
-
-/* 6. Moonstone — icy blue, silver and violet */
-.workspace-shell[data-theme="moonstone"] {
-  --theme-shell-bg:
-    radial-gradient(ellipse 350px 46% at 8% 10%, rgba(168, 210, 250, 0.46), transparent 70%),
-    radial-gradient(ellipse 330px 48% at 92% 38%, rgba(202, 214, 232, 0.46), transparent 72%),
-    radial-gradient(ellipse 300px 42% at 16% 88%, rgba(196, 180, 246, 0.42), transparent 70%),
-    radial-gradient(ellipse 220px 28% at 68% 18%, rgba(255, 255, 255, 0.76), transparent 68%),
-    linear-gradient(176deg, #eff6fe 0%, #f3f5f9 48%, #f3f0fc 100%);
-  --theme-mobile-sidebar-bg:
-    radial-gradient(ellipse 260px 44% at 10% 10%, rgba(168, 210, 250, 0.46), transparent 70%),
-    radial-gradient(ellipse 250px 46% at 90% 48%, rgba(202, 214, 232, 0.46), transparent 72%),
-    radial-gradient(ellipse 240px 42% at 18% 92%, rgba(196, 180, 246, 0.42), transparent 70%),
-    linear-gradient(176deg, #eff6fe 0%, #f3f5f9 50%, #f3f0fc 100%);
-  --theme-hero-bg:
-    radial-gradient(ellipse 56% 92% at 10% 12%, rgba(166, 208, 250, 0.56), transparent 66%),
-    radial-gradient(ellipse 52% 86% at 54% -6%, rgba(204, 214, 234, 0.56), transparent 66%),
-    radial-gradient(ellipse 56% 88% at 92% 76%, rgba(196, 180, 246, 0.54), transparent 68%),
-    linear-gradient(162deg, #eaf3fd 0%, #eff2f8 52%, #efeafc 100%);
-  --theme-hero-shadow: 0 10px 32px rgba(58, 72, 122, 0.12);
-
-  --theme-primary: #24344D;
-  --theme-primary-hover: #1B283C;
-  --theme-primary-grad: linear-gradient(135deg, #253652, #4b5588);
-  --theme-primary-shadow: 0 8px 20px rgba(36, 52, 77, 0.22);
-
-  --theme-accent: #5262A4;
-  --theme-accent-text: #465590;
-  --theme-accent-soft: #eef2fa;
-  --theme-accent-soft-hover: #e1e8f6;
-  --theme-avatar-bg: linear-gradient(135deg, #d2e6fc, #dfd8f8);
-
-  --theme-border: #d9e1f0;
-  --theme-border-strong: #bfcce4;
-  --theme-divider: rgba(194, 204, 228, 0.74);
-  --theme-focus-ring: rgba(82, 98, 164, 0.22);
-
-  --theme-card-primary-mesh:
-    radial-gradient(64% 82% at 8% 0%, rgba(170, 212, 252, 0.56) 0%, rgba(170, 212, 252, 0) 70%),
-    radial-gradient(58% 74% at 52% -6%, rgba(208, 218, 236, 0.52) 0%, rgba(208, 218, 236, 0) 68%),
-    radial-gradient(62% 78% at 94% 6%, rgba(198, 184, 248, 0.52) 0%, rgba(198, 184, 248, 0) 70%),
-    linear-gradient(180deg, rgba(238, 244, 252, 0.72) 0%, rgba(248, 250, 254, 0.34) 54%, #ffffff 100%);
-  --theme-card-primary-mesh-hover:
-    radial-gradient(66% 84% at 10% 0%, rgba(148, 198, 248, 0.42) 0%, rgba(148, 198, 248, 0) 72%),
-    radial-gradient(60% 76% at 52% -4%, rgba(188, 202, 228, 0.38) 0%, rgba(188, 202, 228, 0) 70%),
-    radial-gradient(64% 78% at 92% 6%, rgba(182, 166, 244, 0.38) 0%, rgba(182, 166, 244, 0) 72%);
-  --theme-card-primary-border: #d2ddef;
-  --theme-card-primary-border-hover: #b6c8e4;
-  --theme-card-primary-shadow: 0 10px 24px -10px rgba(82, 98, 164, 0.24), 0 2px 6px rgba(36, 52, 77, 0.05);
-
-  --theme-card-accent-mesh:
-    radial-gradient(66% 82% at 10% 0%, rgba(200, 188, 248, 0.54) 0%, rgba(200, 188, 248, 0) 70%),
-    radial-gradient(58% 74% at 54% -6%, rgba(208, 218, 236, 0.50) 0%, rgba(208, 218, 236, 0) 68%),
-    radial-gradient(62% 76% at 94% 6%, rgba(174, 214, 252, 0.50) 0%, rgba(174, 214, 252, 0) 70%),
-    linear-gradient(180deg, rgba(243, 241, 252, 0.70) 0%, rgba(250, 249, 254, 0.34) 54%, #ffffff 100%);
-  --theme-card-accent-mesh-hover:
-    radial-gradient(68% 82% at 10% 0%, rgba(184, 168, 244, 0.40) 0%, rgba(184, 168, 244, 0) 72%),
-    radial-gradient(64% 78% at 92% 6%, rgba(152, 200, 248, 0.36) 0%, rgba(152, 200, 248, 0) 72%);
-  --theme-card-accent-border: #dbd8ef;
-  --theme-card-accent-border-hover: #c3bde3;
-  --theme-card-accent-shadow: 0 10px 24px -10px rgba(96, 92, 168, 0.22), 0 2px 6px rgba(36, 52, 77, 0.05);
+    radial-gradient(68% 82% at 10% 0%, rgba(130, 102, 188, 0.34) 0%, rgba(130, 102, 188, 0) 72%),
+    radial-gradient(64% 78% at 92% 6%, rgba(162, 106, 158, 0.28) 0%, rgba(162, 106, 158, 0) 72%);
+  --theme-card-accent-border: #443E66;
+  --theme-card-accent-border-hover: #5E568C;
+  --theme-card-accent-shadow: 0 12px 28px -10px rgba(7, 11, 22, 0.65), 0 2px 8px rgba(135, 153, 221, 0.10);
 }
 
 /* ==========================================================================
-   SHARED WORKSPACE CONTROLS CONNECTED TO THEME VARIABLES
-   (Decorative surfaces, primary actions, selected controls, focus indicators)
+   SHARED WORKSPACE CONTROLS CONNECTED TO THEME VARIABLES (ALL THEMES)
    ========================================================================== */
 
 .workspace-shell .button.primary {
@@ -708,4 +458,1715 @@
 .workspace-shell .ws-list-item.active .ws-count-pill {
   background: var(--theme-accent-soft-hover);
   color: var(--theme-accent);
+}
+
+/* ==========================================================================
+   MIDNIGHT AURORA — WORKSPACE-WIDE DARK MODE STYLING
+   ========================================================================== */
+
+/* --- 1. Shell, Sidebar, Topbar, Popovers, Tooltips, Workspaces Modal & Ask Syncy --- */
+.workspace-shell[data-theme="midnight-aurora"] {
+  --workspace-ink: #E8EDF9;
+  --workspace-muted: #A7B3CB;
+  --workspace-line: #343E52;
+  color: #E8EDF9;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .app-main {
+  background: #171E2D;
+  border-color: #343E52;
+  box-shadow: 0 10px 36px rgba(6, 10, 20, 0.5);
+  scrollbar-color: #43506B transparent;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .topbar {
+  background: rgba(23, 30, 45, 0.92);
+  border-bottom-color: #2A3449;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .breadcrumb {
+  color: #A7B3CB;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .breadcrumb strong {
+  color: #E8EDF9;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .sidebar .brand,
+.workspace-shell[data-theme="midnight-aurora"] .sidebar .brand-text {
+  color: #E8EDF9;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .sidebar .brand svg {
+  color: #E8EDF9;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .workspace-label,
+.workspace-shell[data-theme="midnight-aurora"] .team-meta {
+  color: #9BA9C8;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .sidebar-collapse-btn,
+.workspace-shell[data-theme="midnight-aurora"] .sidebar nav a,
+.workspace-shell[data-theme="midnight-aurora"] .sidebar-help {
+  color: #C4CFE8;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .sidebar-collapse-btn:hover,
+.workspace-shell[data-theme="midnight-aurora"] .sidebar nav a:hover,
+.workspace-shell[data-theme="midnight-aurora"] .sidebar-help:hover {
+  background: rgba(135, 153, 221, 0.14);
+  color: #FFFFFF;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .sidebar nav a.router-link-exact-active {
+  background: rgba(34, 43, 64, 0.92);
+  border-color: rgba(135, 153, 221, 0.34);
+  color: #FFFFFF;
+  box-shadow: 0 4px 14px rgba(8, 12, 24, 0.32);
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .sidebar nav a.router-link-exact-active svg {
+  color: #8799DD;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .sidebar.collapsed .sidebar-collapse-btn {
+  background: rgba(34, 43, 64, 0.72);
+  border-color: #3A4660;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .sidebar-people .avatar {
+  border-color: #24304C;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .sidebar-team-item,
+.workspace-shell[data-theme="midnight-aurora"] .sidebar-team-btn {
+  background: rgba(34, 43, 64, 0.65);
+  border-color: rgba(135, 153, 221, 0.22);
+  color: #D8E1F4;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .sidebar-team-item:hover,
+.workspace-shell[data-theme="midnight-aurora"] .sidebar-team-btn:hover {
+  background: rgba(44, 56, 84, 0.85);
+  color: #FFFFFF;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .sidebar-tooltip {
+  background: #28334D;
+  color: #E8EDF9;
+  border: 1px solid #43506B;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .workspace-status-pill {
+  background: #222B40;
+  border-color: #343E52;
+  color: #C4CFE8;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .top-icon-btn {
+  color: #A7B3CB;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .top-icon-btn:hover {
+  background: #222B40;
+  color: #E8EDF9;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .topbar-account-btn {
+  background: #222B40;
+  border-color: #343E52;
+  color: #E8EDF9;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .topbar-account-btn:hover {
+  background: #28334D;
+  border-color: #465370;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .topbar-account-btn .account-avatar {
+  color: #E8EDF9;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .page-footer {
+  border-top-color: #2A3449;
+  color: #7D8BA8;
+}
+
+/* Global elements inside dark workspace */
+.workspace-shell[data-theme="midnight-aurora"] h1,
+.workspace-shell[data-theme="midnight-aurora"] h2,
+.workspace-shell[data-theme="midnight-aurora"] h3,
+.workspace-shell[data-theme="midnight-aurora"] h4 {
+  color: #E8EDF9;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .page-heading p:not(.eyebrow),
+.workspace-shell[data-theme="midnight-aurora"] .panel-heading p,
+.workspace-shell[data-theme="midnight-aurora"] .muted {
+  color: #A7B3CB;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .panel,
+.workspace-shell[data-theme="midnight-aurora"] .stat,
+.workspace-shell[data-theme="midnight-aurora"] .table-wrap {
+  background: #222B40;
+  border-color: #343E52;
+  color: #E8EDF9;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .button.secondary {
+  background: #222B40;
+  border-color: #3A4660;
+  color: #D8E1F4;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .button.secondary:hover {
+  background: #2B3650;
+  border-color: #4D5C7C;
+  color: #FFFFFF;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .icon-button {
+  color: #A7B3CB;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .icon-button:hover {
+  background: rgba(135, 153, 221, 0.14);
+  color: #E8EDF9;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] input:not([type="checkbox"]):not([type="radio"]),
+.workspace-shell[data-theme="midnight-aurora"] textarea,
+.workspace-shell[data-theme="midnight-aurora"] select {
+  background: #1A2233;
+  border-color: #343E52;
+  color: #E8EDF9;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] input::placeholder,
+.workspace-shell[data-theme="midnight-aurora"] textarea::placeholder {
+  color: #7D8BA8;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] label {
+  color: #C7D2E9;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .tabs {
+  background: #1C2437;
+  border-color: #343E52;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .tabs button {
+  color: #A7B3CB;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .tabs button.active {
+  background: #2A354F;
+  color: #E8EDF9;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .toolbar {
+  border-bottom-color: #2E384E;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .search {
+  background: #1A2233;
+  border-color: #343E52;
+  color: #E8EDF9;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] th {
+  background: #1C2437;
+  color: #A7B3CB;
+  border-bottom-color: #343E52;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] td {
+  border-color: #2E384E;
+  color: #E8EDF9;
+}
+
+/* Popovers, Notifications, Toast, Floating Ask Syncy & Workspaces Modal */
+.workspace-shell[data-theme="midnight-aurora"] .popover,
+.workspace-shell[data-theme="midnight-aurora"] .agent-popover,
+.workspace-shell[data-theme="midnight-aurora"] .toast {
+  background: #1E273B;
+  border-color: #38445E;
+  color: #E8EDF9;
+  box-shadow: 0 18px 46px rgba(5, 8, 18, 0.56);
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .topbar-profile-popover > strong,
+.workspace-shell[data-theme="midnight-aurora"] .popover h3,
+.workspace-shell[data-theme="midnight-aurora"] .popover strong {
+  color: #E8EDF9;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .topbar-profile-popover .profile-sub,
+.workspace-shell[data-theme="midnight-aurora"] .popover small {
+  color: #A7B3CB;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .topbar-profile-popover p {
+  background: #171E2D;
+  color: #B7C3DB;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .profile-popover-links {
+  border-top-color: #343E52;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .popover a,
+.workspace-shell[data-theme="midnight-aurora"] .profile-popover-links a {
+  color: #A6B8F5;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .popover a:hover,
+.workspace-shell[data-theme="midnight-aurora"] .profile-popover-links a:hover,
+.workspace-shell[data-theme="midnight-aurora"] .profile-popover-links a.router-link-exact-active {
+  background: rgba(135, 153, 221, 0.18);
+  color: #FFFFFF;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .agent-popover.syncy-chat .syncy-chat-head,
+.workspace-shell[data-theme="midnight-aurora"] .agent-popover.syncy-chat .syncy-chat-body,
+.workspace-shell[data-theme="midnight-aurora"] .agent-popover.syncy-chat .analysis-chat-form {
+  background: #1E273B;
+  border-color: #343E52;
+  color: #E8EDF9;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .agent-popover.syncy-chat .syncy-bubble.assistant,
+.workspace-shell[data-theme="midnight-aurora"] .agent-popover.syncy-chat .syncy-starter-chips button,
+.workspace-shell[data-theme="midnight-aurora"] .syncy-action-card,
+.workspace-shell[data-theme="midnight-aurora"] .syncy-audit-panel,
+.workspace-shell[data-theme="midnight-aurora"] .syncy-audit-row,
+.workspace-shell[data-theme="midnight-aurora"] .syncy-proposal-card,
+.workspace-shell[data-theme="midnight-aurora"] .syncy-prop-row {
+  background: #222B40;
+  border-color: #343E52;
+  color: #E8EDF9;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .syncy-action-table,
+.workspace-shell[data-theme="midnight-aurora"] .syncy-action-table td {
+  background: #1A2233;
+  border-color: #343E52;
+  color: #E8EDF9;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .syncy-action-table th {
+  background: #26314A;
+  color: #A7B3CB;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .syncy-action-head,
+.workspace-shell[data-theme="midnight-aurora"] .syncy-audit-head,
+.workspace-shell[data-theme="midnight-aurora"] .syncy-audit-row strong,
+.workspace-shell[data-theme="midnight-aurora"] .syncy-prop-title {
+  color: #E8EDF9;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .syncy-action-proposed {
+  color: #9FB2F0;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .ws-modal-backdrop {
+  background: rgba(7, 11, 20, 0.72);
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .ws-modal-card {
+  background: #1E273B;
+  border-color: #38445E;
+  color: #E8EDF9;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .ws-modal-head,
+.workspace-shell[data-theme="midnight-aurora"] .ws-list-col {
+  background: #192133;
+  border-color: #343E52;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .ws-modal-head h2,
+.workspace-shell[data-theme="midnight-aurora"] .ws-detail-head h3,
+.workspace-shell[data-theme="midnight-aurora"] .ws-member-info strong,
+.workspace-shell[data-theme="midnight-aurora"] .ws-list-item strong {
+  color: #E8EDF9;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .ws-list-item,
+.workspace-shell[data-theme="midnight-aurora"] .ws-member-row,
+.workspace-shell[data-theme="midnight-aurora"] .ws-create-box {
+  background: #222B40;
+  border-color: #343E52;
+  color: #E8EDF9;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .ws-list-item.active {
+  background: rgba(135, 153, 221, 0.16);
+  border-color: #8799DD;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .ws-source-tag,
+.workspace-shell[data-theme="midnight-aurora"] .ws-count-pill {
+  background: #2B3650;
+  color: #C4CFE8;
+}
+
+/* --- 2. Overview Dashboard (Midnight Aurora) --- */
+.workspace-shell[data-theme="midnight-aurora"] .overview-page {
+  --ov-navy: #E8EDF9;
+  --ov-navy-hover: #FFFFFF;
+  --ov-slate: #8799DD;
+  --ov-slate-text: #A2B3F0;
+  --ov-sage: #7FC9A1;
+  --ov-sage-text: #9FE0BC;
+  --ov-amber: #DFBC72;
+  --ov-amber-text: #F2D38E;
+  --ov-lavender: #B5A4D6;
+  --ov-lavender-text: #D2C4EE;
+  --ov-neutral: #7E8BA6;
+  --ov-neutral-text: #C4CFE8;
+  --ov-red: #D87F7F;
+  --ov-red-text: #F2A3A3;
+
+  --ov-surf-blue: rgba(124, 151, 201, 0.16);
+  --ov-surf-green: rgba(127, 201, 161, 0.14);
+  --ov-surf-amber: rgba(216, 178, 104, 0.15);
+  --ov-surf-lavender: rgba(163, 148, 187, 0.16);
+  --ov-surf-neutral: #222B40;
+  --ov-surf-red: rgba(200, 109, 109, 0.16);
+
+  --ov-border: #343E52;
+  --ov-border-soft: #343E52;
+  --ov-border-hover: #4C5A78;
+  --ov-ink-muted: #A7B3CB;
+  --ov-ink-soft: #8795B2;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .overview-page .metric-card {
+  background-color: #222B40;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .overview-page .metric-label {
+  color: #C4CFE8;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .overview-page .card-nav-arrow {
+  color: #A7B3CB;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .overview-page .metric-card.is-interactive:hover .card-nav-arrow,
+.workspace-shell[data-theme="midnight-aurora"] .overview-page .metric-card.is-interactive:focus-visible .card-nav-arrow {
+  color: #E8EDF9;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .overview-page .metric-deadline {
+  background-color: #222B40;
+  background-image:
+    radial-gradient(66% 80% at 12% 0%, rgba(196, 156, 86, 0.30) 0%, rgba(196, 156, 86, 0) 70%),
+    radial-gradient(60% 76% at 94% 6%, rgba(176, 114, 106, 0.24) 0%, rgba(176, 114, 106, 0) 70%),
+    linear-gradient(180deg, rgba(46, 43, 58, 0.72) 0%, rgba(34, 43, 64, 0.92) 60%, #222B40 100%);
+  border-color: #4A4458;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .overview-page .metric-deadline::before {
+  background-image:
+    radial-gradient(68% 82% at 12% 0%, rgba(212, 172, 98, 0.24) 0%, rgba(212, 172, 98, 0) 72%),
+    radial-gradient(60% 74% at 92% 6%, rgba(194, 126, 114, 0.20) 0%, rgba(194, 126, 114, 0) 72%);
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .overview-page .metric-deadline.is-interactive:hover,
+.workspace-shell[data-theme="midnight-aurora"] .overview-page .metric-deadline.is-interactive:focus-visible {
+  border-color: #6B5E74;
+  box-shadow: 0 12px 28px -10px rgba(7, 11, 22, 0.65);
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .overview-page .deadline-cal-badge {
+  background: #1A2233;
+  border-color: #4A4A64;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .overview-page .cal-badge-month {
+  background: #C9A255;
+  color: #171E2D;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .overview-page .deadline-date-sub {
+  color: #A7B3CB;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .overview-page .deadline-urgency.calm,
+.workspace-shell[data-theme="midnight-aurora"] .overview-page .deadline-urgency.neutral,
+.workspace-shell[data-theme="midnight-aurora"] .overview-page .budget-unallocated-pill {
+  background: rgba(23, 30, 45, 0.65);
+  border-color: #43506B;
+  color: #C4CFE8;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .overview-page .metric-budget.is-over {
+  background-color: #222B40;
+  background-image:
+    radial-gradient(66% 80% at 10% 0%, rgba(188, 92, 96, 0.34) 0%, rgba(188, 92, 96, 0) 70%),
+    linear-gradient(180deg, rgba(52, 36, 48, 0.72) 0%, #222B40 70%);
+  border-color: #5C3D4A;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .overview-page .status-dist-bar {
+  background: #171E2D;
+  border-color: #343E52;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .overview-page .dist-legend-btn:hover,
+.workspace-shell[data-theme="midnight-aurora"] .overview-page .dist-legend-btn.active {
+  background: rgba(23, 30, 45, 0.75);
+  border-color: #4D5D80;
+  color: #E8EDF9;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .overview-page .budget-donut-value {
+  fill: #E8EDF9;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .overview-page .budget-mini-bar {
+  background: #343E52;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .overview-page .rubric-pill,
+.workspace-shell[data-theme="midnight-aurora"] .overview-page .rubric-drawer,
+.workspace-shell[data-theme="midnight-aurora"] .overview-page .overview-quick-form,
+.workspace-shell[data-theme="midnight-aurora"] .overview-page .syncy-inline-strip,
+.workspace-shell[data-theme="midnight-aurora"] .overview-page .desk-empty-state,
+.workspace-shell[data-theme="midnight-aurora"] .overview-page .agenda-empty,
+.workspace-shell[data-theme="midnight-aurora"] .overview-page .compact-weekdays,
+.workspace-shell[data-theme="midnight-aurora"] .overview-page .overview-member {
+  background: #1E273B;
+  border-color: #343E52;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .overview-page .syncy-inline-strip.is-alert {
+  background: rgba(184, 96, 102, 0.16);
+  border-color: rgba(216, 127, 127, 0.34);
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .overview-page .syncy-inline-strip.is-success {
+  background: rgba(127, 201, 161, 0.14);
+  border-color: rgba(127, 201, 161, 0.32);
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .overview-page .syncy-strip-action,
+.workspace-shell[data-theme="midnight-aurora"] .overview-page .subtle-action-btn,
+.workspace-shell[data-theme="midnight-aurora"] .overview-page .preview-today,
+.workspace-shell[data-theme="midnight-aurora"] .overview-page .empty-switch-btn,
+.workspace-shell[data-theme="midnight-aurora"] .overview-page .resource-chip {
+  background: #222B40;
+  border-color: #394660;
+  color: #D8E1F4;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .overview-page .syncy-strip-action:hover,
+.workspace-shell[data-theme="midnight-aurora"] .overview-page .subtle-action-btn:hover,
+.workspace-shell[data-theme="midnight-aurora"] .overview-page .preview-today:hover,
+.workspace-shell[data-theme="midnight-aurora"] .overview-page .empty-switch-btn:hover,
+.workspace-shell[data-theme="midnight-aurora"] .overview-page .resource-chip:hover {
+  background: #2B3650;
+  border-color: #506082;
+  color: #FFFFFF;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .overview-page .task-filter-tabs {
+  background: #1C2437;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .overview-page .task-filter-tabs button.active {
+  background: #2B3650;
+  color: #FFFFFF;
+  box-shadow: none;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .overview-page .tab-count {
+  background: #2D3852;
+  color: #C4CFE8;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .overview-page .task-filter-tabs button.active .tab-count {
+  background: rgba(135, 153, 221, 0.24);
+  color: #E8EDF9;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .overview-page .task-row-card.status-todo {
+  background: #222B40 !important;
+  color: #E8EDF9 !important;
+  border-color: #343E52;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .overview-page .task-row-card.status-progress {
+  background: linear-gradient(90deg, rgba(102, 134, 198, 0.24), rgba(34, 43, 64, 0.98) 62%) !important;
+  color: #E8EDF9 !important;
+  border-color: rgba(124, 151, 201, 0.36);
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .overview-page .task-row-card.status-review {
+  background: linear-gradient(90deg, rgba(208, 166, 92, 0.22), rgba(34, 43, 64, 0.98) 62%) !important;
+  color: #E8EDF9 !important;
+  border-color: rgba(216, 178, 104, 0.36);
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .overview-page .task-row-card.status-done {
+  background: linear-gradient(90deg, rgba(114, 186, 148, 0.20), rgba(34, 43, 64, 0.98) 62%) !important;
+  color: #E8EDF9 !important;
+  border-color: rgba(127, 201, 161, 0.32);
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .overview-page .task-title-btn {
+  color: #E8EDF9;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .overview-page .task-row-card.is-completed .task-title-btn {
+  color: #9BA8C2;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .overview-page .task-check {
+  background: #171E2D;
+  border-color: #53617D;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .overview-page .task-check.checked {
+  background: #67B38B;
+  border-color: #67B38B;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .overview-page .prio-tag.prio-high,
+.workspace-shell[data-theme="midnight-aurora"] .overview-page .overdue-chip {
+  background: rgba(216, 114, 118, 0.22);
+  color: #F4A8AC;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .overview-page .prio-tag.prio-medium {
+  background: rgba(216, 178, 104, 0.22);
+  color: #F2D38E;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .overview-page .prio-tag.prio-low {
+  background: rgba(124, 151, 201, 0.24);
+  color: #B4C8F2;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .overview-page .ov-status-trigger.tone-done {
+  background: rgba(127, 201, 161, 0.2);
+  border-color: rgba(127, 201, 161, 0.38);
+  color: #A2E2BF;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .overview-page .ov-status-trigger.tone-progress {
+  background: rgba(124, 151, 201, 0.22);
+  border-color: rgba(124, 151, 201, 0.4);
+  color: #B6CCF5;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .overview-page .ov-status-trigger.tone-review {
+  background: rgba(216, 178, 104, 0.22);
+  border-color: rgba(216, 178, 104, 0.4);
+  color: #F4D896;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .overview-page .ov-status-trigger.tone-todo {
+  background: #2B3650;
+  border-color: #465370;
+  color: #C7D2E9;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .overview-page .desk-schedule,
+.workspace-shell[data-theme="midnight-aurora"] .overview-page .desk-resources,
+.workspace-shell[data-theme="midnight-aurora"] .overview-page .desk-contributions,
+.workspace-shell[data-theme="midnight-aurora"] .overview-page .schedule-footer {
+  border-color: #2E384E;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .overview-page .preview-filters button {
+  background: #222B40;
+  color: #A7B3CB;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .overview-page .preview-filters button:hover {
+  background: #2C3752;
+  color: #E8EDF9;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .overview-page .preview-filters button.active,
+.workspace-shell[data-theme="midnight-aurora"] .overview-page .compact-day-btn.selected,
+.workspace-shell[data-theme="midnight-aurora"] .overview-page .preview-weekdays button.selected {
+  background: #5268B2;
+  color: #FFFFFF;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .overview-page .compact-day-btn:hover {
+  background: #28334D;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .overview-page .compact-day-btn.is-today:not(.selected) {
+  background: #26314A;
+  border-color: #5C72BA;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .overview-page .overview-agenda-item.team,
+.workspace-shell[data-theme="midnight-aurora"] .overview-page .preview-event.team {
+  background: rgba(154, 134, 198, 0.22);
+  border-color: rgba(176, 158, 222, 0.34);
+  color: #E4DCFA;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .overview-page .overview-agenda-item.personal,
+.workspace-shell[data-theme="midnight-aurora"] .overview-page .overview-agenda-item.focus,
+.workspace-shell[data-theme="midnight-aurora"] .overview-page .preview-event.personal,
+.workspace-shell[data-theme="midnight-aurora"] .overview-page .preview-event.focus {
+  background: rgba(108, 152, 212, 0.22);
+  border-color: rgba(132, 174, 232, 0.34);
+  color: #DCE9FA;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .overview-page .overview-agenda-item.deadline,
+.workspace-shell[data-theme="midnight-aurora"] .overview-page .preview-event.deadline {
+  background: rgba(212, 174, 96, 0.22);
+  border-color: rgba(226, 190, 118, 0.34);
+  color: #F7E4BA;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .overview-page .agenda-kind-tag,
+.workspace-shell[data-theme="midnight-aurora"] .overview-page .agenda-time-pill {
+  background: rgba(23, 30, 45, 0.7);
+  color: #D8E1F4;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .overview-page .preview-scroll,
+.workspace-shell[data-theme="midnight-aurora"] .overview-page .preview-weekdays {
+  background: #1C2437;
+  border-color: #343E52;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .overview-page .preview-day {
+  border-left-color: #2B354B;
+  background: repeating-linear-gradient(to bottom, transparent 0, transparent 49px, #252F45 49px, #252F45 50px);
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .overview-page .preview-day.selected {
+  background-color: rgba(135, 153, 221, 0.08);
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .overview-page .member-progress {
+  background: #343E52;
+}
+
+/* --- 3. Task Distribution & Tasks Board/List/AI Review (Midnight Aurora) --- */
+.workspace-shell[data-theme="midnight-aurora"] .cu-search-bar {
+  background: #1A2233;
+  border-color: #343E52;
+  color: #A7B3CB;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .cu-search-bar input {
+  background: transparent;
+  color: #E8EDF9;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .cu-subbar {
+  border-bottom-color: #343E52;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .cu-view-tab {
+  color: #A7B3CB;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .cu-view-tab.active {
+  color: #9FB2F0;
+  border-bottom-color: #8799DD;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .cu-pill-select,
+.workspace-shell[data-theme="midnight-aurora"] .cu-pill-btn,
+.workspace-shell[data-theme="midnight-aurora"] .group-switcher-pill,
+.workspace-shell[data-theme="midnight-aurora"] .cu-row-btn {
+  background: #222B40;
+  border-color: #3A4660;
+  color: #D8E1F4;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .cu-pill-btn.active,
+.workspace-shell[data-theme="midnight-aurora"] .group-switcher-pill.active {
+  background: rgba(135, 153, 221, 0.22);
+  border-color: #8799DD;
+  color: #FFFFFF;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .cu-column {
+  background: #1C2437;
+  border-color: #343E52;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .cu-column.tint-todo {
+  background: linear-gradient(180deg, rgba(200, 114, 126, 0.16), #1C2437 52%);
+  border-color: rgba(214, 134, 146, 0.3);
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .cu-column.tint-progress {
+  background: linear-gradient(180deg, rgba(114, 144, 212, 0.18), #1C2437 52%);
+  border-color: rgba(135, 153, 221, 0.34);
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .cu-column.tint-review {
+  background: linear-gradient(180deg, rgba(214, 174, 96, 0.16), #1C2437 52%);
+  border-color: rgba(220, 184, 110, 0.32);
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .cu-column.tint-done {
+  background: linear-gradient(180deg, rgba(116, 192, 152, 0.16), #1C2437 52%);
+  border-color: rgba(127, 201, 161, 0.32);
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .cu-col-header {
+  border-bottom-color: #343E52;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .cu-col-title,
+.workspace-shell[data-theme="midnight-aurora"] .cu-card-title {
+  color: #E8EDF9;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .cu-count,
+.workspace-shell[data-theme="midnight-aurora"] .cu-task-code,
+.workspace-shell[data-theme="midnight-aurora"] .cu-card-menu button {
+  background: #28334D;
+  border-color: #3D4A66;
+  color: #C4CFE8;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .cu-card {
+  background: #222B40;
+  border-color: #364158;
+  box-shadow: 0 4px 14px rgba(6, 10, 20, 0.32);
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .cu-card-footer {
+  border-top-color: #313C52;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .cu-owner-name,
+.workspace-shell[data-theme="midnight-aurora"] .cu-completed-toggle {
+  color: #A7B3CB;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .cu-add-card-btn {
+  border-color: #3D4A66;
+  color: #A7B3CB;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .cu-add-card-btn:hover {
+  background: #28334D;
+  color: #E8EDF9;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .tasks-board-wrapper .table-wrap,
+.workspace-shell[data-theme="midnight-aurora"] .distribution-side,
+.workspace-shell[data-theme="midnight-aurora"] .side-card,
+.workspace-shell[data-theme="midnight-aurora"] .cu-github-edit-box,
+.workspace-shell[data-theme="midnight-aurora"] .analysis-panel,
+.workspace-shell[data-theme="midnight-aurora"] .analysis-card,
+.workspace-shell[data-theme="midnight-aurora"] .analysis-task-card,
+.workspace-shell[data-theme="midnight-aurora"] .analysis-chat,
+.workspace-shell[data-theme="midnight-aurora"] .analysis-tasks,
+.workspace-shell[data-theme="midnight-aurora"] .workload-chip {
+  background: #222B40;
+  border-color: #343E52;
+  color: #E8EDF9;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .analysis-pane-header,
+.workspace-shell[data-theme="midnight-aurora"] .analysis-chat-form,
+.workspace-shell[data-theme="midnight-aurora"] .analysis-summary-note,
+.workspace-shell[data-theme="midnight-aurora"] .analysis-workload {
+  background: #1C2437;
+  border-color: #343E52;
+  color: #C4CFE8;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .analysis-pane-header h2,
+.workspace-shell[data-theme="midnight-aurora"] .dist-title-input {
+  color: #E8EDF9;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .analysis-pane-header span,
+.workspace-shell[data-theme="midnight-aurora"] .dist-task-meta label span,
+.workspace-shell[data-theme="midnight-aurora"] .analysis-tasks-empty,
+.workspace-shell[data-theme="midnight-aurora"] .analysis-chat-empty {
+  color: #A7B3CB;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .dist-task-card {
+  background: #1C2437;
+  border-color: #343E52;
+  color: #E8EDF9;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .dist-task-index,
+.workspace-shell[data-theme="midnight-aurora"] .workload-pill,
+.workspace-shell[data-theme="midnight-aurora"] .icon-text-btn,
+.workspace-shell[data-theme="midnight-aurora"] .analysis-mini-otter {
+  background: #28334D;
+  border-color: #3D4A66;
+  color: #D8E1F4;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .workload-pill strong {
+  background: #1A2233;
+  color: #E8EDF9;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .dist-title-input:hover,
+.workspace-shell[data-theme="midnight-aurora"] .dist-title-input:focus,
+.workspace-shell[data-theme="midnight-aurora"] .dist-desc-input,
+.workspace-shell[data-theme="midnight-aurora"] .dist-task-meta select,
+.workspace-shell[data-theme="midnight-aurora"] .dist-task-meta input,
+.workspace-shell[data-theme="midnight-aurora"] .analysis-chat-form input {
+  background: #1A2233;
+  border-color: #3A4660;
+  color: #E8EDF9;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .icon-text-btn:hover:not(:disabled) {
+  background: #313E5E;
+  color: #FFFFFF;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .analysis-quick-prompts button {
+  background: #28334D;
+  border-color: #3D4A66;
+  color: #D8E1F4;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .analysis-quick-prompts button:hover:not(:disabled) {
+  background: #313E5E;
+  border-color: #546487;
+  color: #FFFFFF;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .analysis-quick-prompts button.active {
+  background: #5268B2;
+  border-color: #5268B2;
+  color: #FFFFFF;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .cu-list-head {
+  background: #1C2437;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .cu-list-head th {
+  color: #C4CFE8;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .cu-list-row.pill-todo {
+  background: linear-gradient(90deg, rgba(200, 114, 126, 0.2), #222B40 55%);
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .cu-list-row.pill-progress {
+  background: linear-gradient(90deg, rgba(114, 144, 212, 0.22), #222B40 55%);
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .cu-list-row.pill-review {
+  background: linear-gradient(90deg, rgba(214, 174, 96, 0.2), #222B40 55%);
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .cu-list-row.pill-done {
+  background: linear-gradient(90deg, rgba(116, 192, 152, 0.18), #222B40 55%);
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .cu-status-pill.pill-done {
+  background: rgba(127, 201, 161, 0.2);
+  color: #A2E2BF;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .cu-status-pill.pill-review {
+  background: rgba(216, 178, 104, 0.22);
+  color: #F4D896;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .cu-status-pill.pill-progress {
+  background: rgba(124, 151, 201, 0.24);
+  color: #B6CCF5;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .cu-status-pill.pill-todo {
+  background: rgba(216, 114, 128, 0.22);
+  color: #F4A8B2;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .side-card h3,
+.workspace-shell[data-theme="midnight-aurora"] .side-workload-name,
+.workspace-shell[data-theme="midnight-aurora"] .side-day-date,
+.workspace-shell[data-theme="midnight-aurora"] .side-block-title {
+  color: #E8EDF9;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .side-bar-track {
+  background: #343E52;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .side-block,
+.workspace-shell[data-theme="midnight-aurora"] .dist-alloc-row,
+.workspace-shell[data-theme="midnight-aurora"] .cu-gh-badge {
+  background: rgba(135, 153, 221, 0.16);
+  border-color: rgba(135, 153, 221, 0.3);
+  color: #C7D4F5;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .side-block-time {
+  color: #9FB2F0;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .side-footer {
+  border-top-color: #343E52;
+}
+
+/* --- 4. Schedule & Calendar (Midnight Aurora) --- */
+.workspace-shell[data-theme="midnight-aurora"] .calendar-shell,
+.workspace-shell[data-theme="midnight-aurora"] .calendar-scroll {
+  background: #1C2437;
+  border-color: #343E52;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .calendar-sidebar {
+  background: #192133;
+  border-right-color: #343E52;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .calendar-toolbar,
+.workspace-shell[data-theme="midnight-aurora"] .week-header {
+  background: rgba(28, 36, 55, 0.94);
+  border-bottom-color: #343E52;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .mini-month button,
+.workspace-shell[data-theme="midnight-aurora"] .week-header > button,
+.workspace-shell[data-theme="midnight-aurora"] .week-header > button strong,
+.workspace-shell[data-theme="midnight-aurora"] .calendar-filter,
+.workspace-shell[data-theme="midnight-aurora"] .month-date {
+  color: #C4CFE8;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .mini-month button:hover:not(.picked),
+.workspace-shell[data-theme="midnight-aurora"] .week-header > button:hover {
+  background: #28334D;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .calendar-day,
+.workspace-shell[data-theme="midnight-aurora"] .time-slot,
+.workspace-shell[data-theme="midnight-aurora"] .month-cell,
+.workspace-shell[data-theme="midnight-aurora"] .month-weekday,
+.workspace-shell[data-theme="midnight-aurora"] .day-agenda {
+  border-color: #2E384E;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .time-slot {
+  background: linear-gradient(to bottom, transparent calc(50% - 1px), #232D42 50%, transparent calc(50% + 1px));
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .time-slot:hover {
+  background: rgba(135, 153, 221, 0.08);
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .half-hour-guide {
+  border-top-color: #263147;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .month-cell.outside {
+  background: #171E2D;
+  color: #6B7894;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .view-switcher,
+.workspace-shell[data-theme="midnight-aurora"] .timeframe-switcher {
+  background: #171E2D;
+  border-color: #343E52;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .view-switcher button,
+.workspace-shell[data-theme="midnight-aurora"] .timeframe-switcher button {
+  color: #A7B3CB;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .view-switcher button.active,
+.workspace-shell[data-theme="midnight-aurora"] .timeframe-switcher button.active {
+  background: #2A354F;
+  color: #E8EDF9;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .calendar-event.team,
+.workspace-shell[data-theme="midnight-aurora"] .agenda-item.team,
+.workspace-shell[data-theme="midnight-aurora"] .month-event.team {
+  background: rgba(154, 134, 198, 0.24);
+  color: #E4DCFA;
+  border-left-color: #A894D6;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .calendar-event.personal,
+.workspace-shell[data-theme="midnight-aurora"] .agenda-item.personal,
+.workspace-shell[data-theme="midnight-aurora"] .month-event.personal,
+.workspace-shell[data-theme="midnight-aurora"] .calendar-event.focus,
+.workspace-shell[data-theme="midnight-aurora"] .agenda-item.focus,
+.workspace-shell[data-theme="midnight-aurora"] .month-event.focus {
+  background: rgba(96, 154, 214, 0.24);
+  color: #D8ECFA;
+  border-color: rgba(124, 180, 236, 0.38);
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .calendar-event.deadline,
+.workspace-shell[data-theme="midnight-aurora"] .agenda-item.deadline,
+.workspace-shell[data-theme="midnight-aurora"] .month-event.deadline {
+  background: rgba(212, 174, 96, 0.24);
+  color: #F7E4BA;
+  border-left-color: #DFBC72;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .calendar-event.team-tasks,
+.workspace-shell[data-theme="midnight-aurora"] .agenda-item.team-tasks,
+.workspace-shell[data-theme="midnight-aurora"] .month-event.team-tasks {
+  background: rgba(125, 166, 240, 0.22);
+  color: #DCE8FF;
+  border-color: rgba(125, 166, 240, 0.42);
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .modal-panel {
+  background: #1E273B;
+  border-color: #38445E;
+  color: #E8EDF9;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .drawer-tabs {
+  border-bottom-color: #343E52;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .drawer-tabs button {
+  color: #A7B3CB;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .drawer-tabs button.active {
+  color: #E8EDF9;
+  border-bottom-color: #8799DD;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .slot-pick {
+  background: #222B40;
+  border-color: #3A4660;
+  color: #E8EDF9;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .slot-pick:hover {
+  background: #2B3650;
+}
+
+/* --- 5. Budget & Resources (Midnight Aurora) --- */
+.workspace-shell[data-theme="midnight-aurora"] .budget-page {
+  --bg-canvas: #171E2D;
+  --surface-card: #222B40;
+  --surface-subtle: #1C2437;
+  --ink-primary: #E8EDF9;
+  --ink-secondary: #C4CFE8;
+  --ink-muted: #A7B3CB;
+  --border-subtle: #343E52;
+  --accent-indigo: #8799DD;
+  --accent-indigo-soft: rgba(135, 153, 221, 0.16);
+  --status-danger: #F2A3A3;
+  --status-danger-bg: rgba(200, 109, 109, 0.2);
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .kpi-slot.kpi-budget {
+  background: linear-gradient(180deg, rgba(96, 154, 214, 0.2), #222B40 70%);
+  border-color: #364B6B;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .kpi-slot.kpi-spent {
+  background: linear-gradient(180deg, rgba(212, 174, 96, 0.18), #222B40 70%);
+  border-color: #4D463B;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .kpi-slot.kpi-remaining {
+  background: linear-gradient(180deg, rgba(116, 192, 152, 0.18), #222B40 70%);
+  border-color: #355248;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .kpi-slot.kpi-remaining.kpi-over-card {
+  background: linear-gradient(180deg, rgba(200, 109, 109, 0.22), #222B40 70%);
+  border-color: #5C3D4A;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .kpi-slot.kpi-progress-slot {
+  background: linear-gradient(180deg, rgba(144, 120, 200, 0.2), #222B40 70%);
+  border-color: #443E66;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .kpi-progress,
+.workspace-shell[data-theme="midnight-aurora"] .member-track {
+  background: #343E52;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .kpi-progress i {
+  background: #8799DD;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .budget-charts-grid .chart-card,
+.workspace-shell[data-theme="midnight-aurora"] .budget-charts-grid .chart-card:first-child,
+.workspace-shell[data-theme="midnight-aurora"] .budget-charts-grid .chart-card:last-child,
+.workspace-shell[data-theme="midnight-aurora"] .expense-log-card,
+.workspace-shell[data-theme="midnight-aurora"] .budget-modal-card {
+  background: #222B40;
+  border-color: #343E52;
+  color: #E8EDF9;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .expense-log-card .log-header {
+  background: #1C2437;
+  border-bottom-color: #343E52;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .expense-log-card tbody tr:hover {
+  background: rgba(135, 153, 221, 0.10);
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .member-row-name {
+  color: #E8EDF9;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .member-row-amount {
+  color: #A7B3CB;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .member-track i:first-child {
+  background: #8799DD;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .bar-legend-row {
+  background: #1C2437;
+  border-color: #343E52;
+  color: #E8EDF9;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .bar-legend-row .donut-name,
+.workspace-shell[data-theme="midnight-aurora"] .bar-legend-row.active .donut-name {
+  color: #E8EDF9;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .bar-legend-row .donut-value {
+  color: #A2B3F0;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .bar-legend-row:hover,
+.workspace-shell[data-theme="midnight-aurora"] .bar-legend-row.active,
+.workspace-shell[data-theme="midnight-aurora"] .member-row:hover,
+.workspace-shell[data-theme="midnight-aurora"] .member-row.active {
+  background: rgba(135, 153, 221, 0.16);
+  border-color: #5268B2;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .settlement-bar .budget-btn-soft,
+.workspace-shell[data-theme="midnight-aurora"] .budget-btn-soft {
+  background: #28334D;
+  border-color: #43506B;
+  color: #E8EDF9;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .settlement-bar .budget-btn-soft:hover,
+.workspace-shell[data-theme="midnight-aurora"] .budget-btn-soft:hover:not(:disabled) {
+  background: #313E5E;
+  border-color: #596A90;
+  color: #FFFFFF;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .category-chip {
+  background: rgba(127, 201, 161, 0.18);
+  border-color: rgba(127, 201, 161, 0.34);
+  color: #A2E2BF;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .budget-btn-primary {
+  background: #5268B2;
+  color: #FFFFFF;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .budget-btn-primary:hover:not(:disabled) {
+  background: #6278C4;
+}
+
+/* --- 6. Syncy Assistant, GitHub & Google Docs (Midnight Aurora) --- */
+.workspace-shell[data-theme="midnight-aurora"] .assistant-section-tabs,
+.workspace-shell[data-theme="midnight-aurora"] .report-mode-tabs {
+  background: #1C2437;
+  border-color: #343E52;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .assistant-section-tabs button,
+.workspace-shell[data-theme="midnight-aurora"] .report-mode-tabs button {
+  color: #A7B3CB;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .assistant-section-tabs button.active,
+.workspace-shell[data-theme="midnight-aurora"] .report-mode-tabs button.active {
+  background: #2B3650;
+  color: #FFFFFF;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .signals-empty-card,
+.workspace-shell[data-theme="midnight-aurora"] .signals-scanning-box,
+.workspace-shell[data-theme="midnight-aurora"] .signals-reply-box,
+.workspace-shell[data-theme="midnight-aurora"] .signal-card,
+.workspace-shell[data-theme="midnight-aurora"] .nudge-box,
+.workspace-shell[data-theme="midnight-aurora"] .nudge-message,
+.workspace-shell[data-theme="midnight-aurora"] .quick-result,
+.workspace-shell[data-theme="midnight-aurora"] .verify-reply,
+.workspace-shell[data-theme="midnight-aurora"] .progress-summary-card,
+.workspace-shell[data-theme="midnight-aurora"] .formal-report-sheet,
+.workspace-shell[data-theme="midnight-aurora"] .overall-report-kpis > div,
+.workspace-shell[data-theme="midnight-aurora"] .overall-ai-block,
+.workspace-shell[data-theme="midnight-aurora"] .uploaded-links-list li,
+.workspace-shell[data-theme="midnight-aurora"] .gh-card,
+.workspace-shell[data-theme="midnight-aurora"] .gh-stat,
+.workspace-shell[data-theme="midnight-aurora"] .gh-stat-card,
+.workspace-shell[data-theme="midnight-aurora"] .gh-panel,
+.workspace-shell[data-theme="midnight-aurora"] .gh-item,
+.workspace-shell[data-theme="midnight-aurora"] .gdocs-card,
+.workspace-shell[data-theme="midnight-aurora"] .gdocs-panel {
+  background: #222B40 !important;
+  border-color: #343E52;
+  color: #E8EDF9 !important;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .signals-heading-group h2,
+.workspace-shell[data-theme="midnight-aurora"] .progress-summary-card h2,
+.workspace-shell[data-theme="midnight-aurora"] .assistant-intro h2,
+.workspace-shell[data-theme="midnight-aurora"] .gh-empty-state h2,
+.workspace-shell[data-theme="midnight-aurora"] .gh-empty-state h3 {
+  color: #E8EDF9;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .signals-heading-group small,
+.workspace-shell[data-theme="midnight-aurora"] .signals-empty,
+.workspace-shell[data-theme="midnight-aurora"] .signals-scanning-box small,
+.workspace-shell[data-theme="midnight-aurora"] .assistant-intro p,
+.workspace-shell[data-theme="midnight-aurora"] .assistant-intro small,
+.workspace-shell[data-theme="midnight-aurora"] .mascot-caption,
+.workspace-shell[data-theme="midnight-aurora"] .gh-empty-state p,
+.workspace-shell[data-theme="midnight-aurora"] .gh-stat-card span,
+.workspace-shell[data-theme="midnight-aurora"] .progress-summary-card p,
+.workspace-shell[data-theme="midnight-aurora"] .progress-summary-card small {
+  color: #B4C0D8;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .gh-empty-icon,
+.workspace-shell[data-theme="midnight-aurora"] .gh-icon-badge,
+.workspace-shell[data-theme="midnight-aurora"] .gh-ai-spark,
+.workspace-shell[data-theme="midnight-aurora"] .gh-user-chip,
+.workspace-shell[data-theme="midnight-aurora"] .gh-status-disconnected {
+  background: #28334D;
+  border: 1px solid #3D4A66;
+  color: #C7D4F5;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .gh-connect-title p {
+  color: #A7B3CB;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .gh-ai-summary-card {
+  background: #222B40;
+  border-color: #343E52;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .gh-subtabs {
+  border-bottom-color: #343E52;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .gh-subtabs button {
+  background: #1C2437;
+  border-color: #343E52;
+  color: #C4CFE8;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .gh-subtabs button.active {
+  background: #5268B2;
+  border-color: #5268B2;
+  color: #FFFFFF;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .signals-icon-badge,
+.workspace-shell[data-theme="midnight-aurora"] .progress-icon-box,
+.workspace-shell[data-theme="midnight-aurora"] .signals-pillar-chip,
+.workspace-shell[data-theme="midnight-aurora"] .quick-chip {
+  background: #28334D;
+  border-color: #3D4A66;
+  color: #C7D4F5;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .quick-chip:hover {
+  background: #313E5E;
+  color: #FFFFFF;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .progress-meter {
+  background: #343E52;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .progress-meter i {
+  background: #8799DD;
+}
+
+/* --- 7. Profile Management & Setup Page (Midnight Aurora) --- */
+.workspace-shell[data-theme="midnight-aurora"] .profile-hero::after {
+  background: linear-gradient(180deg, transparent 55%, rgba(23, 30, 45, 0.5) 100%);
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .profile-hero h1 {
+  color: #E8EDF9;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .profile-meta,
+.workspace-shell[data-theme="midnight-aurora"] .profile-section-head p,
+.workspace-shell[data-theme="midnight-aurora"] .profile-field small,
+.workspace-shell[data-theme="midnight-aurora"] .theme-collection-head > span,
+.workspace-shell[data-theme="midnight-aurora"] .theme-card-copy small,
+.workspace-shell[data-theme="midnight-aurora"] .live-preview-meta p {
+  color: #A7B3CB;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .profile-section {
+  background: #222B40;
+  border-color: #343E52;
+  box-shadow: 0 6px 22px rgba(7, 11, 22, 0.34);
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .profile-section-head h2,
+.workspace-shell[data-theme="midnight-aurora"] .theme-collection-head h3,
+.workspace-shell[data-theme="midnight-aurora"] .theme-card-copy strong,
+.workspace-shell[data-theme="midnight-aurora"] .live-preview-meta strong {
+  color: #E8EDF9;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .profile-field label {
+  color: #C7D2E9;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .profile-field input[readonly] {
+  background: #1C2437;
+  color: #A7B3CB;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .profile-saved {
+  color: #8FD4AE;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .profile-security-note {
+  border-top-color: #343E52;
+  color: #A7B3CB;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .appearance-reset-btn {
+  background: #1C2437;
+  border-color: #43506B;
+  color: #D8E1F4;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .appearance-reset-btn:hover:not(:disabled) {
+  background: #28334D;
+  border-color: #8799DD;
+  color: #FFFFFF;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .appearance-live-preview {
+  background: #1C2437;
+  border-color: #343E52;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .live-mini-canvas {
+  background: #171E2D;
+  border-color: #343E52;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .live-mini-logo {
+  background: rgba(232, 237, 249, 0.8);
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .live-mini-nav.active {
+  background: rgba(34, 43, 64, 0.92);
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .live-mini-nav.active span {
+  background: rgba(232, 237, 249, 0.72);
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .live-mini-nav span {
+  background: rgba(167, 179, 203, 0.35);
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .live-mini-crumb {
+  background: #343E52;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .live-mini-card > span {
+  background: rgba(232, 237, 249, 0.45);
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .live-mini-bar {
+  background: #171E2D;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .live-mini-rows span {
+  background: #222B40;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .live-mini-rows span:first-child {
+  background: rgba(124, 151, 201, 0.22);
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .live-default-pill {
+  background: #2B3650;
+  color: #C4CFE8;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .theme-collection-group + .theme-collection-group {
+  border-top-color: #313B50;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .theme-card {
+  background: #1C2437;
+  border-color: #343E52;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .theme-card:hover {
+  border-color: #546487;
+  box-shadow: 0 10px 22px -10px rgba(6, 10, 20, 0.6);
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .theme-card.selected {
+  border-color: #8799DD;
+  box-shadow: 0 0 0 2px rgba(135, 153, 221, 0.28);
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .theme-swatch {
+  border-color: rgba(232, 237, 249, 0.08);
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .setup-card,
+.workspace-shell[data-theme="midnight-aurora"] .setup-section {
+  background: #222B40;
+  border-color: #343E52;
+  color: #E8EDF9;
+}
+
+/* --- 8. Shared Controls & Teleported Overlays (Midnight Aurora) --- */
+.workspace-shell[data-theme="midnight-aurora"] .as-trigger {
+  background: #1A2233;
+  border-color: #343E52;
+  color: #E8EDF9;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .as-trigger:hover:not(:disabled) {
+  border-color: #4E5E80;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .as-trigger.open,
+.workspace-shell[data-theme="midnight-aurora"] .as-trigger:focus-visible {
+  border-color: #8799DD;
+  box-shadow: 0 0 0 3px rgba(135, 153, 221, 0.24);
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .as-chevron {
+  color: #A7B3CB;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .ps-trigger {
+  background: rgba(34, 43, 64, 0.72);
+  border-color: rgba(135, 153, 221, 0.26);
+  color: #E8EDF9;
+  box-shadow: 0 4px 12px rgba(7, 11, 22, 0.28);
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .ps-trigger:hover,
+.workspace-shell[data-theme="midnight-aurora"] .ps-trigger.open {
+  background: rgba(42, 54, 80, 0.92);
+  border-color: rgba(135, 153, 221, 0.48);
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .ps-name {
+  color: #E8EDF9;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .ps-meta,
+.workspace-shell[data-theme="midnight-aurora"] .ps-chevron {
+  color: #A7B3CB;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .ps-icon-badge {
+  background: linear-gradient(145deg, #354B7C, #483363);
+  border-color: rgba(135, 153, 221, 0.35);
+  color: #E8EDF9;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .ff-dropzone,
+.workspace-shell[data-theme="midnight-aurora"] .ff-chip {
+  background: #1C2437;
+  border-color: #3A4660;
+  color: #E8EDF9;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .ff-dropzone:hover,
+.workspace-shell[data-theme="midnight-aurora"] .ff-dropzone.dragging {
+  background: #242E46;
+  border-color: #8799DD;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .ff-icon,
+.workspace-shell[data-theme="midnight-aurora"] .ff-chip-icon {
+  background: linear-gradient(145deg, #354B7C, #483363);
+  color: #E8EDF9;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .ff-copy strong,
+.workspace-shell[data-theme="midnight-aurora"] .ff-chip-meta strong {
+  color: #E8EDF9;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .ff-copy small,
+.workspace-shell[data-theme="midnight-aurora"] .ff-chip-meta small {
+  color: #A7B3CB;
+}
+
+/* Teleported overlays attached to <body> (scoped strictly to html[data-workspace-theme="midnight-aurora"]) */
+html[data-workspace-theme="midnight-aurora"] .as-menu,
+html[data-workspace-theme="midnight-aurora"] .ov-status-menu,
+html[data-workspace-theme="midnight-aurora"] .ps-menu {
+  background: #1B2437 !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  border-color: #3E4B66;
+  color: #E8EDF9;
+  box-shadow: 0 18px 46px rgba(4, 7, 16, 0.72);
+  scrollbar-color: #465370 transparent;
+}
+
+html[data-workspace-theme="midnight-aurora"] .as-option,
+html[data-workspace-theme="midnight-aurora"] .ov-status-option,
+html[data-workspace-theme="midnight-aurora"] .ps-item,
+html[data-workspace-theme="midnight-aurora"] .ps-action {
+  color: #D8E1F4;
+}
+
+html[data-workspace-theme="midnight-aurora"] .as-option.highlighted,
+html[data-workspace-theme="midnight-aurora"] .ov-status-option:hover,
+html[data-workspace-theme="midnight-aurora"] .ov-status-option:focus-visible,
+html[data-workspace-theme="midnight-aurora"] .ps-item:hover,
+html[data-workspace-theme="midnight-aurora"] .ps-action:hover {
+  background: #28334D;
+  color: #FFFFFF;
+}
+
+html[data-workspace-theme="midnight-aurora"] .as-option.selected,
+html[data-workspace-theme="midnight-aurora"] .ov-status-option.active,
+html[data-workspace-theme="midnight-aurora"] .ps-item.active {
+  background: rgba(135, 153, 221, 0.2);
+  color: #FFFFFF;
+}
+
+html[data-workspace-theme="midnight-aurora"] .as-option-check,
+html[data-workspace-theme="midnight-aurora"] .ov-opt-check,
+html[data-workspace-theme="midnight-aurora"] .ps-item-check {
+  color: #8799DD;
+}
+
+html[data-workspace-theme="midnight-aurora"] .ps-menu-heading,
+html[data-workspace-theme="midnight-aurora"] .ps-item-course {
+  color: #A7B3CB;
+}
+
+html[data-workspace-theme="midnight-aurora"] .ps-divider {
+  background: #343E52;
+}
+
+html[data-workspace-theme="midnight-aurora"] .td-report-backdrop {
+  background: rgba(7, 11, 20, 0.72);
+}
+
+html[data-workspace-theme="midnight-aurora"] .td-report-modal {
+  background: #1E273B;
+  border-color: #38445E;
+  color: #E8EDF9;
+}
+
+html[data-workspace-theme="midnight-aurora"] .td-report-header {
+  background: #192133;
+  border-bottom-color: #343E52;
+}
+
+html[data-workspace-theme="midnight-aurora"] .td-report-title h2,
+html[data-workspace-theme="midnight-aurora"] .td-report-body h3,
+html[data-workspace-theme="midnight-aurora"] .td-report-body strong {
+  color: #E8EDF9;
+}
+
+html[data-workspace-theme="midnight-aurora"] .td-report-eyebrow,
+html[data-workspace-theme="midnight-aurora"] .td-report-title p,
+html[data-workspace-theme="midnight-aurora"] .td-report-body p {
+  color: #A7B3CB;
+}
+
+html[data-workspace-theme="midnight-aurora"] .td-report-history-select {
+  background: #1A2233;
+  border-color: #3A4660;
+  color: #E8EDF9;
+}
+
+html[data-workspace-theme="midnight-aurora"] .td-report-body section,
+html[data-workspace-theme="midnight-aurora"] .td-report-body .report-card,
+html[data-workspace-theme="midnight-aurora"] .td-report-body table {
+  background: #222B40;
+  border-color: #343E52;
+  color: #E8EDF9;
+}
+
+html[data-workspace-theme="midnight-aurora"] .event-dialog {
+  background: #1E273B;
+  border-color: #38445E;
+  color: #E8EDF9;
+  box-shadow: 0 24px 70px rgba(4, 7, 16, 0.68);
+}
+
+html[data-workspace-theme="midnight-aurora"] .event-dialog::backdrop {
+  background: rgba(7, 11, 20, 0.72);
+}
+
+html[data-workspace-theme="midnight-aurora"] .event-dialog h2 {
+  color: #E8EDF9;
+}
+
+html[data-workspace-theme="midnight-aurora"] .event-dialog label,
+html[data-workspace-theme="midnight-aurora"] .event-timezone {
+  color: #A7B3CB;
+}
+
+html[data-workspace-theme="midnight-aurora"] .event-dialog input,
+html[data-workspace-theme="midnight-aurora"] .event-dialog select,
+html[data-workspace-theme="midnight-aurora"] .event-dialog textarea {
+  background: #1A2233;
+  border-color: #3A4660;
+  color: #E8EDF9;
+}
+
+html[data-workspace-theme="midnight-aurora"] .event-dialog .event-mode-toggle {
+  background: #171E2D;
+}
+
+html[data-workspace-theme="midnight-aurora"] .event-dialog .event-mode-toggle button {
+  color: #A7B3CB;
+}
+
+html[data-workspace-theme="midnight-aurora"] .event-dialog .event-mode-toggle button.active {
+  background: #2B3650;
+  color: #FFFFFF;
 }

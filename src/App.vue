@@ -1,5 +1,5 @@
 <script setup>
-import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch, watchEffect } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { PanelLeftClose, PanelLeftOpen } from 'lucide-vue-next'
 import { endDemoSession } from './stores/demoSession'
@@ -281,6 +281,23 @@ const store = useProjectStore()
 const auth = useAuthStore()
 const route = useRoute()
 const router = useRouter()
+
+// Expose active workspace theme on <html> ONLY on workspace routes so
+// teleported menus/modals/dialogs inherit dark-mode tokens while public
+// Welcome & Sign-in pages always retain original Synkita branding.
+watchEffect(() => {
+  if (typeof document === 'undefined') return
+  if (route.meta?.public) {
+    delete document.documentElement.dataset.workspaceTheme
+  } else {
+    document.documentElement.dataset.workspaceTheme = themeStore.themeId
+  }
+})
+onBeforeUnmount(() => {
+  if (typeof document !== 'undefined') {
+    delete document.documentElement.dataset.workspaceTheme
+  }
+})
 
 const menu = ref(false)
 const notifications = ref(false)
