@@ -32,6 +32,8 @@
 
   container-type: inline-size;
   container-name: overview;
+  width: 100%;
+  max-width: 100%;
   padding-bottom: 16px;
   min-width: 0;
 }
@@ -1085,7 +1087,7 @@
 /* ===== 4. Open Asymmetric Working Desk (~60% Tasks + Resources | ~40% Schedule) ===== */
 .overview-page .working-desk.desk-grid {
   display: grid;
-  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1.15fr) minmax(240px, 0.75fr);
+  grid-template-columns: minmax(340px, 1.35fr) minmax(320px, 1.2fr) minmax(240px, 0.75fr);
   gap: 18px;
   align-items: start;
   min-width: 0;
@@ -1115,7 +1117,7 @@
   background: #f8faff;
   border: 1px solid #e2e8f5;
   border-radius: 14px;
-  padding: 16px;
+  padding: 16px 18px;
 }
 
 .overview-page .desk-schedule {
@@ -1126,7 +1128,7 @@
   background: linear-gradient(180deg, #f4fbf8 0%, #ffffff 65%);
   border: 1px solid #dfeee7;
   border-radius: 14px;
-  padding: 16px;
+  padding: 16px 18px;
 }
 
 /* ===== Syncy minimal centered card (column 3) ===== */
@@ -1142,7 +1144,7 @@
   background: linear-gradient(180deg, #fdf5f5 0%, #f8fafd 55%, #ffffff 100%);
   border: 1px solid #ecdcdf;
   border-radius: 14px;
-  padding: 22px 18px;
+  padding: 16px 18px;
 }
 /* Seamless mascot: no frame box — the otter floats directly on the
    card gradient, scaled so it fills the column comfortably. */
