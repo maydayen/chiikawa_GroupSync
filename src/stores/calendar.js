@@ -223,15 +223,22 @@ export const useCalendarStore=defineStore('calendar',{
     }
   },
   async addPlannedTaskEvents(planned, { append = false } = {}){
-    // Clear previous AI blocks: match by note marker OR id prefix, since DB round-trips
-    // replace the local 'ai-task-' ids with real uuids (the "Recommended by AI" note
-    // text survives, but the bracket prefix may not — accept both).
+    // Idempotent re-planning: an existing AI block for the same project with
+    // the same date+start+end+title is the SAME intended work block. Repeated
+    // schedule generation must not accumulate duplicate rows in Supabase.
+    // AI blocks are recognized by id prefix OR note marker, since DB round-trips
+    // replace the local 'ai-task-' ids with real uuids (the "Recommended by AI"/
+    // "[AI]" note text survives, but the bracket prefix may not — accept both).
     // In append mode (topping up newly added tasks) existing blocks are kept.
+    const fingerprint = (e) => `${e.date}|${e.start}|${e.end}|${String(e.title||'').trim().toLowerCase()}`
     const isAiBlock = (e) => {
       const n = String(e.note || '')
-      return String(e.id).startsWith('ai-task-') || n.startsWith('[AI]') || n.includes('Recommended by AI')
+      return String(e.id).startsWith('ai-task-') || n.startsWith('[AI]') || n.includes('Recommended by AI') || n.includes('AI-allocated')
     }
+    const existingAi = this.events.filter(e => e.project === planned.project && isAiBlock(e))
     const keepExisting = (e) => (e.project !== planned.project) || !isAiBlock(e)
+    const incomingKeys = new Set(planned.events.map(fingerprint))
+    const staleAi = append ? [] : existingAi.filter(e => !incomingKeys.has(fingerprint(e)))
     this.events = append
       ? [...this.events, ...planned.events]
       : [...this.events.filter(keepExisting), ...planned.events]
@@ -243,8 +250,30 @@ export const useCalendarStore=defineStore('calendar',{
       if (e.sourceTaskId) nextLinks[String(e.sourceTaskId)] = e.id
     }
     this.linkProjectEvents(planned.project, nextLinks)
+
     if(isDemoMode)return
-    const rows=planned.events.map(e=>({project_id:planned.project,...eventToDb(e)}))
+
+    // Delete stale AI blocks in the DB that the new plan no longer contains
+    // (their fingerprint no longer matches any incoming event).
+    const staleIds = staleAi
+      .map(e => String(e.id))
+      .filter(id => isUuid(id.replace(/^ai-task-/, '')) || isUuid(id))
+    if (staleIds.length) {
+      await supabase.from('calendar_events').delete().in('id', staleIds)
+    }
+
+    // Skip events whose fingerprint already exists on a REAL (non-placeholder)
+    // DB row — those are the same intended block saved earlier; re-inserting
+    // would duplicate them.
+    const realRows = this.events.filter(e =>
+      e.project === planned.project &&
+      !String(e.id).startsWith('ai-task-') &&
+      !String(e.id).startsWith('local-')
+    )
+    const realKeys = new Set(realRows.map(fingerprint))
+    const freshEvents = planned.events.filter(e => !realKeys.has(fingerprint(e)))
+
+    const rows=freshEvents.map(e=>({project_id:planned.project,...eventToDb(e)}))
     if(rows.length){
       const{data}=await supabase.from('calendar_events').insert(rows).select('*')
       if(data){

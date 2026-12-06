@@ -1,7 +1,19 @@
-import { GoogleGenAI } from '@google/genai'
+import { inflateRawSync } from 'node:zlib'
 
-const MODELS = ['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite', 'gemini-4-hydrogen']
+export const ILMU_BASE_URL = String(process.env.ILMU_BASE_URL || 'https://api.ilmu.ai/v1').replace(/\/$/, '')
+export const ILMU_CHAT_MODELS = [
+  process.env.ILMU_MODEL || 'ilmu-glm-5.3-flash',
+  'ilmu-glm-5.3',
+  'ilmu-mini-v3.3'
+].filter((m, i, a) => m && a.indexOf(m) === i)
+export const ILMU_VISION_MODELS = [
+  process.env.ILMU_VISION_MODEL || 'ilmu-vision-v1.3',
+  'ilmu-glm-5.3'
+].filter((m, i, a) => m && a.indexOf(m) === i)
+export const ILMU_EMBEDDING_MODEL = process.env.ILMU_EMBEDDING_MODEL || 'ilmu-embedding-v1'
+
 const MAX_BODY_BYTES = 6 * 1024 * 1024
+const DEFAULT_TIMEOUT_MS = 45000
 
 const CHECKPOINTS_FORMAT = {
   type: 'text',
@@ -142,9 +154,7 @@ const TASK_DISTRIBUTION_FORMAT = {
             owner: { type: 'string' },
             priority: { type: 'string', enum: ['High', 'Medium', 'Low'] },
             due: { type: 'string', description: 'Due date in YYYY-MM-DD format' },
-            effort: { type: 'string', description: 'Short estimate such as 2h, 4h, or 1d' },
-            allocatedStart: { type: 'string', description: 'Suggested work-block start on the due date, 24h HH:MM (e.g. 08:00), avoiding overlaps with other tasks and busy calendar times' },
-            allocatedEnd: { type: 'string', description: 'Suggested work-block end on the due date, 24h HH:MM (e.g. 10:00), matching roughly the effort duration' }
+            effort: { type: 'string', description: 'Short estimate such as 2h, 4h, or 1d' }
           },
           required: ['title', 'owner', 'priority']
         }
@@ -186,21 +196,24 @@ function cleanBase64(raw) {
   return str.replace(/^data:[^;]+;base64,/i, '').replace(/\s+/g, '')
 }
 
-function getServerApiKey(overrideKey) {
-  const key = String(overrideKey || process.env.GEMINI_API_KEY || '').trim()
+export function getServerApiKey(overrideKey) {
+  const key = String(overrideKey || process.env.ILMU_API_KEY || '').trim()
   if (!key) {
-    throw new HttpError(500, 'Gemini API key is not configured on the server. Set GEMINI_API_KEY in your environment.')
+    throw new HttpError(500, 'ILMU API key is not configured on the server. Set ILMU_API_KEY in your environment.')
   }
   return key
 }
 
-export { getServerApiKey, parseJsonResponse, createWithFallback }
-
-function parseJsonResponse(text) {
+export function parseJsonResponse(text) {
   if (!text) {
-    throw new Error('Gemini returned an empty response.')
+    throw new Error('ILMU returned an empty response.')
   }
-  const cleaned = text.trim().replace(/^```json\s*/i, '').replace(/^```\s*/i, '').replace(/```$/i, '').trim()
+  const cleaned = String(text)
+    .trim()
+    .replace(/^```json\s*/i, '')
+    .replace(/^```\s*/i, '')
+    .replace(/```$/i, '')
+    .trim()
   try {
     return JSON.parse(cleaned)
   } catch {
@@ -209,8 +222,398 @@ function parseJsonResponse(text) {
     if (start !== -1 && end > start) {
       return JSON.parse(cleaned.slice(start, end + 1))
     }
-    throw new Error('Could not parse structured task distribution from Gemini response.')
+    throw new Error('Could not parse structured JSON from ILMU response.')
   }
+}
+
+export function isRateLimitError(err) {
+  const msg = String(err?.message || err || '')
+  return err?.status === 429 || /\b429\b|rate limit|quota|resource_exhausted|too many requests/i.test(msg)
+}
+
+function formatJsonSchemaGuidance(responseFormat) {
+  const schema = responseFormat?.schema || (responseFormat?.type === 'object' ? responseFormat : null)
+  if (!schema) return ''
+  return [
+    'OUTPUT REQUIREMENT: Respond strictly with a valid JSON object matching this exact schema (no markdown fences or extra commentary):',
+    JSON.stringify(schema)
+  ].join('\n')
+}
+
+/**
+ * Extract plain readable text from a base64-encoded DOCX archive using Node's
+ * built-in zlib without third-party dependencies.
+ */
+function extractDocxTextFromBase64(base64) {
+  try {
+    const buf = Buffer.from(base64, 'base64')
+    const targetName = Buffer.from('word/document.xml', 'utf8')
+    let offset = 0
+    while (offset <= buf.length - 30) {
+      const idx = buf.indexOf(targetName, offset)
+      if (idx === -1) break
+      // Local file header signature PK\x03\x04 sits 30 bytes + nameLen before compressed data
+      const headerStart = idx - 30
+      if (headerStart >= 0 && buf.readUInt32LE(headerStart) === 0x04034b50) {
+        const compression = buf.readUInt16LE(headerStart + 8)
+        const compressedSize = buf.readUInt32LE(headerStart + 18)
+        const nameLen = buf.readUInt16LE(headerStart + 26)
+        const extraLen = buf.readUInt16LE(headerStart + 28)
+        const dataStart = headerStart + 30 + nameLen + extraLen
+        let xmlBuf = null
+        if (compression === 0 && compressedSize > 0) {
+          xmlBuf = buf.subarray(dataStart, dataStart + compressedSize)
+        } else if (compression === 8) {
+          const slice = compressedSize > 0 ? buf.subarray(dataStart, dataStart + compressedSize) : buf.subarray(dataStart)
+          xmlBuf = inflateRawSync(slice)
+        }
+        if (xmlBuf) {
+          const xml = xmlBuf.toString('utf8')
+          return xml
+            .replace(/<\/w:p>/g, '\n')
+            .replace(/<\/w:tr>/g, '\n')
+            .replace(/<w:tab\/>/g, ' ')
+            .replace(/<[^>]+>/g, '')
+            .replace(/&amp;/g, '&')
+            .replace(/&lt;/g, '<')
+            .replace(/&gt;/g, '>')
+            .replace(/&quot;/g, '"')
+            .replace(/&#39;/g, "'")
+            .replace(/[ \t]+\n/g, '\n')
+            .replace(/\n{3,}/g, '\n\n')
+            .trim()
+        }
+      }
+      offset = idx + 1
+    }
+  } catch {
+    return ''
+  }
+  return ''
+}
+
+function resolveAttachmentPayload({ fileBase64 = '', fileMimeType = '', fileName = '', prompt = '' } = {}) {
+  const cleanedBase64 = cleanBase64(fileBase64)
+  if (!cleanedBase64) {
+    return { mode: 'text', userContent: prompt, requiresVision: false, extractedText: '' }
+  }
+
+  const mime = String(fileMimeType || '').trim().toLowerCase()
+  const lowerName = String(fileName || '').toLowerCase()
+
+  // 1. Images -> OpenAI-compatible image_url content block routed to ilmu-vision-v1.3
+  if (/^image\//.test(mime) || /\.(png|jpe?g|webp|gif)$/i.test(lowerName)) {
+    const safeMime = /^image\//.test(mime) ? mime : 'image/png'
+    return {
+      mode: 'vision',
+      requiresVision: true,
+      extractedText: '',
+      userContent: [
+        { type: 'text', text: prompt },
+        { type: 'image_url', image_url: { url: `data:${safeMime};base64,${cleanedBase64}` } }
+      ]
+    }
+  }
+
+  // 2. PDF -> ILMU file content block supported by ilmu-glm-5.3-flash / ilmu-glm-5.3
+  if (mime === 'application/pdf' || /\.pdf$/i.test(lowerName)) {
+    return {
+      mode: 'pdf',
+      requiresVision: false,
+      extractedText: '',
+      userContent: [
+        { type: 'text', text: prompt },
+        {
+          type: 'file',
+          file: {
+            filename: fileName || 'document.pdf',
+            file_data: `data:application/pdf;base64,${cleanedBase64}`
+          }
+        }
+      ]
+    }
+  }
+
+  // 3. Plain text / Markdown / CSV / JSON -> decode UTF-8 directly into prompt
+  if (/^(text\/|application\/(json|xml|csv|javascript))/.test(mime) || /\.(txt|md|markdown|csv|json)$/i.test(lowerName)) {
+    const decoded = Buffer.from(cleanedBase64, 'base64').toString('utf8').trim()
+    return {
+      mode: 'text',
+      requiresVision: false,
+      extractedText: decoded,
+      userContent: decoded ? `${prompt}\n\nAttached file (${fileName || 'text'}):\n"""\n${decoded.slice(0, 18000)}\n"""` : prompt
+    }
+  }
+
+  // 4. DOCX -> extract document.xml text cleanly
+  if (mime.includes('wordprocessingml') || /\.docx$/i.test(lowerName)) {
+    const docxText = extractDocxTextFromBase64(cleanedBase64)
+    if (docxText) {
+      return {
+        mode: 'text',
+        requiresVision: false,
+        extractedText: docxText,
+        userContent: `${prompt}\n\nExtracted DOCX content (${fileName || 'document.docx'}):\n"""\n${docxText.slice(0, 18000)}\n"""`
+      }
+    }
+  }
+
+  throw new HttpError(
+    400,
+    `Unsupported file format (${fileName || mime || 'binary'}). Please upload a PDF, DOCX, TXT, Markdown, CSV, JSON, or image file — or paste the document text directly.`
+  )
+}
+
+function classifyIlmuHttpFailure(status, payload, rawText = '') {
+  const errMsg = String(payload?.error?.message || payload?.message || payload?.error || rawText || '').trim()
+  if (status === 401 || status === 403) {
+    return new HttpError(status, 'ILMU API authentication failed. Verify your server ILMU_API_KEY.')
+  }
+  if (status === 402 || /insufficient|credit|balance|quota/i.test(errMsg)) {
+    return new HttpError(status === 402 ? 402 : 429, errMsg || 'ILMU API credits or quota exhausted. Please check your ILMU Console balance.')
+  }
+  if (status === 429) {
+    return new HttpError(429, errMsg || 'ILMU API rate limit reached. Please wait a moment and try again.')
+  }
+  if (status === 400 || status === 404 || status === 422) {
+    return new HttpError(status, errMsg || `ILMU API rejected the request (${status}).`)
+  }
+  return new HttpError(status >= 500 && status < 600 ? status : 502, errMsg || `ILMU API error (${status}).`)
+}
+
+async function callIlmuEndpoint(path, body, { apiKey, timeoutMs = DEFAULT_TIMEOUT_MS, fetchImpl = fetch } = {}) {
+  const key = getServerApiKey(apiKey)
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), timeoutMs)
+  let response
+  try {
+    response = await fetchImpl(`${ILMU_BASE_URL}${path}`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${key}`,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify(body),
+      signal: controller.signal
+    })
+  } catch (err) {
+    if (err?.name === 'AbortError') {
+      throw new HttpError(504, 'ILMU API request timed out. Please try again.')
+    }
+    throw new HttpError(502, 'Could not reach the ILMU API server. Please check network connectivity and try again.')
+  } finally {
+    clearTimeout(timer)
+  }
+
+  const rawText = await response.text()
+  let parsed = null
+  try {
+    parsed = rawText ? JSON.parse(rawText) : null
+  } catch {
+    parsed = null
+  }
+
+  if (!response.ok) {
+    throw classifyIlmuHttpFailure(response.status, parsed, rawText)
+  }
+  return parsed
+}
+
+function extractChatText(data) {
+  const content = data?.choices?.[0]?.message?.content
+  if (typeof content === 'string') return content
+  if (Array.isArray(content)) {
+    return content.map(part => (typeof part?.text === 'string' ? part.text : '')).join('')
+  }
+  return ''
+}
+
+export async function createChatCompletionWithFallback({
+  apiKey,
+  systemInstruction = '',
+  messages = null,
+  prompt = '',
+  attachment = null,
+  responseFormat = null,
+  temperature = 0.4,
+  maxTokens = undefined,
+  models = null,
+  timeoutMs = DEFAULT_TIMEOUT_MS,
+  fetchImpl = fetch
+}) {
+  const key = getServerApiKey(apiKey)
+  let userContent = prompt
+  let useVision = false
+
+  if (attachment && (attachment.fileBase64 || attachment.fileMimeType)) {
+    const resolved = resolveAttachmentPayload({
+      fileBase64: attachment.fileBase64,
+      fileMimeType: attachment.fileMimeType,
+      fileName: attachment.fileName,
+      prompt
+    })
+    userContent = resolved.userContent
+    useVision = resolved.requiresVision
+  }
+
+  const candidateModels = Array.isArray(models) && models.length
+    ? models
+    : (useVision ? ILMU_VISION_MODELS : ILMU_CHAT_MODELS)
+
+  const schemaNote = formatJsonSchemaGuidance(responseFormat)
+  const fullSystem = [String(systemInstruction || '').trim(), schemaNote].filter(Boolean).join('\n\n')
+
+  const builtMessages = []
+  if (fullSystem) builtMessages.push({ role: 'system', content: fullSystem })
+  if (Array.isArray(messages) && messages.length) {
+    builtMessages.push(...messages)
+  } else {
+    builtMessages.push({ role: 'user', content: userContent })
+  }
+
+  let lastErr = null
+  for (const model of candidateModels) {
+    try {
+      const requestBody = {
+        model,
+        messages: builtMessages,
+        temperature,
+        stream: false
+      }
+      if (typeof maxTokens === 'number' && maxTokens > 0) requestBody.max_tokens = maxTokens
+      if (responseFormat) requestBody.response_format = { type: 'json_object' }
+
+      const data = await callIlmuEndpoint('/chat/completions', requestBody, { apiKey: key, timeoutMs, fetchImpl })
+      const outputText = extractChatText(data)
+      if (!String(outputText || '').trim()) {
+        throw new HttpError(502, 'ILMU API returned an empty response. Please try again.')
+      }
+      return {
+        id: data?.id || null,
+        model: data?.model || model,
+        outputText,
+        usage: data?.usage || null
+      }
+    } catch (err) {
+      lastErr = err
+      const shouldRetry = isRateLimitError(err) || (err?.status === 404 && /model/i.test(err.message || ''))
+      if (shouldRetry) continue
+      throw err
+    }
+  }
+
+  if (isRateLimitError(lastErr)) {
+    throw new HttpError(429, 'ILMU API rate limit reached across available models. Please wait a moment and click Retry.')
+  }
+  throw lastErr
+}
+
+export async function streamIlmuChatCompletion({
+  apiKey,
+  systemInstruction = '',
+  messages = null,
+  prompt = '',
+  model = ILMU_CHAT_MODELS[0],
+  temperature = 0.5,
+  timeoutMs = DEFAULT_TIMEOUT_MS,
+  fetchImpl = fetch,
+  onChunk = null
+}) {
+  const key = getServerApiKey(apiKey)
+  const builtMessages = []
+  if (String(systemInstruction || '').trim()) {
+    builtMessages.push({ role: 'system', content: String(systemInstruction).trim() })
+  }
+  if (Array.isArray(messages) && messages.length) {
+    builtMessages.push(...messages)
+  } else {
+    builtMessages.push({ role: 'user', content: prompt })
+  }
+
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), timeoutMs)
+  let response
+  try {
+    response = await fetchImpl(`${ILMU_BASE_URL}/chat/completions`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${key}`,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({ model, messages: builtMessages, temperature, stream: true }),
+      signal: controller.signal
+    })
+  } catch (err) {
+    clearTimeout(timer)
+    if (err?.name === 'AbortError') throw new HttpError(504, 'ILMU streaming request timed out.')
+    throw new HttpError(502, 'Could not reach the ILMU streaming endpoint.')
+  }
+
+  if (!response.ok) {
+    clearTimeout(timer)
+    const errText = await response.text()
+    let parsed = null
+    try { parsed = JSON.parse(errText) } catch { parsed = null }
+    throw classifyIlmuHttpFailure(response.status, parsed, errText)
+  }
+
+  let outputText = ''
+  let modelUsed = model
+  const reader = response.body?.getReader?.()
+  if (!reader) {
+    clearTimeout(timer)
+    throw new HttpError(502, 'Streaming body unavailable from ILMU response.')
+  }
+
+  const decoder = new TextDecoder()
+  let buffer = ''
+  try {
+    while (true) {
+      const { value, done } = await reader.read()
+      if (done) break
+      buffer += decoder.decode(value, { stream: true })
+      const lines = buffer.split(/\r?\n/)
+      buffer = lines.pop() || ''
+      for (const line of lines) {
+        const trimmed = line.trim()
+        if (!trimmed.startsWith('data:')) continue
+        const payload = trimmed.slice(5).trim()
+        if (!payload || payload === '[DONE]') continue
+        try {
+          const chunkJson = JSON.parse(payload)
+          if (chunkJson.model) modelUsed = chunkJson.model
+          const delta = chunkJson?.choices?.[0]?.delta?.content || ''
+          if (delta) {
+            outputText += delta
+            if (typeof onChunk === 'function') onChunk(delta, outputText)
+          }
+        } catch {
+          // Ignore malformed partial SSE frames cleanly
+        }
+      }
+    }
+  } finally {
+    clearTimeout(timer)
+  }
+
+  return { model: modelUsed, outputText }
+}
+
+export async function createIlmuEmbedding(text, {
+  apiKey,
+  model = ILMU_EMBEDDING_MODEL,
+  timeoutMs = DEFAULT_TIMEOUT_MS,
+  fetchImpl = fetch
+} = {}) {
+  const input = String(text || '').trim().slice(0, 4000)
+  if (!input) return null
+  const data = await callIlmuEndpoint(
+    '/embeddings',
+    { model, input },
+    { apiKey, timeoutMs, fetchImpl }
+  )
+  const vec = data?.data?.[0]?.embedding
+  return Array.isArray(vec) && vec.length ? vec : null
 }
 
 function normalizeTasks(rawTasks, members, fallbackDue) {
@@ -235,9 +638,7 @@ function normalizeTasks(rawTasks, members, fallbackDue) {
       owner: matchedOwner,
       priority,
       due,
-      effort: String(item?.effort || '2h').trim(),
-      allocatedStart: /^\d{2}:\d{2}$/.test(String(item?.allocatedStart || '').trim()) ? String(item.allocatedStart).trim() : '',
-      allocatedEnd: /^\d{2}:\d{2}$/.test(String(item?.allocatedEnd || '').trim()) ? String(item.allocatedEnd).trim() : ''
+      effort: String(item?.effort || '2h').trim()
     }
   })
 }
@@ -254,33 +655,8 @@ function buildSystemInstruction(members, projectName, today) {
     'Analyze the user document/requirements and create a balanced, actionable task distribution across ALL team members.',
     'Every task owner MUST be one of the exact team member names listed above.',
     'Provide realistic YYYY-MM-DD due dates starting from today or later, clear titles, concise descriptions, priorities (High, Medium, Low), and effort estimates.',
-    'When the user asks to edit, add, remove, split, or reassign tasks in follow-up messages, update the task list accordingly and explain what changed in "reply"',
-    'For every task also schedule a concrete work block on its due date: allocatedStart/allocatedEnd in 24h HH:MM whose span roughly matches the effort (e.g. 2h = 08:00-10:00), stays inside 08:00-20:00, and never overlaps another task allocated to the same member or a busy calendar time. Do not leave them empty.',
+    'When the user asks to edit, add, remove, split, or reassign tasks in follow-up messages, update the task list accordingly and explain what changed in "reply".'
   ].join('\n')
-}
-
-export function isRateLimitError(err) {
-  const msg = String(err?.message || err || '')
-  return err?.status === 429 || /\b429\b|rate limit|quota|resource_exhausted/i.test(msg)
-}
-
-async function createWithFallback(ai, baseParams) {
-  let lastErr = null
-  for (const model of MODELS) {
-    try {
-      return await ai.interactions.create({ ...baseParams, model })
-    } catch (err) {
-      lastErr = err
-      if (isRateLimitError(err)) {
-        continue
-      }
-      throw err
-    }
-  }
-  if (isRateLimitError(lastErr)) {
-    throw new HttpError(429, 'Gemini API rate limit reached across available Free Tier models. Please wait ~60 seconds and click Retry.')
-  }
-  throw lastErr
 }
 
 export async function detectProjectMetadata({
@@ -290,7 +666,6 @@ export async function detectProjectMetadata({
   fileBase64 = '',
   apiKey
 }) {
-  const ai = new GoogleGenAI({ apiKey: getServerApiKey(apiKey), apiVersion: 'v1beta' })
   const cleanedBase64 = cleanBase64(fileBase64)
   const hasBinaryDoc = Boolean(cleanedBase64 && fileMimeType)
   const docSection = String(documentText || '').trim()
@@ -309,24 +684,20 @@ export async function detectProjectMetadata({
     'Extract the project name (or assignment title) and the course code/label mentioned in this document.'
   ].filter(Boolean).join('\n\n')
 
-  const input = hasBinaryDoc
-    ? [
-        { type: 'text', text: prompt },
-        { type: 'document', data: cleanedBase64, mime_type: fileMimeType }
-      ]
-    : prompt
-
-  const interaction = await createWithFallback(ai, {
-    system_instruction: [
+  const completion = await createChatCompletionWithFallback({
+    apiKey,
+    systemInstruction: [
       'You extract project setup metadata from an uploaded assignment brief or project document.',
       'Return projectName (concise, accurate title <= 60 chars, derived from the document title/topic or file name if needed) and course (course code such as ENV302 / SECV3032 or subject label, or empty string if absent).',
       'Never invent unrelated course codes.'
     ].join('\n'),
-    input,
-    response_format: PROJECT_METADATA_FORMAT
+    prompt,
+    attachment: hasBinaryDoc ? { fileBase64: cleanedBase64, fileMimeType, fileName } : null,
+    responseFormat: PROJECT_METADATA_FORMAT,
+    temperature: 0.2
   })
 
-  const parsed = parseJsonResponse(interaction.output_text)
+  const parsed = parseJsonResponse(completion.outputText)
   return {
     projectName: String(parsed.projectName || '').trim().slice(0, 60),
     course: String(parsed.course || '').trim().slice(0, 60)
@@ -345,7 +716,6 @@ export async function analyzeDocumentForTasks({
   calendarEvents = [],
   apiKey
 }) {
-  const ai = new GoogleGenAI({ apiKey: getServerApiKey(apiKey), apiVersion: 'v1beta' })
   const safeMembers = Array.isArray(members) ? members : []
   const cleanedBase64 = cleanBase64(fileBase64)
   const hasBinaryDoc = Boolean(cleanedBase64 && fileMimeType)
@@ -370,22 +740,18 @@ export async function analyzeDocumentForTasks({
     'Please analyze this document and distribute clear tasks fairly across the team, scheduling a concrete allocatedStart/allocatedEnd work block for each task on its due date.'
   ].filter(Boolean).join('\n\n')
 
-  const input = hasBinaryDoc
-    ? [
-        { type: 'text', text: prompt },
-        { type: 'document', data: cleanedBase64, mime_type: fileMimeType }
-      ]
-    : prompt
-
-  const interaction = await createWithFallback(ai, {
-    system_instruction: buildSystemInstruction(safeMembers, projectName, today),
-    input,
-    response_format: TASK_DISTRIBUTION_FORMAT
+  const completion = await createChatCompletionWithFallback({
+    apiKey,
+    systemInstruction: buildSystemInstruction(safeMembers, projectName, today),
+    prompt,
+    attachment: hasBinaryDoc ? { fileBase64: cleanedBase64, fileMimeType, fileName } : null,
+    responseFormat: TASK_DISTRIBUTION_FORMAT,
+    temperature: 0.4
   })
 
-  const parsed = parseJsonResponse(interaction.output_text)
+  const parsed = parseJsonResponse(completion.outputText)
   return {
-    interactionId: interaction.id || null,
+    interactionId: completion.id || null,
     reply: String(parsed.reply || 'Here is the initial task distribution based on your document.').trim(),
     summary: String(parsed.summary || '').trim(),
     tasks: normalizeTasks(parsed.tasks, safeMembers, today)
@@ -396,6 +762,7 @@ export async function refineTasksInConversation({
   message,
   currentTasks = [],
   members = [],
+  history = [],
   previousInteractionId = null,
   projectName = 'Project',
   today = '2026-12-01',
@@ -407,34 +774,38 @@ export async function refineTasksInConversation({
     throw new HttpError(400, 'Follow-up message is required.')
   }
 
-  const ai = new GoogleGenAI({ apiKey: getServerApiKey(apiKey), apiVersion: 'v1beta' })
   const safeMembers = Array.isArray(members) ? members : []
   const calendarEventsSection = Array.isArray(calendarEvents) && calendarEvents.length
     ? 'Existing calendar bookings to avoid when re-scheduling work blocks:\n'
       + calendarEvents.slice(0, 40).map(e => `${e.date} ${e.start}-${e.end} ${e.title}`).join('\n')
     : ''
 
+  const historyMessages = (Array.isArray(history) ? history : [])
+    .slice(-6)
+    .filter(m => m?.text || m?.content)
+    .map(m => ({
+      role: m.role === 'assistant' ? 'assistant' : 'user',
+      content: String(m.text || m.content || '').slice(0, 600)
+    }))
+
   const prompt = [
     'Current task distribution JSON (including any manual edits the user made):',
     JSON.stringify(Array.isArray(currentTasks) ? currentTasks : [], null, 2),
     calendarEventsSection,
     `User request: ${cleanMessage} - keep or re-schedule each task's allocatedStart/allocatedEnd, avoiding overlaps`
-  ].join('\n\n')
+  ].filter(Boolean).join('\n\n')
 
-  const params = {
-    system_instruction: buildSystemInstruction(safeMembers, projectName, today),
-    input: prompt,
-    response_format: TASK_DISTRIBUTION_FORMAT
-  }
+  const completion = await createChatCompletionWithFallback({
+    apiKey,
+    systemInstruction: buildSystemInstruction(safeMembers, projectName, today),
+    messages: [...historyMessages, { role: 'user', content: prompt }],
+    responseFormat: TASK_DISTRIBUTION_FORMAT,
+    temperature: 0.4
+  })
 
-  if (previousInteractionId) {
-    params.previous_interaction_id = previousInteractionId
-  }
-
-  const interaction = await createWithFallback(ai, params)
-  const parsed = parseJsonResponse(interaction.output_text)
+  const parsed = parseJsonResponse(completion.outputText)
   return {
-    interactionId: interaction.id || previousInteractionId || null,
+    interactionId: completion.id || previousInteractionId || null,
     reply: String(parsed.reply || 'Updated the task distribution based on your feedback.').trim(),
     summary: String(parsed.summary || '').trim(),
     tasks: normalizeTasks(parsed.tasks, safeMembers, today)
@@ -456,7 +827,6 @@ export async function verifySubmission({
     throw new HttpError(400, 'Paste an assignment brief or rubric first.')
   }
 
-  const ai = new GoogleGenAI({ apiKey: getServerApiKey(apiKey), apiVersion: 'v1beta' })
   const cleanedBase64 = cleanBase64(fileBase64)
   const hasBinaryDoc = Boolean(cleanedBase64 && fileMimeType)
   const draftSection = String(draftText || '').trim()
@@ -476,27 +846,23 @@ export async function verifySubmission({
       : 'No draft is attached yet. Convert the rubric into course-specific submission checkpoints with met=false and notes describing what a strong submission would include.'
   ].filter(Boolean).join('\n\n')
 
-  const input = hasBinaryDoc
-    ? [
-        { type: 'text', text: prompt },
-        { type: 'document', data: cleanedBase64, mime_type: fileMimeType }
-      ]
-    : prompt
-
-  const interaction = await createWithFallback(ai, {
-    system_instruction: 'You are Syncy, a meticulous submission verifier. Judge drafts only against the provided rubric criteria. Be specific about gaps, citing section names from the rubric.',
-    input,
-    response_format: CHECKPOINTS_FORMAT
+  const completion = await createChatCompletionWithFallback({
+    apiKey,
+    systemInstruction: 'You are Syncy, a meticulous submission verifier. Judge drafts only against the provided rubric criteria. Be specific about gaps, citing section names from the rubric.',
+    prompt,
+    attachment: hasBinaryDoc ? { fileBase64: cleanedBase64, fileMimeType, fileName } : null,
+    responseFormat: CHECKPOINTS_FORMAT,
+    temperature: 0.3
   })
 
-  const parsed = parseJsonResponse(interaction.output_text)
+  const parsed = parseJsonResponse(completion.outputText)
   const checkpoints = (Array.isArray(parsed.checkpoints) ? parsed.checkpoints : []).map((c, i) => ({
     title: String(c?.title || `Checkpoint ${i + 1}`).trim(),
     met: Boolean(c?.met),
     note: String(c?.note || '').trim()
   }))
   if (!checkpoints.length) {
-    throw new HttpError(500, 'Gemini did not return usable checkpoints. Try again.')
+    throw new HttpError(500, 'ILMU did not return usable checkpoints. Try again.')
   }
   return {
     reply: String(parsed.reply || 'Here is the verification of your draft against the rubric.').trim(),
@@ -515,13 +881,13 @@ export async function summarizeDraft({
   today = '2026-12-01',
   apiKey
 }) {
-  const hasBinaryDoc = Boolean(fileBase64 && fileMimeType)
+  const cleanedBase64 = cleanBase64(fileBase64)
+  const hasBinaryDoc = Boolean(cleanedBase64 && fileMimeType)
   const draft = String(draftText || '').trim()
   if (!draft && !hasBinaryDoc) {
     throw new HttpError(400, 'Add a draft first — upload a file, paste text, or attach a link in the verifier panel.')
   }
 
-  const ai = new GoogleGenAI({ apiKey: getServerApiKey(apiKey), apiVersion: 'v1beta' })
   const rubric = String(rubricText || '').trim()
   const draftSection = draft
     ? `Draft content:\n"""\n${draft.slice(0, 18000)}\n"""`
@@ -534,26 +900,22 @@ export async function summarizeDraft({
     'Summarise what work this draft already contains as short, scannable bullet points (one sentence each, factual, based only on the draft), and list the remaining work needed to finish the submission.'
   ].filter(Boolean).join('\n\n')
 
-  const input = hasBinaryDoc
-    ? [
-        { type: 'text', text: prompt },
-        { type: 'document', data: fileBase64, mime_type: fileMimeType }
-      ]
-    : prompt
-
-  const interaction = await createWithFallback(ai, {
-    system_instruction: 'You are Syncy, a precise project summariser. Describe only work that is actually present in the draft — never invent sections. Keep every bullet to one short sentence so the user can check progress at a glance.',
-    input,
-    response_format: DRAFT_SUMMARY_FORMAT
+  const completion = await createChatCompletionWithFallback({
+    apiKey,
+    systemInstruction: 'You are Syncy, a precise project summariser. Describe only work that is actually present in the draft — never invent sections. Keep every bullet to one short sentence so the user can check progress at a glance.',
+    prompt,
+    attachment: hasBinaryDoc ? { fileBase64: cleanedBase64, fileMimeType, fileName } : null,
+    responseFormat: DRAFT_SUMMARY_FORMAT,
+    temperature: 0.3
   })
 
-  const parsed = parseJsonResponse(interaction.output_text)
+  const parsed = parseJsonResponse(completion.outputText)
   const workItems = (Array.isArray(parsed.workItems) ? parsed.workItems : []).map((w, i) => ({
     title: String(w?.title || `Work item ${i + 1}`).trim(),
     detail: String(w?.detail || '').trim()
   })).filter(w => w.title)
   if (!workItems.length) {
-    throw new HttpError(500, 'Gemini did not return a usable summary. Try again.')
+    throw new HttpError(500, 'ILMU did not return a usable summary. Try again.')
   }
   return {
     reply: String(parsed.reply || '').trim(),
@@ -575,14 +937,15 @@ export async function generateProjectSignals({
   today = '2026-12-01',
   apiKey
 }) {
-  const ai = new GoogleGenAI({ apiKey: getServerApiKey(apiKey), apiVersion: 'v1beta' })
   const snapshot = JSON.stringify({ tasks, members, expenses, budget, events, due, today }, null, 1)
-  const interaction = await createWithFallback(ai, {
-    system_instruction: 'You are Syncy, a proactive project coordinator. From the workspace snapshot, surface 2-4 concrete risk alerts that cite real names and numbers (overdue tasks, uneven workload, budget usage, unscheduled deadlines, gaps between task due dates and calendar blocks). Set teammate to the exact member name when the alert needs a reminder, and stalled=true when a polite nudge would help.',
-    input: `Workspace snapshot:\n${snapshot}\n\nIdentify the 2-4 most important risks in this team's project right now.`,
-    response_format: SIGNALS_FORMAT
+  const completion = await createChatCompletionWithFallback({
+    apiKey,
+    systemInstruction: 'You are Syncy, a proactive project coordinator. From the workspace snapshot, surface 2-4 concrete risk alerts that cite real names and numbers (overdue tasks, uneven workload, budget usage, unscheduled deadlines, gaps between task due dates and calendar blocks). Set teammate to the exact member name when the alert needs a reminder, and stalled=true when a polite nudge would help.',
+    prompt: `Workspace snapshot:\n${snapshot}\n\nIdentify the 2-4 most important risks in this team's project right now.`,
+    responseFormat: SIGNALS_FORMAT,
+    temperature: 0.4
   })
-  const parsed = parseJsonResponse(interaction.output_text)
+  const parsed = parseJsonResponse(completion.outputText)
   const alerts = (Array.isArray(parsed.alerts) ? parsed.alerts : []).slice(0, 4).map((a, i) => ({
     id: `alert-${Date.now()}-${i}`,
     severity: ['High', 'Medium', 'Low'].includes(a?.severity) ? a.severity : 'Medium',
@@ -592,7 +955,7 @@ export async function generateProjectSignals({
     stalled: Boolean(a?.stalled)
   }))
   if (!alerts.length) {
-    throw new HttpError(500, 'Gemini did not return usable alerts. Try again.')
+    throw new HttpError(500, 'ILMU did not return usable alerts. Try again.')
   }
   return { reply: String(parsed.reply || '').trim(), alerts }
 }
@@ -610,14 +973,15 @@ export async function draftNudgeMessage({
   if (!cleanTeammate) {
     throw new HttpError(400, 'Choose a teammate to nudge.')
   }
-  const ai = new GoogleGenAI({ apiKey: getServerApiKey(apiKey), apiVersion: 'v1beta' })
   const context = JSON.stringify({ teammate: cleanTeammate, alertTitle, alertDetail, tasks, events, today }, null, 1)
-  const interaction = await createWithFallback(ai, {
-    system_instruction: 'You write short, warm reminder messages for student teammates. Address the teammate by name, reference the specific overdue or stalled work and its deadline, offer help, and keep it to 2-4 sentences. No markdown formatting, no emoji lists.',
-    input: `Context:\n${context}\n\nWrite the reminder message for ${cleanTeammate}.`,
-    response_format: NUDGE_FORMAT
+  const completion = await createChatCompletionWithFallback({
+    apiKey,
+    systemInstruction: 'You write short, warm reminder messages for student teammates. Address the teammate by name, reference the specific overdue or stalled work and its deadline, offer help, and keep it to 2-4 sentences. No markdown formatting, no emoji lists.',
+    prompt: `Context:\n${context}\n\nWrite the reminder message for ${cleanTeammate}.`,
+    responseFormat: NUDGE_FORMAT,
+    temperature: 0.5
   })
-  const parsed = parseJsonResponse(interaction.output_text)
+  const parsed = parseJsonResponse(completion.outputText)
   return { message: String(parsed.message || '').trim() }
 }
 
@@ -630,14 +994,15 @@ export async function summarizeTeamProgress({
   today = '2026-12-01',
   apiKey
 }) {
-  const ai = new GoogleGenAI({ apiKey: getServerApiKey(apiKey), apiVersion: 'v1beta' })
   const snapshot = JSON.stringify({ tasks, members, expenses, budget, projectName, today }, null, 1)
-  const interaction = await createWithFallback(ai, {
-    system_instruction: 'You write fair, evidence-based contribution summaries for peer review. Mention every member by name with concrete numbers (tasks completed, in progress, expenses covered). Stay neutral and kind; note gaps without blaming.',
-    input: `Workspace data:\n${snapshot}\n\nSummarise each member's contribution for a peer review.`,
-    response_format: SUMMARY_FORMAT
+  const completion = await createChatCompletionWithFallback({
+    apiKey,
+    systemInstruction: 'You write fair, evidence-based contribution summaries for peer review. Mention every member by name with concrete numbers (tasks completed, in progress, expenses covered). Stay neutral and kind; note gaps without blaming.',
+    prompt: `Workspace data:\n${snapshot}\n\nSummarise each member's contribution for a peer review.`,
+    responseFormat: SUMMARY_FORMAT,
+    temperature: 0.4
   })
-  const parsed = parseJsonResponse(interaction.output_text)
+  const parsed = parseJsonResponse(completion.outputText)
   return { reply: String(parsed.reply || '').trim() }
 }
 
@@ -648,9 +1013,20 @@ const SCHEDULE_EXTRACTION_FORMAT = {
     type: 'object',
     properties: {
       reply: { type: 'string' },
-      events: { type: 'array', items: { type: 'object', properties: {
-        title: { type: 'string' }, date: { type: 'string' }, start: { type: 'string' }, end: { type: 'string' },
-        kind: { type: 'string' } }, required: ['title', 'date', 'start', 'end'] } }
+      events: {
+        type: 'array',
+        items: {
+          type: 'object',
+          properties: {
+            title: { type: 'string' },
+            date: { type: 'string' },
+            start: { type: 'string' },
+            end: { type: 'string' },
+            kind: { type: 'string' }
+          },
+          required: ['title', 'date', 'start', 'end']
+        }
+      }
     },
     required: ['reply', 'events']
   }
@@ -663,39 +1039,53 @@ const SLOT_SUGGESTION_FORMAT = {
     type: 'object',
     properties: {
       reply: { type: 'string' },
-      slots: { type: 'array', items: { type: 'object', properties: {
-        date: { type: 'string' }, start: { type: 'string' }, end: { type: 'string' },
-        score: { type: 'number' }, reason: { type: 'string' } }, required: ['date', 'start', 'end', 'score', 'reason'] } }
+      slots: {
+        type: 'array',
+        items: {
+          type: 'object',
+          properties: {
+            date: { type: 'string' },
+            start: { type: 'string' },
+            end: { type: 'string' },
+            score: { type: 'number' },
+            reason: { type: 'string' }
+          },
+          required: ['date', 'start', 'end', 'score', 'reason']
+        }
+      }
     },
     required: ['reply', 'slots']
   }
 }
 
 export async function extractScheduleFromImage({ fileBase64 = '', fileMimeType = 'image/png', referenceDate = '2026-12-01', apiKey }) {
-  const ai = new GoogleGenAI({ apiKey: getServerApiKey(apiKey), apiVersion: 'v1beta' })
   const cleanedBase64 = cleanBase64(fileBase64)
   if (!cleanedBase64) throw new HttpError(400, 'A timetable image is required.')
-  const interaction = await createWithFallback(ai, {
-    system_instruction: 'You read timetable screenshots for student teams and extract the class/activity schedule as structured events. Times are 24h HH:MM. If the image is a weekly timetable without dates, map rows to the week starting on the given reference date (Monday). Use kind busy for classes and lectures.',
-    input: [
-      { type: 'text', text: 'Reference date (the coming Monday): ' + referenceDate + '. Extract every class/activity shown in this timetable screenshot as events.' },
-      { type: 'document', data: cleanedBase64, mime_type: fileMimeType }
-    ],
-    response_format: SCHEDULE_EXTRACTION_FORMAT
+
+  const safeMime = /^image\//i.test(String(fileMimeType || '')) ? fileMimeType : 'image/png'
+  const completion = await createChatCompletionWithFallback({
+    apiKey,
+    systemInstruction: 'You read timetable screenshots for student teams and extract the class/activity schedule as structured events. Times are 24h HH:MM. If the image is a weekly timetable without dates, map rows to the week starting on the given reference date (Monday). Use kind busy for classes and lectures.',
+    prompt: `Reference date (the coming Monday): ${referenceDate}. Extract every class/activity shown in this timetable screenshot as events.`,
+    attachment: { fileBase64: cleanedBase64, fileMimeType: safeMime, fileName: 'timetable.png' },
+    models: ILMU_VISION_MODELS,
+    responseFormat: SCHEDULE_EXTRACTION_FORMAT,
+    temperature: 0.2
   })
-  const parsed = parseJsonResponse(interaction.output_text)
+  const parsed = parseJsonResponse(completion.outputText)
   return { reply: String(parsed.reply || '').trim(), events: Array.isArray(parsed.events) ? parsed.events : [] }
 }
 
 export async function suggestMeetingSlots({ availability = [], busyEvents = [], members = [], weekStart = '2026-12-01', durationMinutes = 60, today = '2026-12-01', apiKey }) {
-  const ai = new GoogleGenAI({ apiKey: getServerApiKey(apiKey), apiVersion: 'v1beta' })
   const snapshot = JSON.stringify({ availability, busyEvents, members, weekStart, durationMinutes }, null, 1)
-  const interaction = await createWithFallback(ai, {
-    system_instruction: 'You recommend meeting slots for a student team. Use each member availability (available blocks) and avoid their busy blocks and existing calendar events. Prefer times inside the stated week, working hours 08:00-22:00 MYT. Rank slots by how many members are free. Return at most 5 slots.',
-    input: 'Reference week start: ' + weekStart + '\nToday: ' + today + '\nDesired duration: ' + durationMinutes + ' minutes\n\nWorkspace data:\n' + snapshot + '\n\nSuggest the best meeting slots.',
-    response_format: SLOT_SUGGESTION_FORMAT
+  const completion = await createChatCompletionWithFallback({
+    apiKey,
+    systemInstruction: 'You recommend meeting slots for a student team. Use each member availability (available blocks) and avoid their busy blocks and existing calendar events. Prefer times inside the stated week, working hours 08:00-22:00 MYT. Rank slots by how many members are free. Return at most 5 slots.',
+    prompt: `Reference week start: ${weekStart}\nToday: ${today}\nDesired duration: ${durationMinutes} minutes\n\nWorkspace data:\n${snapshot}\n\nSuggest the best meeting slots.`,
+    responseFormat: SLOT_SUGGESTION_FORMAT,
+    temperature: 0.3
   })
-  const parsed = parseJsonResponse(interaction.output_text)
+  const parsed = parseJsonResponse(completion.outputText)
   return { reply: String(parsed.reply || '').trim(), slots: Array.isArray(parsed.slots) ? parsed.slots : [] }
 }
 
@@ -753,7 +1143,6 @@ export async function analyzeGithubContributions({
   isDemoData = false,
   apiKey
 }) {
-  const ai = new GoogleGenAI({ apiKey: getServerApiKey(apiKey), apiVersion: 'v1beta' })
   const snapshot = JSON.stringify({
     projectName,
     today,
@@ -765,8 +1154,9 @@ export async function analyzeGithubContributions({
 
   const userQuestion = String(question || '').trim() || 'Summarise this week’s GitHub contributions, module coverage, pending pull requests, and potential workload imbalances.'
 
-  const interaction = await createWithFallback(ai, {
-    system_instruction: [
+  const completion = await createChatCompletionWithFallback({
+    apiKey,
+    systemInstruction: [
       `You are Syncy, the AI contribution advisor for "${projectName}".`,
       'Ground every claim strictly in the provided GitHub repository context and SyncKita task records. Never invent commits, PRs, files, or numbers.',
       'Important fairness rules:',
@@ -774,11 +1164,12 @@ export async function analyzeGithubContributions({
       '- Never assume a member with fewer commits is inactive; explicitly check non-coding tasks (documentation, research, testing, design, meeting coordination) and code reviews.',
       '- Frame all workload and progress observations as helpful suggestions for the team to review, not absolute facts.'
     ].join('\n'),
-    input: `Workspace & GitHub data:\n${snapshot.slice(0, 24000)}\n\nQuestion: ${userQuestion}`,
-    response_format: GITHUB_INSIGHTS_FORMAT
+    prompt: `Workspace & GitHub data:\n${snapshot.slice(0, 24000)}\n\nQuestion: ${userQuestion}`,
+    responseFormat: GITHUB_INSIGHTS_FORMAT,
+    temperature: 0.3
   })
 
-  const parsed = parseJsonResponse(interaction.output_text)
+  const parsed = parseJsonResponse(completion.outputText)
   return {
     reply: String(parsed.reply || '').trim(),
     observations: Array.isArray(parsed.observations) ? parsed.observations : []
@@ -794,7 +1185,6 @@ export async function generateWeeklyGithubReport({
   isDemoData = false,
   apiKey
 }) {
-  const ai = new GoogleGenAI({ apiKey: getServerApiKey(apiKey), apiVersion: 'v1beta' })
   const snapshot = JSON.stringify({
     projectName,
     today,
@@ -804,17 +1194,19 @@ export async function generateWeeklyGithubReport({
     github: githubContext
   }, null, 1)
 
-  const interaction = await createWithFallback(ai, {
-    system_instruction: [
+  const completion = await createChatCompletionWithFallback({
+    apiKey,
+    systemInstruction: [
       `You are Syncy generating a weekly team contribution analysis for "${projectName}".`,
       'Cite only real numbers, files, PRs, reviews, and tasks present in the context.',
       'Recognize non-coding contributions (documentation, research, testing, design, reviews) alongside commits. Present insights as constructive suggestions.'
     ].join('\n'),
-    input: `Generate the AI analysis section for the weekly contribution report using:\n${snapshot.slice(0, 24000)}`,
-    response_format: GITHUB_REPORT_FORMAT
+    prompt: `Generate the AI analysis section for the weekly contribution report using:\n${snapshot.slice(0, 24000)}`,
+    responseFormat: GITHUB_REPORT_FORMAT,
+    temperature: 0.3
   })
 
-  const parsed = parseJsonResponse(interaction.output_text)
+  const parsed = parseJsonResponse(completion.outputText)
   return {
     overallProgress: String(parsed.overallProgress || '').trim(),
     workloadDistribution: String(parsed.workloadDistribution || '').trim(),
@@ -834,7 +1226,6 @@ export async function analyzeDocsContributions({
   isDemoData = false,
   apiKey
 }) {
-  const ai = new GoogleGenAI({ apiKey: getServerApiKey(apiKey), apiVersion: 'v1beta' })
   const snapshot = JSON.stringify({
     projectName,
     today,
@@ -846,8 +1237,9 @@ export async function analyzeDocsContributions({
 
   const userQuestion = String(question || '').trim() || 'Summarise recent Google Docs editing activity, section coverage, and writing tasks needing attention.'
 
-  const interaction = await createWithFallback(ai, {
-    system_instruction: [
+  const completion = await createChatCompletionWithFallback({
+    apiKey,
+    systemInstruction: [
       `You are Syncy, the AI documentation coordinator for "${projectName}".`,
       'Ground every claim strictly in the provided Google Docs metadata, revision/activity records, section contributions, and SyncKita task records.',
       'Important rules:',
@@ -855,11 +1247,12 @@ export async function analyzeDocsContributions({
       '- Never equate a lack of recorded revision activity with a lack of actual work (members may be researching, drafting offline, or coordinating).',
       '- Clearly distinguish verified Google activity from estimated section attribution, and frame observations as helpful suggestions.'
     ].join('\n'),
-    input: `Workspace & Google Docs data:\n${snapshot.slice(0, 24000)}\n\nQuestion: ${userQuestion}`,
-    response_format: GITHUB_INSIGHTS_FORMAT
+    prompt: `Workspace & Google Docs data:\n${snapshot.slice(0, 24000)}\n\nQuestion: ${userQuestion}`,
+    responseFormat: GITHUB_INSIGHTS_FORMAT,
+    temperature: 0.3
   })
 
-  const parsed = parseJsonResponse(interaction.output_text)
+  const parsed = parseJsonResponse(completion.outputText)
   return {
     reply: String(parsed.reply || '').trim(),
     observations: Array.isArray(parsed.observations) ? parsed.observations : []
@@ -875,7 +1268,6 @@ export async function generateWeeklyDocsReport({
   isDemoData = false,
   apiKey
 }) {
-  const ai = new GoogleGenAI({ apiKey: getServerApiKey(apiKey), apiVersion: 'v1beta' })
   const snapshot = JSON.stringify({
     projectName,
     today,
@@ -885,17 +1277,19 @@ export async function generateWeeklyDocsReport({
     docs: docsContext
   }, null, 1)
 
-  const interaction = await createWithFallback(ai, {
-    system_instruction: [
+  const completion = await createChatCompletionWithFallback({
+    apiKey,
+    systemInstruction: [
       `You are Syncy generating a documentation contribution report for "${projectName}".`,
       'Cite only real document titles, sections, revision records, and tasks present in the context.',
       'Distinguish verified Google activity from estimated section attribution, and never equate fewer revisions with lack of effort.'
     ].join('\n'),
-    input: `Generate the AI analysis section for the documentation contribution report using:\n${snapshot.slice(0, 24000)}`,
-    response_format: GITHUB_REPORT_FORMAT
+    prompt: `Generate the AI analysis section for the documentation contribution report using:\n${snapshot.slice(0, 24000)}`,
+    responseFormat: GITHUB_REPORT_FORMAT,
+    temperature: 0.3
   })
 
-  const parsed = parseJsonResponse(interaction.output_text)
+  const parsed = parseJsonResponse(completion.outputText)
   return {
     overallProgress: String(parsed.overallProgress || '').trim(),
     workloadDistribution: String(parsed.workloadDistribution || '').trim(),
@@ -957,7 +1351,6 @@ export async function generateOverallProjectReport({
   gdocs = {},
   apiKey
 }) {
-  const ai = new GoogleGenAI({ apiKey: getServerApiKey(apiKey), apiVersion: 'v1beta' })
   const cleanedBase64 = cleanBase64(rubric?.fileBase64 || '')
   const hasBinaryRubric = Boolean(cleanedBase64 && rubric?.fileMimeType)
   const rubricText = String(rubric?.content || '').trim()
@@ -992,25 +1385,21 @@ export async function generateOverallProjectReport({
     `Workspace & evidence snapshot:\n${snapshot.slice(0, 22000)}`
   ].join('\n')
 
-  const input = hasBinaryRubric
-    ? [
-        { type: 'text', text: textPrompt },
-        { type: 'document', data: cleanedBase64, mime_type: rubric.fileMimeType }
-      ]
-    : textPrompt
-
-  const interaction = await createWithFallback(ai, {
-    system_instruction: [
+  const completion = await createChatCompletionWithFallback({
+    apiKey,
+    systemInstruction: [
       `You are Syncy, the AI project coordinator preparing a formal evaluation report for "${projectName}".`,
       'Write in clear, formal, objective language suitable for project submission or team review.',
       'Ground every claim strictly in the provided rubric/brief, task records, uploaded links, GitHub data, and Google Docs data.',
       'Cite real member names, task titles/IDs, percentages, deadlines, and uploaded links. Recognize both technical and non-coding/documentation contributions equally.'
     ].join('\n'),
-    input,
-    response_format: OVERALL_REPORT_FORMAT
+    prompt: textPrompt,
+    attachment: hasBinaryRubric ? { fileBase64: cleanedBase64, fileMimeType: rubric.fileMimeType, fileName: rubric.fileName } : null,
+    responseFormat: OVERALL_REPORT_FORMAT,
+    temperature: 0.3
   })
 
-  const parsed = parseJsonResponse(interaction.output_text)
+  const parsed = parseJsonResponse(completion.outputText)
   return {
     executiveSummary: String(parsed.executiveSummary || '').trim(),
     overallPerformance: String(parsed.overallPerformance || '').trim(),
@@ -1055,14 +1444,12 @@ export async function handleAnalysisPayload(payload, { apiKey, supabaseUrl, supa
     })
     const metrics = computeLiveMetrics(snapshot)
     const docs = buildProjectKnowledgeDocuments(snapshot, metrics)
-    const ai = apiKey || process.env.GEMINI_API_KEY
-      ? new GoogleGenAI({ apiKey: getServerApiKey(apiKey), apiVersion: 'v1beta' })
-      : null
+    const resolvedKey = apiKey || process.env.ILMU_API_KEY || ''
     return syncKnowledgeDocumentsToSupabase({
       supabaseClient,
       projectId: snapshot.project?.id,
       documents: docs,
-      ai
+      apiKey: resolvedKey
     })
   }
 
@@ -1127,8 +1514,8 @@ export async function handleAnalysisPayload(payload, { apiKey, supabaseUrl, supa
   }
 
   if (payload.action === 'task-distribution-report') {
-    const { createUserSupabaseClient } = await import('./rag.js')
     const { generateTaskDistributionReport } = await import('./taskDistributionReport.js')
+    const { createUserSupabaseClient } = await import('./rag.js')
     const supabaseClient = createUserSupabaseClient({
       supabaseUrl,
       supabaseAnonKey,
@@ -1191,7 +1578,7 @@ export async function handleAnalysisPayload(payload, { apiKey, supabaseUrl, supa
     })
   }
 
-  throw new HttpError(400, 'Unsupported analysis action. Expected "analyze", "refine", "verify", "signals", "nudge", "summarize", "github-insights", or "github-report".')
+  throw new HttpError(400, 'Unsupported analysis action.')
 }
 
 async function readJsonBody(req) {
@@ -1261,7 +1648,7 @@ export async function handleNodeAnalysisRequest(req, res, { apiKey, supabaseUrl,
     return sendJson(res, 200, result)
   } catch (err) {
     return sendJson(res, errorStatus(err), {
-      error: err?.message || 'Failed to run Gemini analysis on the server.'
+      error: err?.message || 'Failed to run ILMU AI analysis on the server.'
     })
   }
 }

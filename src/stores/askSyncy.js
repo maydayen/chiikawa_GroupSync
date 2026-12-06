@@ -6,7 +6,7 @@ import {
   executeAskSyncyAction,
   cancelAskSyncyAction,
   fetchAskSyncyActionLogs
-} from '../services/gemini.js'
+} from '../services/ilmuService.js'
 import { useAuthStore } from './auth.js'
 
 const REPORT_STORAGE_PREFIX = 'synkita:td-reports:'

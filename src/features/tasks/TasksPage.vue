@@ -798,9 +798,7 @@ function resetForm() {
 .cu-pill-select, .cu-pill-btn { display: inline-flex; align-items: center; gap: 6px; background: #ffffff; border: 1px solid rgba(226, 232, 240, 0.8); border-radius: 999px; padding: 7px 14px; font-size: 13px; color: #374151; cursor: pointer; transition: all 0.15s ease; box-shadow: 0 1px 2px rgba(37, 49, 109, 0.04); }
 .cu-pill-select:hover, .cu-pill-btn:hover { border-color: #c7d0e8; }
 .cu-pill-btn.active { background: #eef1fb; border-color: #b9c2e2; color: #25316d; font-weight: 600; }
-.cu-board { display: grid; grid-template-columns: repeat(4, minmax(230px, 1fr)); gap: 16px; align-items: start; overflow-x: auto; padding-bottom: 12px; }
-@media (max-width: 1080px) { .cu-board { grid-template-columns: repeat(2, minmax(240px, 1fr)); } }
-@media (max-width: 600px) { .cu-board { grid-template-columns: 1fr; } }
+.cu-board { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 16px; align-items: start; padding-bottom: 12px; }
 
 /* Column & Drop-Zone Highlight — soft containers, sharp text (no compositing filters) */
 .cu-column {
@@ -808,7 +806,6 @@ function resetForm() {
   border: 1px solid rgba(226, 232, 240, 0.6);
   border-radius: 16px;
   padding: 12px;
-  min-height: 420px;
   display: flex;
   flex-direction: column;
   gap: 10px;

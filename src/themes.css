@@ -1419,10 +1419,145 @@ html[data-workspace-theme="midnight-aurora"] select option {
 .workspace-shell[data-theme="midnight-aurora"] .overview-page .syncy-inline-strip,
 .workspace-shell[data-theme="midnight-aurora"] .overview-page .desk-empty-state,
 .workspace-shell[data-theme="midnight-aurora"] .overview-page .agenda-empty,
+.workspace-shell[data-theme="midnight-aurora"] .overview-page .agenda-empty-state,
 .workspace-shell[data-theme="midnight-aurora"] .overview-page .compact-weekdays,
 .workspace-shell[data-theme="midnight-aurora"] .overview-page .overview-member {
   background: var(--dm-card);
   border-color: var(--dm-border);
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .overview-page .desk-tasks {
+  background: linear-gradient(180deg, rgba(42, 56, 88, 0.72) 0%, var(--dm-card) 62%);
+  border-color: var(--dm-border-subtle);
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .overview-page .desk-schedule {
+  background: linear-gradient(180deg, rgba(34, 62, 60, 0.62) 0%, var(--dm-card) 62%);
+  border-color: var(--dm-border-subtle);
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .overview-page .desk-syncy {
+  background: linear-gradient(180deg, rgba(64, 48, 86, 0.64) 0%, var(--dm-card) 64%);
+  border-color: var(--dm-border-subtle);
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .overview-page .desk-contributions {
+  background: linear-gradient(180deg, rgba(38, 50, 78, 0.76) 0%, var(--dm-card) 100%);
+  border-color: var(--dm-border-subtle);
+  box-shadow: 0 4px 16px rgba(6, 10, 20, 0.34);
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .overview-page .desk-tasks:hover,
+.workspace-shell[data-theme="midnight-aurora"] .overview-page .desk-schedule:hover,
+.workspace-shell[data-theme="midnight-aurora"] .overview-page .desk-syncy:hover,
+.workspace-shell[data-theme="midnight-aurora"] .overview-page .desk-contributions:hover {
+  border-color: var(--dm-border-strong);
+  box-shadow: 0 12px 28px rgba(5, 9, 20, 0.52);
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .overview-page .syncy-status-summary {
+  color: var(--dm-text-secondary);
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .overview-page .syncy-status-summary .syncy-insight-head {
+  color: var(--dm-text);
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .overview-page .syncy-status-summary.is-alert .syncy-insight-head {
+  color: var(--dm-overdue-ink);
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .overview-page .syncy-open-btn {
+  background: var(--dm-primary);
+  border-color: var(--dm-primary);
+  color: #FFFFFF;
+  box-shadow: 0 4px 14px rgba(8, 12, 24, 0.42);
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .overview-page .syncy-open-btn:hover {
+  background: var(--dm-primary-hover);
+  border-color: var(--dm-primary-hover);
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .overview-page .deadline-set-link {
+  color: var(--dm-accent-text);
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .overview-page .deadline-cal-fallback {
+  background: var(--dm-subtle);
+  border-color: var(--dm-border);
+  color: var(--dm-text-secondary);
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .overview-page .deadline-cal-badge.urgent {
+  border-color: var(--dm-overdue-border);
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .overview-page .deadline-cal-badge.urgent .cal-badge-month {
+  background: #A93E4A;
+  color: #FFFFFF;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .overview-page .deadline-cal-badge.soon {
+  border-color: var(--dm-medium-border);
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .overview-page .deadline-cal-badge.soon .cal-badge-month {
+  background: #C99E44;
+  color: #1A1508;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .overview-page .deadline-cal-badge.upcoming {
+  border-color: var(--dm-progress-border);
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .overview-page .deadline-cal-badge.upcoming .cal-badge-month {
+  background: var(--dm-primary);
+  color: #FFFFFF;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .overview-page .deadline-type-chip,
+.workspace-shell[data-theme="midnight-aurora"] .overview-page .member-verified {
+  background: var(--dm-raised);
+  border-color: var(--dm-border);
+  color: var(--dm-text-secondary);
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .overview-page .member-no-tasks {
+  color: var(--dm-text-muted);
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .overview-page .agenda-empty-state strong {
+  color: var(--dm-text);
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .overview-page .agenda-empty-state span,
+.workspace-shell[data-theme="midnight-aurora"] .overview-page .agenda-empty-state svg {
+  color: var(--dm-text-secondary);
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .overview-page .agenda-empty-add,
+.workspace-shell[data-theme="midnight-aurora"] .overview-page .agenda-view-all {
+  background: var(--dm-raised);
+  border-color: var(--dm-border);
+  color: var(--dm-accent-text);
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .overview-page .agenda-empty-add:hover,
+.workspace-shell[data-theme="midnight-aurora"] .overview-page .agenda-view-all:hover {
+  background: #364564;
+  border-color: var(--dm-border-strong);
+  color: #FFFFFF;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .overview-page .desk-task-list,
+.workspace-shell[data-theme="midnight-aurora"] .overview-page .agenda-list {
+  scrollbar-color: #465773 transparent;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .overview-page .desk-task-list::-webkit-scrollbar-thumb,
+.workspace-shell[data-theme="midnight-aurora"] .overview-page .agenda-list::-webkit-scrollbar-thumb {
+  background: #465773;
 }
 
 .workspace-shell[data-theme="midnight-aurora"] .overview-page .rubric-pill:hover {
@@ -1543,26 +1678,30 @@ html[data-workspace-theme="midnight-aurora"] select option {
   color: #FFFFFF;
 }
 
-.workspace-shell[data-theme="midnight-aurora"] .overview-page .task-row-card.status-todo {
-  background: #222C40;
+.workspace-shell[data-theme="midnight-aurora"] .overview-page .task-row-card.status-todo,
+.workspace-shell[data-theme="midnight-aurora"] .overview-page .task-row-card.ov-status-todo {
+  background: linear-gradient(90deg, rgba(164, 72, 92, 0.24), #222C40 64%);
   color: var(--dm-text);
-  border-color: var(--dm-border-subtle);
+  border-color: rgba(186, 102, 118, 0.42);
 }
 
-.workspace-shell[data-theme="midnight-aurora"] .overview-page .task-row-card.status-progress {
-  background: linear-gradient(90deg, rgba(64, 98, 158, 0.34), #222C40 62%);
+.workspace-shell[data-theme="midnight-aurora"] .overview-page .task-row-card.status-progress,
+.workspace-shell[data-theme="midnight-aurora"] .overview-page .task-row-card.ov-status-progress {
+  background: linear-gradient(90deg, rgba(64, 98, 158, 0.34), #222C40 64%);
   color: var(--dm-text);
   border-color: var(--dm-progress-border);
 }
 
-.workspace-shell[data-theme="midnight-aurora"] .overview-page .task-row-card.status-review {
-  background: linear-gradient(90deg, rgba(160, 128, 60, 0.28), #222C40 62%);
+.workspace-shell[data-theme="midnight-aurora"] .overview-page .task-row-card.status-review,
+.workspace-shell[data-theme="midnight-aurora"] .overview-page .task-row-card.ov-status-review {
+  background: linear-gradient(90deg, rgba(160, 128, 60, 0.28), #222C40 64%);
   color: var(--dm-text);
   border-color: var(--dm-medium-border);
 }
 
-.workspace-shell[data-theme="midnight-aurora"] .overview-page .task-row-card.status-done {
-  background: linear-gradient(90deg, rgba(56, 118, 92, 0.28), #222C40 62%);
+.workspace-shell[data-theme="midnight-aurora"] .overview-page .task-row-card.status-done,
+.workspace-shell[data-theme="midnight-aurora"] .overview-page .task-row-card.ov-status-done {
+  background: linear-gradient(90deg, rgba(56, 118, 92, 0.28), #222C40 64%);
   color: var(--dm-text);
   border-color: var(--dm-done-border);
 }
@@ -1660,6 +1799,11 @@ html[data-workspace-theme="midnight-aurora"] select option {
 
 .workspace-shell[data-theme="midnight-aurora"] .overview-page .compact-day-btn.is-today:not(.selected) {
   background: var(--dm-raised);
+  border-color: var(--dm-accent);
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .overview-page .overview-agenda-item:hover {
+  background-color: var(--dm-raised);
   border-color: var(--dm-accent);
 }
 

@@ -44,7 +44,7 @@ The Schedule page sidebar adds team coordination panels (work in demo mode too; 
 
 1. **Run `supabase/migration-availability.sql`** in the Supabase SQL editor. It creates `availability`, `meetings`, and `meeting_responses` tables with row-level security for project members, and adds them to realtime.
 2. **My availability** — mark yourself busy or free per date/time; members see each other's busy days in the Team availability panel.
-3. **Timetable screenshot** — upload a class timetable image and "Extract schedule with AI" reads it (OCR via Gemini) into a checklist; tick the events you want and add them to the calendar.
+3. **Timetable screenshot** — upload a class timetable image and "Extract schedule with AI" reads it (OCR via ILMU Vision) into a checklist; tick the events you want and add them to the calendar.
 4. **Meetings** — propose a meeting, or click "AI: suggest best slots" to get ranked time slots from everyone's availability, busy calendar events, and the desired duration. Propose one with a click.
 5. **Confirm / reject** — members respond to proposed meetings; response avatars show who confirmed. When all confirm, the meeting is marked confirmed.
 6. **Attendance** — after a confirmed meeting, the proposer ticks who attended.
@@ -66,7 +66,7 @@ Team members sign in with Google and see the same projects, tasks, schedule, and
    VITE_SUPABASE_ANON_KEY=eyJ...
    ```
 
-   These two are safe to expose (that is what the anon key is designed for); row-level security protects the data. The `GEMINI_API_KEY` remains server-only.
+   These two are safe to expose (that is what the anon key is designed for); row-level security protects the data. The `ILMU_API_KEY` remains server-only.
 
 4. In **Authentication → URL Configuration**, add your site URL (e.g. `http://127.0.0.1:5173` and your Netlify URL) to the redirect allow-list.
 
@@ -77,14 +77,14 @@ Team members sign in with Google and see the same projects, tasks, schedule, and
 - **Add member** (sidebar) invites by email; pending invites show as dashed avatars and become members on that person's first sign-in.
 - All database access is protected by RLS: only project members (or invited emails) can read or write a project's data.
 
-## Deploy to Netlify (enables the Gemini task analysis for everyone)
+## Deploy to Netlify (enables the ILMU AI task analysis for everyone)
 
-The Gemini analysis runs on a serverless function (`netlify/functions/analysis.mjs`); the API key stays on the server and is never sent to browsers.
+The ILMU AI analysis runs on a serverless function (`netlify/functions/analysis.mjs`); the API key stays on the server and is never sent to browsers.
 
 1. Push this branch to GitHub.
 2. In Netlify: **Add new site → Import an existing project**, pick the repo.
 3. Netlify reads `netlify.toml` automatically (build `npm run build`, publish `dist`, functions in `netlify/functions/`). No extra settings needed.
-4. In **Site configuration → Environment variables**, add `GEMINI_API_KEY` with your Google AI Studio key. Do **not** use a `VITE_` prefix — that would embed the key into the public bundle.
+4. In **Site configuration → Environment variables**, add `ILMU_API_KEY` with your ILMU API key. Do **not** use a `VITE_` prefix — that would embed the key into the public bundle.
 5. Deploy. The frontend calls `/api/analysis`, which `netlify.toml` redirects to the function, so the analysis works on every device.
 
 Local development keeps working unchanged: `npm run dev` serves the same endpoint through the Vite plugin in `vite.config.js` using the key in your local `.env`.

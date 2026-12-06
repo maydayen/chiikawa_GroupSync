@@ -6,7 +6,7 @@ import { useCalendarStore } from '../../stores/calendar'
 import { useGithubStore } from '../../stores/github'
 import { useGdocsStore } from '../../stores/gdocs'
 import { taskCodeFor } from '../../stores/githubAnalytics'
-import { analyzeDocumentForTasks, refineTasksInConversation } from '../../services/gemini'
+import { analyzeDocumentForTasks, refineTasksInConversation } from '../../services/ilmuService'
 import { effortHours, planTaskEvents } from '../../stores/planner.js'
 import { suggestMissingAllocations, memberWorkloadSummary, dailyTimeBlocks, hasValidAllocation, prettyTime, clashesWithEvents } from '../../stores/allocation.js'
 import Icon from '../../components/Icon.vue'
@@ -160,7 +160,7 @@ async function runInitialAnalysis() {
     })
     await scrollChatToBottom()
   } catch (err) {
-    errorMessage.value = err?.message || 'Failed to analyze document with Gemini AI.'
+    errorMessage.value = err?.message || 'Failed to analyze document with ILMU AI.'
   } finally {
     loading.value = false
   }
@@ -184,6 +184,7 @@ async function runRefine(promptOverride) {
       currentTasks: s.distributedTasks,
       members: s.teamWithInvites,
       previousInteractionId: s.analysisInteractionId,
+      history: s.analysisMessages.slice(0, -1),
       projectName: s.project.name,
       today: s.today,
       calendarEvents: calendar.events.filter((e) => e.project === s.selected),
@@ -206,7 +207,7 @@ async function runRefine(promptOverride) {
       text: body ? `${header}\n\n${body}` : header
     })
   } catch (err) {
-    errorMessage.value = err?.message || 'Failed to update tasks with Gemini AI.'
+    errorMessage.value = err?.message || 'Failed to update tasks with ILMU AI.'
   } finally {
     loading.value = false
     activePrompt.value = ''
@@ -239,9 +240,15 @@ watch(
   }
 )
 
+/* Only actionable tasks deserve calendar blocks: not Done (no work left) and
+   assigned to someone (an Unassigned task is nobody's required work). */
+function schedulableTasks() {
+  return s.projectTasks.filter((t) => t.status !== 'Done' && t.owner && t.owner !== 'Unassigned')
+}
+
 function hydrateDistributedFromProject() {
   if (s.distributedTasks.length || !s.projectTasks.length || loading.value) return
-  s.distributedTasks = s.projectTasks.map((t) => ({
+  s.distributedTasks = schedulableTasks().map((t) => ({
     id: t.id,
     title: t.title,
     description: t.description || '',
@@ -270,14 +277,28 @@ watch(
 
 watch(
   () => [stage.value, s.selected, s.projectTasks.length],
-  () => {
+  async () => {
     if (stage.value !== 'board' || !s.projectTasks.length) return
-    // Top up blocks only for tasks that have no scheduled AI block yet, so
-    // tasks added after the first planning still get a time period.
+    // Top up blocks only for actionable tasks (not Done, assigned to someone)
+    // that have no scheduled AI block yet, so newly added tasks get a time
+    // period while Done/Unassigned tasks stay off the calendar.
+    const schedulable = new Set(schedulableTasks().map((t) => String(t.id)))
     const missing = s.projectTasks.filter(
-      (t) => !calendar.getLinkedEventId(s.selected, t.id) &&
+      (t) => schedulable.has(String(t.id)) &&
+        !calendar.getLinkedEventId(s.selected, t.id) &&
         !calendar.events.some((e) => e.project === s.selected && e.sourceTaskId === String(t.id))
     )
+    // Also drop blocks that no longer belong to an actionable task
+    // (task completed, unassigned, or deleted).
+    const staleBlocks = calendar.events.filter(
+      (e) => e.project === s.selected &&
+        isAiTaskBlock(e) &&
+        e.sourceTaskId &&
+        !schedulable.has(String(e.sourceTaskId))
+    )
+    if (staleBlocks.length) {
+      for (const e of staleBlocks) await calendar.remove(e.id)
+    }
     if (!missing.length) return
     const planned = planTaskEvents({
       tasks: missing,
@@ -295,6 +316,28 @@ onMounted(() => {
     runInitialAnalysis()
   } else if (!hasDocument.value) {
     hydrateDistributedFromProject()
+  }
+
+  // Deep-link from the dashboard's New task / Add task buttons: open the To Do
+  // column's inline creator with the title focused, then clear the flag.
+  if (route.query.newTask === '1') {
+    stage.value = 'board'
+    startInlineAdd('To do')
+    router.replace({ path: '/distribution' })
+    return
+  }
+
+  // Deep-link from the dashboard's task rows / deadline card: open the inline
+  // editor directly on the referenced task.
+  if (route.query.editTask) {
+    stage.value = 'board'
+    hydrateDistributedFromProject()
+    const target = s.distributedTasks.find((t) => String(t.id) === String(route.query.editTask))
+      || s.projectTasks.find((t) => String(t.id) === String(route.query.editTask))
+    if (target) {
+      startEdit(target)
+    }
+    router.replace({ path: '/distribution' })
   }
 })
 
@@ -515,6 +558,10 @@ function startInlineAdd(colId) {
   inlineDue.value = s.today || '2026-12-04'
   inlinePriority.value = 'Medium'
   inlineTags.value = ''
+  // Put the cursor in the title field immediately so the user can type.
+  nextTick(() => {
+    document.querySelector('.cu-inline-form .cu-inline-input')?.focus()
+  })
 }
 
 function submitInlineAdd(colId) {
@@ -640,7 +687,7 @@ function resetForm() {
                 <div class="analysis-mini-otter"><Otter :state="loading ? 'thinking' : s.mood" /></div>
                 <div>
                   <h2>AI-distributed tasks</h2>
-                  <span>Powered by Gemini · {{ s.contributionDoc.fileName || (hasDocument ? 'Pasted brief' : 'No document yet') }}</span>
+                  <span>Powered by ILMU AI · {{ s.contributionDoc.fileName || (hasDocument ? 'Pasted brief' : 'No document yet') }}</span>
                 </div>
               </div>
               <button
@@ -691,10 +738,10 @@ function resetForm() {
 
             <div class="analysis-task-list">
               <div v-if="!s.distributedTasks.length && !loading" class="analysis-tasks-empty">
-                <p>Tasks generated by Gemini AI will appear here. You can also add tasks manually.</p>
+                <p>Tasks generated by ILMU AI will appear here. You can also add tasks manually.</p>
                 <button v-if="hasDocument" type="button" class="button primary" @click="runInitialAnalysis">
                   <Icon name="Sparkles" :size="15" />
-                  Analyze with Gemini AI
+                  Analyze with ILMU AI
                 </button>
                 <p v-else>No document uploaded yet. Add a document in Document &amp; team first.</p>
               </div>
@@ -1076,7 +1123,6 @@ function resetForm() {
                 class="cu-inline-input"
                 placeholder="Task name..."
                 @keyup.enter="submitInlineAdd(col.id)"
-                autofocus
               />
 
               <div class="cu-inline-grid">
@@ -1400,9 +1446,7 @@ function resetForm() {
 .cu-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .cu-pill-select, .cu-pill-btn { display: inline-flex; align-items: center; gap: 6px; background: #ffffff; border: 1px solid #e5e7eb; border-radius: 8px; padding: 6px 11px; font-size: 13px; color: #374151; cursor: pointer; }
 .cu-pill-btn.active { background: #eef2ff; border-color: #6366f1; color: #4338ca; font-weight: 600; }
-.cu-board { display: grid; grid-template-columns: repeat(4, minmax(230px, 1fr)); gap: 16px; align-items: start; overflow-x: auto; padding-bottom: 12px; }
-@media (max-width: 1080px) { .cu-board { grid-template-columns: repeat(2, minmax(240px, 1fr)); } }
-@media (max-width: 600px) { .cu-board { grid-template-columns: 1fr; } }
+.cu-board { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 16px; align-items: start; padding-bottom: 12px; }
 
 /* Column & Drop-Zone Highlight — soft containers matching Tasks board */
 .cu-column {
@@ -1410,7 +1454,6 @@ function resetForm() {
   border: 1px solid rgba(226, 232, 240, 0.6);
   border-radius: 16px;
   padding: 12px;
-  min-height: 420px;
   display: flex;
   flex-direction: column;
   gap: 10px;

@@ -202,28 +202,31 @@ onBeforeUnmount(() => {
   outline-offset: 2px;
 }
 
+/* Pill tones match the List view status pills (TaskDistributionPage):
+   To Do rose #fff1f2/#be123c · In Progress indigo #eef2ff/#4338ca ·
+   Review amber #fffbeb/#b45309 · Complete mint #ecfdf5/#047857 */
 .ov-status-trigger.tone-done {
-  background: #DFECE4;
-  border-color: rgba(45, 92, 70, 0.16);
-  color: #2B5742;
+  background: #ecfdf5;
+  border-color: rgba(4, 120, 87, 0.22);
+  color: #047857;
 }
 
 .ov-status-trigger.tone-progress {
-  background: #E1EAF4;
-  border-color: rgba(46, 75, 115, 0.16);
-  color: #2E4B73;
+  background: #eef2ff;
+  border-color: rgba(67, 56, 202, 0.22);
+  color: #4338ca;
 }
 
 .ov-status-trigger.tone-review {
-  background: #EFE6D4;
-  border-color: rgba(107, 78, 27, 0.18);
-  color: #6B4E1B;
+  background: #fffbeb;
+  border-color: rgba(180, 83, 9, 0.24);
+  color: #b45309;
 }
 
 .ov-status-trigger.tone-todo {
-  background: #E7EBEF;
-  border-color: rgba(67, 78, 94, 0.16);
-  color: #434E5E;
+  background: #fff1f2;
+  border-color: rgba(190, 18, 60, 0.2);
+  color: #be123c;
 }
 
 .ov-status-caret {
