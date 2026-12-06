@@ -3,10 +3,10 @@
  */
 
 export const STATUS_SEGMENTS = [
-  { key: 'Done', label: 'Complete', className: 'seg-done', color: '#7FC9A1' },
-  { key: 'In progress', label: 'In progress', className: 'seg-progress', color: '#7C97C9' },
-  { key: 'Review', label: 'Review', className: 'seg-review', color: '#D8B268' },
-  { key: 'To do', label: 'To do', className: 'seg-todo', color: '#A8B2C1' }
+  { key: 'Done', label: 'Complete', className: 'seg-done', color: '#22c55e' },
+  { key: 'In progress', label: 'In progress', className: 'seg-progress', color: '#6366f1' },
+  { key: 'Review', label: 'Review', className: 'seg-review', color: '#eab308' },
+  { key: 'To do', label: 'To do', className: 'seg-todo', color: '#f43f5e' }
 ]
 
 /**
@@ -76,7 +76,7 @@ export function computeBudgetSummary(rawBudget, rawSpent) {
   const INNER = 19
   const GAP = total > 0 && clampedSpent > 0 && clampedRemaining > 0 ? 0.04 : 0
   const COLORS = {
-    spent: overBudget ? '#C86D6D' : '#7FC9A1',
+    spent: overBudget ? '#C86D6D' : '#22c55e',
     remaining: '#DCE4F5'
   }
 

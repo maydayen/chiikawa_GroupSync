@@ -551,20 +551,22 @@
   outline-offset: -2px;
 }
 
+/* Segment + dot colors match the Task Progress board exactly:
+   Complete #22c55e · In Progress #6366f1 · Review #eab308 · To Do #f43f5e */
 .overview-page .status-dist-seg.seg-done {
-  background: var(--ov-sage);
+  background: #22c55e;
 }
 
 .overview-page .status-dist-seg.seg-progress {
-  background: var(--ov-slate);
+  background: #6366f1;
 }
 
 .overview-page .status-dist-seg.seg-review {
-  background: var(--ov-amber);
+  background: #eab308;
 }
 
 .overview-page .status-dist-seg.seg-todo {
-  background: var(--ov-neutral);
+  background: #f43f5e;
 }
 
 .overview-page .status-dist-legend {
@@ -705,6 +707,29 @@
 
 .overview-page .deadline-cal-badge.muted {
   border-color: #D7DCE3;
+}
+
+/* Tone tints: overdue/due-soon reads warm, upcoming reads cool. */
+.overview-page .deadline-cal-badge.urgent {
+  border-color: #f3b9b9;
+}
+.overview-page .deadline-cal-badge.urgent .cal-badge-month {
+  background: #e05252;
+  color: #ffffff;
+}
+.overview-page .deadline-cal-badge.soon {
+  border-color: #f0d48a;
+}
+.overview-page .deadline-cal-badge.soon .cal-badge-month {
+  background: #e4bc5d;
+  color: #3d2f06;
+}
+.overview-page .deadline-cal-badge.upcoming {
+  border-color: #c9d8f2;
+}
+.overview-page .deadline-cal-badge.upcoming .cal-badge-month {
+  background: #4f6fb8;
+  color: #ffffff;
 }
 
 .overview-page .cal-badge-month {
@@ -1006,7 +1031,7 @@
   height: auto;
   min-height: 0;
   flex: 0 0 auto;
-  background: linear-gradient(180deg, #f3f7ff 0%, #ffffff 65%);
+  background: #f8faff;
   border: 1px solid #e2e8f5;
   border-radius: 14px;
   padding: 16px;
@@ -1336,24 +1361,25 @@
 
 /* Status tint gradients + matching borders mirror the List view rows
    (rose / lavender / amber / mint horizontal gradients). */
+/* Solid pastel row backgrounds keyed to the Task Progress status colors. */
 .overview-page .task-row-card.ov-status-todo {
-  background: linear-gradient(90deg, rgba(255, 228, 230, 0.7), rgba(255, 255, 255, 0.9) 55%);
-  border-color: #F6CDD3;
+  background: #fdf2f2;
+  border-color: #f6c9ce;
 }
 
 .overview-page .task-row-card.ov-status-progress {
-  background: linear-gradient(90deg, rgba(224, 231, 255, 0.7), rgba(255, 255, 255, 0.9) 55%);
-  border-color: #D3DAF5;
+  background: #f2f5ff;
+  border-color: #d3d9f5;
 }
 
 .overview-page .task-row-card.ov-status-review {
-  background: linear-gradient(90deg, rgba(254, 243, 199, 0.65), rgba(255, 255, 255, 0.9) 55%);
-  border-color: #EFDCA8;
+  background: #fefbe8;
+  border-color: #ecdfae;
 }
 
 .overview-page .task-row-card.ov-status-done {
-  background: linear-gradient(90deg, rgba(209, 250, 229, 0.5), rgba(255, 255, 255, 0.92) 55%);
-  border-color: #BFEAD2;
+  background: #f0fdf4;
+  border-color: #bbe8c9;
 }
 
 /* Unchecked open circle vs. filled sage completed checkmark */

@@ -157,9 +157,26 @@ const deadlineInfo = computed(() => {
   const day = hasMonthDay ? parts[1] : hasDue ? mainPart : '—'
 
   const openSorted = s.projectTasks
-    .filter((t) => t.status !== 'Done')
+    .filter((t) => t.status !== 'Done' && /^d{4}-d{2}-d{2}$/.test(String(t.due || '')))
     .sort((a, b) => a.due.localeCompare(b.due))
   const nextTask = s.late[0] || openSorted[0] || null
+
+  // Badge shows the actual date of the highlighted deadline: the task's due
+  // date when there is one, otherwise the project deadline; "No date" only
+  // when neither exists. Tone tints the badge (overdue=red, soon=amber,
+  // upcoming=slate blue).
+  const badgeSource = nextTask?.due || (hasDue ? mainPart : '')
+  let badgeMonth = 'NO'
+  let badgeDay = 'DATE'
+  let badgeTone = 'none'
+  if (/^d{4}-d{2}-d{2}$/.test(String(badgeSource))) {
+    const d = parseDay(badgeSource)
+    badgeMonth = d.toLocaleDateString('en', { month: 'short', timeZone: 'UTC' }).toUpperCase()
+    badgeDay = String(d.getUTCDate())
+    if (nextTask && nextTask.due < s.today) badgeTone = 'urgent'
+    else if (nextTask && nextTask.due <= shiftDay(s.today, 2)) badgeTone = 'soon'
+    else badgeTone = 'upcoming'
+  }
 
   // Type chip: an open task due date is a task deadline; otherwise the project deadline.
   const deadlineType = nextTask
@@ -169,6 +186,9 @@ const deadlineInfo = computed(() => {
     hasDue,
     month,
     day,
+    badgeMonth,
+    badgeDay,
+    badgeTone,
     fullDate: hasDue ? raw : 'No project deadline set',
     deadlineType: nextTask ? deadlineType : hasDue ? 'Project deadline' : '',
     nextTask,
@@ -632,9 +652,9 @@ const priorityClass = (p) =>
         </div>
 
         <div class="deadline-cal-body">
-          <div class="deadline-cal-badge" :class="{ muted: !deadlineInfo.hasDue }" aria-hidden="true">
-            <span class="cal-badge-month">{{ deadlineInfo.month }}</span>
-            <strong class="cal-badge-day">{{ deadlineInfo.day }}</strong>
+          <div class="deadline-cal-badge" :class="[deadlineInfo.badgeTone, { muted: deadlineInfo.badgeTone === 'none' }]" aria-hidden="true">
+            <span class="cal-badge-month">{{ deadlineInfo.badgeMonth }}</span>
+            <strong class="cal-badge-day">{{ deadlineInfo.badgeDay }}</strong>
           </div>
           <div class="deadline-meta">
             <strong
