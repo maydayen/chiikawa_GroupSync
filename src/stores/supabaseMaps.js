@@ -78,12 +78,20 @@ export function taskFromDb(row, memberById) {
   }
 }
 
-export function expenseToDb(expense, memberIdByName) {
+export function expenseToDb(expense, memberIdByName, fallbackPaidBy = null) {
+  const ownerName = String(expense.owner || '').trim()
+  let paidBy = memberIdByName?.[ownerName] || null
+  if (!paidBy && ownerName && memberIdByName) {
+    const lower = ownerName.toLowerCase()
+    const match = Object.entries(memberIdByName).find(([name]) => String(name).trim().toLowerCase() === lower)
+    if (match?.[1]) paidBy = match[1]
+  }
   return {
     description: String(expense.name || '').trim(),
-    paid_by: memberIdByName?.[expense.owner] || null,
+    paid_by: paidBy || fallbackPaidBy || null,
     amount: Math.round(Number(expense.amount) * 100) / 100,
-    spent_on: expense.date
+    spent_on: expense.date,
+    category: String(expense.category || 'Other').trim() || 'Other'
   }
 }
 
@@ -95,7 +103,8 @@ export function expenseFromDb(row, memberById) {
     name: row.description,
     owner: member?.name || 'Unknown',
     amount: Number(row.amount),
-    date: row.spent_on
+    date: row.spent_on,
+    category: row.category || undefined
   }
 }
 

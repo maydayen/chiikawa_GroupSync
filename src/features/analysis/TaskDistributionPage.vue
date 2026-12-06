@@ -22,9 +22,11 @@ const route = useRoute()
 
 const hasDocument = computed(() => Boolean(s.contributionDoc.fileName || s.contributionDoc.content.trim()))
 
-/* Stage: 'analysis' (distribution result) → 'board' (after Save to overview) */
+/* Stage: 'analysis' (distribution result) → 'board' (after Save to overview).
+   Only an explicit ?stage=analysis deep-link opens the analysis stage; the
+   plain Task distribution tab always lands on the Task Progress board. */
 const stage = ref(
-  route.query.stage === 'analysis' || (hasDocument.value && !s.projectTasks.length)
+  route.query.stage === 'analysis'
     ? 'analysis'
     : 'board'
 )
@@ -35,6 +37,15 @@ watch(
     s.distributionStage = val
   },
   { immediate: true }
+)
+
+// Sidebar "Task distribution" tab clears the store flag while we're already
+// mounted (same-route click skips navigation) — mirror that back to the view.
+watch(
+  () => s.distributionStage,
+  (val) => {
+    if (!val && stage.value === 'analysis') stage.value = 'board'
+  }
 )
 
 onUnmounted(() => {
@@ -236,7 +247,12 @@ async function saveToProject() {
 watch(
   () => route.query.stage,
   (next) => {
+    // Only an explicit deep-link (?stage=analysis, e.g. the dashboard brief
+    // chip) opens the AI distribution stage. Any other entry — including the
+    // sidebar Task distribution tab and plain navigation — always shows the
+    // Task Progress board.
     if (next === 'analysis') stage.value = 'analysis'
+    else if (route.name === 'distribution' && !next) stage.value = 'board'
   }
 )
 
@@ -645,23 +661,26 @@ function resetForm() {
     <template v-if="stage === 'analysis'">
       <div class="analysis-page">
         <div class="page-heading analysis-heading">
-          <div>
-            <h1>Task Distribution</h1>
-            <p>
-              {{ s.project.name }} <span>·</span>
-              Review, edit, or regenerate the AI-distributed tasks before saving to the board.
-            </p>
-          </div>
-          <div class="analysis-top-actions">
+          <div class="analysis-title-row">
             <button
               v-if="s.projectTasks.length"
               type="button"
-              class="button secondary"
+              class="analysis-back-btn"
+              aria-label="Back to Task Progress"
+              title="Back to Task Progress"
               @click="backToProgress"
             >
-              <Icon name="ArrowLeft" :size="15" />
-              Back to Task Progress
+              <Icon name="ArrowLeft" :size="18" />
             </button>
+            <div>
+              <h1>Task Distribution</h1>
+              <p>
+                {{ s.project.name }} <span>·</span>
+                Review, edit, or regenerate the AI-distributed tasks before saving to the board.
+              </p>
+            </div>
+          </div>
+          <div class="analysis-top-actions">
             <button type="button" class="button secondary" @click="backToSetup">
               <Icon name="ArrowLeft" :size="15" />
               Edit document &amp; team

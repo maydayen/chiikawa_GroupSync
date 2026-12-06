@@ -1,6 +1,7 @@
 <script setup>
 import {computed, ref} from 'vue'
 import {useProjectStore} from '../../stores/project'
+import {useAuthStore} from '../../stores/auth'
 import DonutChart from '../../components/DonutChart.vue'
 import BarChart from '../../components/BarChart.vue'
 import Icon from '../../components/Icon.vue'
@@ -9,9 +10,18 @@ import FileField from '../../components/FileField.vue'
 import './budget.css'
 
 const s=useProjectStore()
+const auth=useAuthStore()
+const defaultOwner=computed(()=>{
+ const uid=auth.user?.id
+ if(uid){
+  const me=s.members.find(m=>m.id===uid)
+  if(me?.name)return me.name
+ }
+ return s.members[0]?.name||'You'
+})
 
 /* ===== Form state ===== */
-const show=ref(false),editingId=ref(null),name=ref(''),owner=ref('You'),amount=ref(0),date=ref(s.today),category=ref('Materials'),customCategory=ref(''),receiptName=ref(''),receiptData=ref(''),receiptInput=ref(null)
+const show=ref(false),editingId=ref(null),name=ref(''),owner=ref(defaultOwner.value),amount=ref(0),date=ref(s.today),category=ref('Materials'),customCategory=ref(''),receiptName=ref(''),receiptData=ref(''),receiptInput=ref(null)
 const CATEGORIES=['Materials','Transport','Food & drinks','Software & services','Fees','Other']
 const MAX_RECEIPT_BYTES=2*1024*1024
 
@@ -68,7 +78,12 @@ const hasFilter=computed(()=>Boolean(activeCategory.value||activeOwner.value))
 function clearFilters(){activeCategory.value='';activeOwner.value=''}
 const filteredExpenses=computed(()=>s.projectExpenses.filter(e=>
  (!activeCategory.value||categoryOf(e)===activeCategory.value)&&(!activeOwner.value||e.owner===activeOwner.value)))
-const filterOptions=computed(()=>[...new Set(s.projectExpenses.map(categoryOf))].sort())
+// Always offer the full record-form category list first, then any custom
+// categories that exist on recorded expenses but aren't in the standard set.
+const filterOptions=computed(()=>{
+ const recorded=[...new Set(s.projectExpenses.map(categoryOf))]
+ return [...CATEGORIES, ...recorded.filter(c=>!CATEGORIES.includes(c))].sort((a,b)=>a.localeCompare(b))
+})
 
 /* ===== Expense log ===== */
 const quickCategory=ref('')
@@ -80,7 +95,7 @@ const logExpenses=computed(()=>{
 function remove(expense){if(editingId.value===expense.id)cancel();s.removeExpense(expense.id)}
 
 /* ===== Form handlers ===== */
-function openAdd(){editingId.value=null;name.value='';owner.value='You';amount.value=0;date.value=s.today;category.value='Materials';customCategory.value='';receiptName.value='';receiptData.value='';show.value=true}
+function openAdd(){editingId.value=null;name.value='';owner.value=defaultOwner.value;amount.value=0;date.value=s.today;category.value='Materials';customCategory.value='';receiptName.value='';receiptData.value='';show.value=true}
 function openEdit(expense){editingId.value=expense.id;name.value=expense.name;owner.value=expense.owner;amount.value=expense.amount;date.value=expense.date;receiptName.value=expense.receiptName||'';receiptData.value=expense.receiptData||'';receiptFile.value=null;const saved=expense.category||'';if(saved&&CATEGORIES.includes(saved)){category.value=saved;customCategory.value=''}else if(saved){category.value='Other';customCategory.value=saved}else{category.value='Materials';customCategory.value=''}show.value=true}
 function cancel(){show.value=false;editingId.value=null}
 function resolvedCategory(){if(category.value!=='Other')return category.value;const custom=customCategory.value.trim();return custom||'Other'}
