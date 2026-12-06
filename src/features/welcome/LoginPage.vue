@@ -9,6 +9,12 @@ import { supabase, isDemoMode } from '../../services/supabase'
 import Icon from '../../components/Icon.vue'
 import LoginHabitat from './LoginHabitat.vue'
 import { submitLogin } from './loginAuth'
+import {
+  LOGIN_ENV_CHECK_INTERVAL_MS,
+  getLoginEnvironmentCopy,
+  normalizeLoginEnvironment,
+  resolveLoginEnvironment
+} from './loginEnvironment'
 
 const router = useRouter(), route = useRoute(), auth = useAuthStore()
 const email = ref(''), password = ref(''), visible = ref(false), busy = ref(false), error = ref(''), notice = ref('')
@@ -39,7 +45,36 @@ const actionLabel = computed(() => ({
   recovery: 'Update password'
 })[mode.value])
 let subscription
+let envTimer
 const redirectTo = () => window.location.origin + window.location.pathname + '#/login'
+
+// Automatic local device time-of-day environment (synchronous initial value prevents daytime flash)
+const liveEnvironment = ref(resolveLoginEnvironment(new Date()))
+const devPreviewOverride = ref(
+  import.meta.env.DEV ? normalizeLoginEnvironment(String(route.query.habitat || '')) : null
+)
+const environment = computed(() => devPreviewOverride.value || liveEnvironment.value)
+const envCopy = computed(() => getLoginEnvironmentCopy(environment.value))
+
+function syncEnvironment() {
+  const next = resolveLoginEnvironment(new Date())
+  if (next !== liveEnvironment.value) liveEnvironment.value = next
+}
+
+function onVisibilityChange() {
+  if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
+    syncEnvironment()
+  }
+}
+
+if (import.meta.env.DEV) {
+  watch(
+    () => route.query.habitat,
+    (value) => {
+      devPreviewOverride.value = normalizeLoginEnvironment(typeof value === 'string' ? value : '')
+    }
+  )
+}
 
 // Keep the existing planned-project / first-project entry behavior.
 function entryRoute() {
@@ -120,6 +155,18 @@ async function demo() {
 }
 
 onMounted(() => {
+  syncEnvironment()
+  envTimer = window.setInterval(syncEnvironment, LOGIN_ENV_CHECK_INTERVAL_MS)
+  document.addEventListener('visibilitychange', onVisibilityChange)
+  window.addEventListener('focus', syncEnvironment)
+
+  if (import.meta.env.DEV) {
+    window.__synkitaLoginHabitatPreview = (phase) => {
+      devPreviewOverride.value = normalizeLoginEnvironment(phase)
+      return environment.value
+    }
+  }
+
   if (!supabase) return
   subscription = supabase.auth.onAuthStateChange(event => {
     if (event === 'PASSWORD_RECOVERY') router.replace({ path: '/login', query: { mode: 'recovery' } })
@@ -127,17 +174,34 @@ onMounted(() => {
   if (!auth.ready) auth.init().catch(() => { error.value = 'Unable to connect. Please try again.' })
 })
 
-onBeforeUnmount(() => subscription?.unsubscribe())
+onBeforeUnmount(() => {
+  if (envTimer) {
+    window.clearInterval(envTimer)
+    envTimer = null
+  }
+  document.removeEventListener('visibilitychange', onVisibilityChange)
+  window.removeEventListener('focus', syncEnvironment)
+  if (import.meta.env.DEV && typeof window !== 'undefined') {
+    delete window.__synkitaLoginHabitatPreview
+  }
+  subscription?.unsubscribe()
+})
 </script>
 
 <template>
-  <div class="login-page">
+  <div class="login-page" :class="`env-${environment}`" :data-login-environment="environment">
+    <div class="login-backdrop backdrop-morning" :class="{ active: environment === 'morning' }" aria-hidden="true" />
+    <div class="login-backdrop backdrop-daytime" :class="{ active: environment === 'daytime' }" aria-hidden="true" />
+    <div class="login-backdrop backdrop-evening" :class="{ active: environment === 'evening' }" aria-hidden="true" />
+    <div class="login-backdrop backdrop-night" :class="{ active: environment === 'night' }" aria-hidden="true" />
+
     <RouterLink to="/" class="login-brand welcome-brand">Synkita.</RouterLink>
     <div class="login-card">
       <div class="login-art">
         <LoginHabitat
           :busy="busy"
           :mode="mode"
+          :environment="environment"
           :focused-field="focusedField"
           :password-visible="visible"
           :has-error="Boolean(error)"
@@ -148,8 +212,12 @@ onBeforeUnmount(() => subscription?.unsubscribe())
               <Transition name="auth-swap" mode="out-in">
                 <span :key="mode" class="greeting-eyebrow">{{ greetingTag }}</span>
               </Transition>
-              <h2>Hi, I'm Syncy!</h2>
-              <p>Your little corner of calm.</p>
+              <Transition name="auth-swap" mode="out-in">
+                <div :key="environment" class="greeting-copy">
+                  <h2>{{ envCopy.greeting }}</h2>
+                  <p>{{ envCopy.subtitle }}</p>
+                </div>
+              </Transition>
             </div>
           </template>
         </LoginHabitat>
@@ -243,16 +311,90 @@ onBeforeUnmount(() => subscription?.unsubscribe())
 </template>
 
 <style scoped>
-.login-page { min-height: 100dvh; gap: 24px; background: radial-gradient(ellipse at 0 8%, #8faff36b, transparent 52%), radial-gradient(ellipse at 95% 90%, #aca0e46b, transparent 53%), linear-gradient(130deg, #e7edfb, #f3effa 52%, #d9e1f5); color: #1d2c53; }
-.login-brand { letter-spacing: -.025em; }
-.login-card { grid-template-columns: 1fr 1.08fr; max-width: 1020px; margin: auto; box-shadow: 0 28px 80px #21346020, 0 2px 8px #21346008; }
-.login-art { padding: 0; border-right: 1px solid rgba(255, 255, 255, 0.72); justify-content: stretch; align-items: stretch; background: #7ec0f6; min-width: 0; }
-.login-greeting { position: relative; z-index: 2; }
-.greeting-eyebrow { display: inline-block; padding: 4px 12px; margin-bottom: 10px; border-radius: 999px; background: rgba(255, 255, 255, 0.56); border: 1px solid rgba(255, 255, 255, 0.78); backdrop-filter: blur(6px); font-size: .72rem; font-weight: 600; letter-spacing: .04em; color: #1e3b6d; }
-.login-art h2 { font-size: clamp(1.65rem, 2.8vw, 2.15rem); font-weight: 700; letter-spacing: -.015em; word-spacing: .04em; line-height: 1.25; margin: 0 0 8px; color: #13254b; text-shadow: 0 1px 12px rgba(255, 255, 255, 0.48); max-width: none; }
-.login-art p { display: block; color: #213c68; font-size: .95rem; font-weight: 500; line-height: 1.6; letter-spacing: 0; margin: 0 auto; text-shadow: 0 1px 8px rgba(255, 255, 255, 0.45); max-width: none; }
+.login-page {
+  position: relative;
+  isolation: isolate;
+  min-height: 100dvh;
+  gap: 24px;
+  background: linear-gradient(130deg, #e7edfb, #f3effa 52%, #d9e1f5);
+  color: #1d2c53;
+}
 
-.login-form { padding: 52px 48px; min-width: 0; letter-spacing: 0; }
+.login-backdrop {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 0;
+  opacity: 0;
+  transition: opacity 0.9s ease;
+}
+
+.login-backdrop.active {
+  opacity: 1;
+}
+
+/* Morning: pale peach, blue & lavender */
+.backdrop-morning {
+  background:
+    radial-gradient(ellipse 56% 48% at 6% 10%, rgba(251, 211, 180, 0.56), transparent 58%),
+    radial-gradient(ellipse 54% 46% at 92% 14%, rgba(160, 204, 245, 0.46), transparent 56%),
+    radial-gradient(ellipse 58% 48% at 90% 92%, rgba(196, 180, 236, 0.44), transparent 58%),
+    linear-gradient(132deg, #f8efe8, #eff2fb 52%, #e6eaf8);
+}
+
+/* Daytime: original Synkita Aurora */
+.backdrop-daytime {
+  background:
+    radial-gradient(ellipse at 0 8%, #8faff36b, transparent 52%),
+    radial-gradient(ellipse at 95% 90%, #aca0e46b, transparent 53%),
+    linear-gradient(130deg, #e7edfb, #f3effa 52%, #d9e1f5);
+}
+
+/* Evening: lavender, blush & warm peach */
+.backdrop-evening {
+  background:
+    radial-gradient(ellipse 56% 48% at 4% 12%, rgba(184, 160, 230, 0.52), transparent 56%),
+    radial-gradient(ellipse 54% 48% at 92% 16%, rgba(244, 178, 192, 0.48), transparent 56%),
+    radial-gradient(ellipse 60% 48% at 88% 92%, rgba(250, 206, 165, 0.54), transparent 58%),
+    linear-gradient(132deg, #ede7f8, #f9ecee 50%, #f8eadc);
+}
+
+/* Night: deeper periwinkle, indigo & muted violet */
+.backdrop-night {
+  background:
+    radial-gradient(ellipse 58% 50% at 8% 10%, rgba(102, 126, 204, 0.42), transparent 58%),
+    radial-gradient(ellipse 56% 48% at 92% 88%, rgba(118, 92, 174, 0.40), transparent 58%),
+    radial-gradient(ellipse 52% 44% at 84% 12%, rgba(74, 96, 164, 0.34), transparent 56%),
+    linear-gradient(132deg, #243052, #2b2c54 52%, #1d2642);
+}
+
+.login-brand { letter-spacing: -.025em; transition: color 0.7s ease; }
+.login-page.env-night .login-brand { color: #eef3ff; }
+.login-card { grid-template-columns: 1fr 1.08fr; max-width: 1020px; margin: auto; box-shadow: 0 28px 80px #21346020, 0 2px 8px #21346008; transition: border-color 0.7s ease, box-shadow 0.7s ease, background-color 0.7s ease; }
+.login-page.env-night .login-card { background: #ffffff; border-color: rgba(214, 224, 252, 0.24); box-shadow: 0 32px 88px rgba(8, 12, 28, 0.48), 0 4px 16px rgba(8, 12, 28, 0.26); }
+.login-art { padding: 0; border-right: 1px solid rgba(255, 255, 255, 0.72); justify-content: stretch; align-items: stretch; background: #7ec0f6; min-width: 0; transition: border-color 0.7s ease; }
+.login-page.env-night .login-art { border-right-color: rgba(206, 218, 250, 0.16); background: #16203e; }
+.login-page.env-morning .login-art { background: #c6e0f6; }
+.login-page.env-evening .login-art { background: #d99bb6; }
+.login-greeting { position: relative; z-index: 2; }
+.greeting-eyebrow { display: inline-block; padding: 4px 12px; margin-bottom: 10px; border-radius: 999px; background: rgba(255, 255, 255, 0.56); border: 1px solid rgba(255, 255, 255, 0.78); backdrop-filter: blur(6px); font-size: .72rem; font-weight: 600; letter-spacing: .04em; color: #1e3b6d; transition: background-color 0.7s ease, border-color 0.7s ease, color 0.7s ease; }
+.login-art h2 { font-size: clamp(1.65rem, 2.8vw, 2.15rem); font-weight: 700; letter-spacing: -.015em; word-spacing: .04em; line-height: 1.25; margin: 0 0 8px; color: #13254b; text-shadow: 0 1px 12px rgba(255, 255, 255, 0.48); max-width: none; transition: color 0.7s ease, text-shadow 0.7s ease; }
+.login-art p { display: block; color: #213c68; font-size: .95rem; font-weight: 500; line-height: 1.6; letter-spacing: 0; margin: 0 auto; text-shadow: 0 1px 8px rgba(255, 255, 255, 0.45); max-width: none; transition: color 0.7s ease, text-shadow 0.7s ease; }
+
+/* Environment-tuned greeting readability */
+.login-page.env-morning .greeting-eyebrow { background: rgba(255, 252, 247, 0.66); border-color: rgba(255, 255, 255, 0.85); color: #263d66; }
+.login-page.env-morning .login-art h2 { color: #162a4e; text-shadow: 0 1px 12px rgba(255, 248, 238, 0.62); }
+.login-page.env-morning .login-art p { color: #27416b; text-shadow: 0 1px 10px rgba(255, 248, 238, 0.58); }
+
+.login-page.env-evening .greeting-eyebrow { background: rgba(255, 248, 244, 0.62); border-color: rgba(255, 255, 255, 0.78); color: #36285a; }
+.login-page.env-evening .login-art h2 { color: #1f1c42; text-shadow: 0 1px 14px rgba(255, 242, 234, 0.58); }
+.login-page.env-evening .login-art p { color: #342956; text-shadow: 0 1px 10px rgba(255, 242, 234, 0.54); }
+
+.login-page.env-night .greeting-eyebrow { background: rgba(255, 255, 255, 0.14); border-color: rgba(218, 229, 255, 0.34); color: #eef3ff; }
+.login-page.env-night .login-art h2 { color: #f3f6ff; text-shadow: 0 2px 14px rgba(10, 16, 38, 0.55); }
+.login-page.env-night .login-art p { color: #d6e0f8; text-shadow: 0 1px 10px rgba(10, 16, 38, 0.5); }
+
+.login-form { padding: 52px 48px; min-width: 0; letter-spacing: 0; background: #ffffff; }
 .login-form h1 { font-size: 1.9rem; letter-spacing: -.015em; word-spacing: .04em; line-height: 1.3; margin: 0 0 10px; }
 .login-form .login-lede { font-size: .9rem; line-height: 1.7; color: #53617e; margin: 0 0 26px; }
 .login-form fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
@@ -276,7 +418,8 @@ onBeforeUnmount(() => subscription?.unsubscribe())
 .login-preview { border-top: 1px solid #e1e5f0; margin-top: 25px; padding-top: 18px; display: grid; gap: 8px; text-align: center; font-size: .75rem; line-height: 1.6; color: #626d85; }
 .login-preview button { background: transparent; border: 0; color: #465386; padding: 4px; font-size: .8125rem; font-weight: 600; }
 .login-back { text-align: center; font-size: .75rem; margin-top: 24px; color: #53617e; }
-.login-footer { color: #556380; margin: 0; font-size: .75rem; letter-spacing: .01em; }
+.login-footer { color: #556380; margin: 0; font-size: .75rem; letter-spacing: .01em; transition: color 0.7s ease; }
+.login-page.env-night .login-footer { color: #c4cee8; }
 .login-form .login-error, .login-form .login-success { margin: 16px 0 0; padding: 11px 13px; border-radius: 9px; font-size: .8125rem; line-height: 1.65; color: #8d3042; background: #fff0f2; }
 .login-form .login-success { color: #296047; background: #edf8f1; }
 
@@ -297,6 +440,14 @@ onBeforeUnmount(() => subscription?.unsubscribe())
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .login-backdrop,
+  .login-brand,
+  .login-card,
+  .login-art,
+  .greeting-eyebrow,
+  .login-art h2,
+  .login-art p,
+  .login-footer,
   .auth-swap-enter-active,
   .auth-swap-leave-active { transition: none; }
 }
