@@ -6,9 +6,13 @@ import { endDemoSession } from './stores/demoSession'
 import { isDemoMode } from './services/supabase'
 import { useProjectStore } from './stores/project'
 import { useCalendarStore } from './stores/calendar'
+import { useAvailabilityStore } from './stores/availability'
+import { useMeetingsStore } from './stores/meetings'
+import { useGithubStore } from './stores/github'
+import { useGdocsStore } from './stores/gdocs'
+import { useAskSyncyStore } from './stores/askSyncy'
 import { useAuthStore } from './stores/auth'
-import { refineTasksInConversation } from './services/gemini'
-import { effortHours } from './stores/planner.js'
+import { renderMarkdown } from './utils/markdown'
 import Icon from './components/Icon.vue'
 import Otter from './components/Otter.vue'
 import SynkitaLogo from './components/SynkitaLogo.vue'
@@ -22,93 +26,210 @@ const WIDTH_STORAGE_KEY = 'synkita:sidebar-width'
 const COLLAPSED_STORAGE_KEY = 'synkita:sidebar-collapsed'
 
 const calendar = useCalendarStore()
+const availabilityStore = useAvailabilityStore()
+const meetingsStore = useMeetingsStore()
+const githubStore = useGithubStore()
+const gdocsStore = useGdocsStore()
+const askSyncy = useAskSyncyStore()
+
 const syncyChatInput = ref('')
-const syncyLoading = ref(false)
-const syncyError = ref('')
-const lastSyncyText = ref('')
 const syncyChatScroll = ref(null)
-const quickSyncyPrompts = [
-  'Balance workload evenly across the team',
-  'Add a final review and QA task',
-  'Break down the largest task into smaller steps'
-]
+const syncyMessages = computed(() => askSyncy.messagesFor(store.selected))
+const syncyLoading = computed(() => askSyncy.loading)
+const syncyError = computed(() => askSyncy.error)
+const lastSyncyText = computed(() => askSyncy.lastUserMessage)
+
+const starterPrompts = {
+  intelligence: [
+    'Give me a complete project overview.',
+    'What tasks are overdue?',
+    'Are we on track?',
+    'Who contributes the most?'
+  ],
+  distribution: [
+    'Distribute tasks among our team members.',
+    'Balance everyone\'s workload.',
+    'Recommend how to divide the remaining work.'
+  ]
+}
+
+function pipelineBadgeLabel(pipeline) {
+  if (pipeline === 'rag') return 'RAG · Live Data'
+  if (pipeline === 'task_distribution') return 'AI Task Distribution'
+  if (pipeline === 'general') return 'General Chat'
+  if (pipeline === 'clarification') return 'Clarify'
+  return ''
+}
 
 async function scrollSyncyChat() {
   await nextTick()
   if (syncyChatScroll.value) syncyChatScroll.value.scrollTop = syncyChatScroll.value.scrollHeight
 }
 
-const showSyncyPoke = computed(() => route.path === '/distribution' && store.distributionStage === 'analysis' && !store.assistantOpen)
+const isDistributionPage = computed(() => route.path === '/distribution' && store.distributionStage === 'analysis')
+const showSyncyPoke = computed(() => isDistributionPage.value && !store.assistantOpen)
+
+const syncyPopoverEl = ref(null)
+const syncyPos = ref({ x: null, y: null })
+const syncySize = ref({ width: null, height: null })
+const syncyDragging = ref(false)
+const syncyResizing = ref(false)
+let syncyDragMeta = null
+let syncyResizeMeta = null
+
+const syncyPopoverStyle = computed(() => {
+  const style = {}
+  if (syncyPos.value.x !== null && syncyPos.value.y !== null) {
+    style.left = `${syncyPos.value.x}px`
+    style.top = `${syncyPos.value.y}px`
+    style.right = 'auto'
+    style.bottom = 'auto'
+  }
+  if (syncySize.value.width !== null && syncySize.value.height !== null) {
+    style.width = `${syncySize.value.width}px`
+    style.height = `${syncySize.value.height}px`
+    style.maxHeight = 'none'
+  }
+  return style
+})
+
+function onSyncyDragMove(event) {
+  if (!syncyDragMeta) return
+  const maxX = Math.max(8, window.innerWidth - syncyDragMeta.width - 8)
+  const maxY = Math.max(8, window.innerHeight - syncyDragMeta.height - 8)
+  syncyPos.value = {
+    x: Math.min(maxX, Math.max(8, Math.round(event.clientX - syncyDragMeta.offsetX))),
+    y: Math.min(maxY, Math.max(8, Math.round(event.clientY - syncyDragMeta.offsetY)))
+  }
+}
+
+function stopSyncyDrag() {
+  syncyDragging.value = false
+  syncyDragMeta = null
+  window.removeEventListener('pointermove', onSyncyDragMove)
+  window.removeEventListener('pointerup', stopSyncyDrag)
+  window.removeEventListener('pointercancel', stopSyncyDrag)
+}
+
+function onSyncyResizeMove(event) {
+  if (!syncyResizeMeta) return
+  const MIN_W = 300
+  const MIN_H = 320
+  const dx = event.clientX - syncyResizeMeta.startX
+  const dy = event.clientY - syncyResizeMeta.startY
+  if (syncyResizeMeta.corner === 'se') {
+    const maxW = Math.max(MIN_W, window.innerWidth - syncyResizeMeta.left - 8)
+    const maxH = Math.max(MIN_H, window.innerHeight - syncyResizeMeta.top - 8)
+    syncyPos.value = { x: syncyResizeMeta.left, y: syncyResizeMeta.top }
+    syncySize.value = {
+      width: Math.min(maxW, Math.max(MIN_W, Math.round(syncyResizeMeta.width + dx))),
+      height: Math.min(maxH, Math.max(MIN_H, Math.round(syncyResizeMeta.height + dy)))
+    }
+  } else {
+    const maxLeft = syncyResizeMeta.right - MIN_W
+    const maxTop = syncyResizeMeta.bottom - MIN_H
+    const nextLeft = Math.min(maxLeft, Math.max(8, Math.round(syncyResizeMeta.left + dx)))
+    const nextTop = Math.min(maxTop, Math.max(8, Math.round(syncyResizeMeta.top + dy)))
+    syncyPos.value = { x: nextLeft, y: nextTop }
+    syncySize.value = {
+      width: Math.round(syncyResizeMeta.right - nextLeft),
+      height: Math.round(syncyResizeMeta.bottom - nextTop)
+    }
+  }
+}
+
+function stopSyncyResize() {
+  syncyResizing.value = false
+  syncyResizeMeta = null
+  window.removeEventListener('pointermove', onSyncyResizeMove)
+  window.removeEventListener('pointerup', stopSyncyResize)
+  window.removeEventListener('pointercancel', stopSyncyResize)
+}
+
+function startSyncyResize(corner, event) {
+  if (event.button !== 0 && event.pointerType === 'mouse') return
+  const el = syncyPopoverEl.value
+  if (!el) return
+  event.stopPropagation()
+  const rect = el.getBoundingClientRect()
+  syncyResizeMeta = {
+    corner,
+    startX: event.clientX,
+    startY: event.clientY,
+    left: Math.round(rect.left),
+    top: Math.round(rect.top),
+    right: Math.round(rect.right),
+    bottom: Math.round(rect.bottom),
+    width: Math.round(rect.width),
+    height: Math.round(rect.height)
+  }
+  syncyResizing.value = true
+  window.addEventListener('pointermove', onSyncyResizeMove)
+  window.addEventListener('pointerup', stopSyncyResize)
+  window.addEventListener('pointercancel', stopSyncyResize)
+}
+
+function startSyncyDrag(event) {
+  if (event.button !== 0 && event.pointerType === 'mouse') return
+  if (event.target.closest('button')) return
+  const el = syncyPopoverEl.value
+  if (!el) return
+  const rect = el.getBoundingClientRect()
+  syncyDragMeta = {
+    offsetX: event.clientX - rect.left,
+    offsetY: event.clientY - rect.top,
+    width: rect.width,
+    height: rect.height
+  }
+  syncyPos.value = { x: Math.round(rect.left), y: Math.round(rect.top) }
+  syncyDragging.value = true
+  window.addEventListener('pointermove', onSyncyDragMove)
+  window.addEventListener('pointerup', stopSyncyDrag)
+  window.addEventListener('pointercancel', stopSyncyDrag)
+}
 
 function openSyncyChat() {
   store.assistantOpen = !store.assistantOpen
-  if (store.assistantOpen) scrollSyncyChat()
+  if (store.assistantOpen) {
+    if (!syncyMessages.value.length) askSyncy.loadHistory(store.selected)
+    scrollSyncyChat()
+  }
+}
+
+function startNewSyncyChat() {
+  askSyncy.startNewConversation(store.selected)
 }
 
 async function sendSyncyMessage(textOverride) {
   const text = String(typeof textOverride === 'string' ? textOverride : syncyChatInput.value).trim()
   if (!text || syncyLoading.value) return
   if (typeof textOverride !== 'string') syncyChatInput.value = ''
-  const baseTasks = store.distributedTasks.length ? store.distributedTasks : store.projectTasks
-  const before = baseTasks.map(t => ({ ...t }))
-  lastSyncyText.value = text
-  store.analysisMessages.push({ id: 'u-' + Date.now(), role: 'user', text })
-  syncyLoading.value = true
-  syncyError.value = ''
   await scrollSyncyChat()
-  try {
-    const allTasks = [...store.projectTasks, ...store.distributedTasks]
-    const workloadSnapshot = {
-      today: store.today,
-      eventsCount: calendar.events.filter(e => e.project === store.selected).length,
-      members: store.members.map(m => {
-        const owned = allTasks.filter(t => t.owner === m.name)
-        return { member: m.name, taskCount: owned.length, totalPoints: owned.reduce((s, t) => s + effortHours(t?.effort), 0) }
-      })
-    }
-    const result = await refineTasksInConversation({
-      message: text,
-      currentTasks: baseTasks,
-      members: store.members,
-      previousInteractionId: store.analysisInteractionId,
-      projectName: store.project?.name || 'Project',
-      today: store.today,
-      workloadSnapshot
-    })
-    const changeLines = []
-    if (Array.isArray(result?.newTasks) && result.newTasks.length) {
-      for (const nt of result.newTasks) {
-        await store.addTask({ title: nt.title, owner: nt.owner, due: nt.due || store.today, priority: nt.priority || 'Medium', description: nt.description || '', effort: nt.effort || '2h' })
-        if (store.distributedTasks.length) store.distributedTasks.push({ ...nt, id: `ai-add-${Date.now()}-${Math.random().toString(36).slice(2, 7)}` })
-        changeLines.push(`+ Added "${nt.title}" (${nt.owner}, ${nt.priority || 'Medium'})`)
-      }
-    }
-    if (Array.isArray(result?.tasks) && result.tasks.length) {
-      const prevMap = new Map(before.map(t => [(t.title || '').toLowerCase(), t]))
-      for (const t of result.tasks) {
-        const prev = prevMap.get((t.title || '').toLowerCase())
-        if (!prev) changeLines.push(`+ "${t.title}" (${t.owner}, ${t.priority})`)
-        else {
-          const diffs = []
-          if (prev.owner !== t.owner) diffs.push(`owner: ${prev.owner} → ${t.owner}`)
-          if (prev.priority !== t.priority) diffs.push(`priority: ${prev.priority} → ${t.priority}`)
-          if (prev.due !== t.due) diffs.push(`due: ${prev.due || '—'} → ${t.due || '—'}`)
-          if (diffs.length) changeLines.push(`• "${t.title}" (${diffs.join(', ')})`)
-        }
-      }
-      store.distributedTasks = result.tasks.map(t => ({ ...t }))
-      store.analysisSummary = result.summary || store.analysisSummary
-    }
-    store.analysisInteractionId = result?.interactionId || store.analysisInteractionId
-    const header = changeLines.length ? `Modified:\n${changeLines.join('\n')}` : 'Reviewed current tasks.'
-    const body = result?.reply || result?.summary || ''
-    store.analysisMessages.push({ id: 'a-' + Date.now(), role: 'assistant', text: body ? `${header}\n\n${body}` : header })
-  } catch (err) {
-    syncyError.value = err?.message || 'Failed to update tasks with Gemini AI.'
-  } finally {
-    syncyLoading.value = false
-    await scrollSyncyChat()
-  }
+  await askSyncy.sendMessage({
+    message: text,
+    projectStore: store,
+    calendarStore: calendar,
+    availabilityStore,
+    meetingsStore,
+    githubStore,
+    gdocsStore
+  })
+  await scrollSyncyChat()
+}
+
+async function confirmSyncyProposal(msgId) {
+  await askSyncy.confirmProposal({
+    projectId: store.selected,
+    msgId,
+    projectStore: store
+  })
+}
+
+function discardSyncyProposal(msgId) {
+  askSyncy.discardProposal({
+    projectId: store.selected,
+    msgId
+  })
 }
 
 function loadSavedWidth() {
@@ -316,6 +437,8 @@ watch(() => auth.isSignedIn, () => {
 
 onBeforeUnmount(() => {
   stopResize()
+  stopSyncyDrag()
+  stopSyncyResize()
   window.removeEventListener('pointerdown', onDocumentPointerDown)
 })
 
@@ -624,51 +747,154 @@ async function leave() {
         <Icon name="X" :size="16" />
       </button>
     </div>
-    <aside v-if="store.assistantOpen" class="agent-popover syncy-chat" @keydown.esc="store.assistantOpen = false" aria-label="Ask Syncy AI conversation">
-      <header class="analysis-pane-header">
+    <aside
+      v-if="store.assistantOpen"
+      ref="syncyPopoverEl"
+      class="agent-popover syncy-chat"
+      :class="{ 'is-dragging': syncyDragging, 'is-resizing': syncyResizing }"
+      :style="syncyPopoverStyle"
+      @keydown.esc="store.assistantOpen = false"
+      aria-label="Ask Syncy AI conversation"
+    >
+      <span
+        class="syncy-resize-handle syncy-resize-nw"
+        title="Drag to resize"
+        aria-hidden="true"
+        @pointerdown.prevent="startSyncyResize('nw', $event)"
+      ></span>
+      <span
+        class="syncy-resize-handle syncy-resize-se"
+        title="Drag to resize"
+        aria-hidden="true"
+        @pointerdown.prevent="startSyncyResize('se', $event)"
+      ></span>
+      <header class="analysis-pane-header syncy-drag-handle" title="Drag to move" @pointerdown="startSyncyDrag">
         <div class="analysis-chat-title">
           <div class="analysis-mini-otter" style="color: #1d4ed8;"><Icon name="Sparkles" :size="18" /></div>
           <div>
             <h2>Ask Syncy</h2>
-            <span>AI conversation · Request task edits</span>
+            <span>{{ isDistributionPage ? 'AI Task Distribution Assistant' : 'Project Intelligence · Live RAG Assistant' }}</span>
           </div>
         </div>
-        <button type="button" class="icon-button" aria-label="Close assistant" @click="store.assistantOpen = false">
-          <Icon name="X" />
-        </button>
+        <div class="syncy-header-actions">
+          <button type="button" class="icon-button" title="New conversation" aria-label="Start new conversation" @click="startNewSyncyChat">
+            <Icon name="Plus" :size="16" />
+          </button>
+          <button type="button" class="icon-button" aria-label="Close assistant" @click="store.assistantOpen = false">
+            <Icon name="X" />
+          </button>
+        </div>
       </header>
 
       <div ref="syncyChatScroll" class="analysis-messages">
-        <div v-if="!store.analysisMessages.length && !syncyLoading" class="analysis-chat-empty">
+        <div v-if="!syncyMessages.length && !syncyLoading" class="analysis-chat-empty">
           <Icon name="MessageSquare" :size="20" />
-          <p>Ask Syncy what task information needs to be modified — reassign owners, adjust deadlines, priorities, or add tasks.</p>
+          <p>
+            {{
+              isDistributionPage
+                ? 'Ask me to distribute tasks, balance everyone\'s workload, or plan how to divide remaining work.'
+                : 'Ask about project progress, overdue tasks, team contributions, GitHub/Docs activity, meetings, or budget.'
+            }}
+          </p>
+          <div class="syncy-starter-groups">
+            <div v-if="!isDistributionPage" class="syncy-starter-group">
+              <small><span class="starter-dot rag"></span>Project Intelligence</small>
+              <div class="syncy-starter-chips">
+                <button v-for="q in starterPrompts.intelligence" :key="q" type="button" class="syncy-starter-btn" @click="sendSyncyMessage(q)">
+                  <span>{{ q }}</span>
+                  <Icon name="ArrowRight" :size="13" />
+                </button>
+              </div>
+            </div>
+            <div v-else class="syncy-starter-group is-dist">
+              <small><span class="starter-dot dist"></span>Task Distribution</small>
+              <div class="syncy-starter-chips">
+                <button v-for="q in starterPrompts.distribution" :key="q" type="button" class="syncy-starter-btn dist" @click="sendSyncyMessage(q)">
+                  <span>{{ q }}</span>
+                  <Icon name="ArrowRight" :size="13" />
+                </button>
+              </div>
+            </div>
+          </div>
         </div>
-        <div v-for="msg in store.analysisMessages" :key="msg.id" class="chat-bubble" :class="msg.role">
-          <span class="chat-role">{{ msg.role === 'user' ? 'You' : 'Syncy AI' }}</span>
-          <p>{{ msg.text }}</p>
+
+        <div v-for="msg in syncyMessages" :key="msg.id" class="chat-bubble" :class="msg.role">
+          <div class="chat-role-row">
+            <span class="chat-role">{{ msg.role === 'user' ? 'You' : 'Ask Syncy' }}</span>
+            <span v-if="msg.role === 'assistant' && pipelineBadgeLabel(msg.pipeline)" class="syncy-pipeline-tag" :class="`pipe-${msg.pipeline}`">
+              {{ pipelineBadgeLabel(msg.pipeline) }}
+            </span>
+          </div>
+          <div v-if="msg.role === 'assistant'" class="syncy-md-body" v-html="renderMarkdown(msg.text)"></div>
+          <p v-else>{{ msg.text }}</p>
+
+          <!-- Interactive Task Distribution Proposal (requires explicit confirmation) -->
+          <div v-if="msg.proposal && msg.proposal.allocations?.length" class="syncy-proposal-card">
+            <div class="syncy-proposal-head">
+              <strong>Proposed Allocation ({{ msg.proposal.stats?.totalTasks || msg.proposal.allocations.length }} tasks · {{ msg.proposal.stats?.totalEstimatedHours || 0 }}h)</strong>
+              <span class="syncy-proposal-status" :class="`st-${msg.proposal.status}`">
+                {{ msg.proposal.status === 'confirmed' ? 'Saved' : msg.proposal.status === 'discarded' ? 'Discarded' : 'Pending confirmation' }}
+              </span>
+            </div>
+
+            <div class="syncy-proposal-list">
+              <div v-for="item in msg.proposal.allocations" :key="item.id" class="syncy-proposal-row">
+                <div class="syncy-prop-title">
+                  <strong>{{ item.title }}</strong>
+                  <small>{{ item.reason }}</small>
+                  <small v-if="item.availabilityWarning" class="syncy-prop-warn">{{ item.availabilityWarning }}</small>
+                </div>
+                <div class="syncy-prop-controls">
+                  <select v-model="item.owner" :disabled="msg.proposal.status !== 'pending'" :aria-label="`Owner for ${item.title}`">
+                    <option v-for="m in store.members" :key="m.name" :value="m.name">{{ m.name }}</option>
+                  </select>
+                  <input v-model="item.effort" type="text" :disabled="msg.proposal.status !== 'pending'" :aria-label="`Effort for ${item.title}`" placeholder="2h" />
+                </div>
+              </div>
+            </div>
+
+            <ul v-if="msg.proposal.imbalanceNotes?.length" class="syncy-prop-notes">
+              <li v-for="(note, idx) in msg.proposal.imbalanceNotes" :key="idx">{{ note }}</li>
+            </ul>
+
+            <div v-if="msg.proposal.status === 'pending'" class="syncy-proposal-actions">
+              <button type="button" class="button secondary" @click="discardSyncyProposal(msg.id)">Discard</button>
+              <button type="button" class="button primary" @click="confirmSyncyProposal(msg.id)">Confirm &amp; Apply</button>
+            </div>
+          </div>
+
+          <!-- Retrieved Sources -->
+          <div v-if="msg.sources?.length" class="syncy-sources">
+            <span>Sources:</span>
+            <span v-for="src in msg.sources" :key="src.id" class="syncy-source-chip" :title="src.snippet">{{ src.title }}</span>
+          </div>
         </div>
+
         <div v-if="syncyLoading" class="chat-bubble assistant thinking">
-          <span class="chat-role">Syncy AI</span>
-          <p>Checking what needs to be modified…</p>
+          <span class="chat-role">Ask Syncy</span>
+          <p>Routing request &amp; analyzing…</p>
         </div>
       </div>
 
       <div v-if="syncyError" class="analysis-error" role="alert">
         <span>{{ syncyError }}</span>
-        <button type="button" class="text-link" @click="sendSyncyMessage(lastSyncyText || 'Balance workload evenly across the team')">Retry</button>
-      </div>
-
-      <div class="analysis-quick-prompts" aria-label="Quick edit suggestions">
-        <button v-for="q in quickSyncyPrompts" :key="q" type="button" :disabled="syncyLoading" @click="sendSyncyMessage(q)">{{ q }}</button>
+        <button v-if="lastSyncyText" type="button" class="text-link" @click="sendSyncyMessage(lastSyncyText)">Retry</button>
       </div>
 
       <form class="analysis-chat-form" @submit.prevent="sendSyncyMessage()">
-        <input v-model="syncyChatInput" type="text" :disabled="syncyLoading" placeholder="Tell Syncy what to modify…" aria-label="Ask Syncy AI to modify task information" />
+        <input
+          v-model="syncyChatInput"
+          type="text"
+          :disabled="syncyLoading"
+          :placeholder="isDistributionPage ? 'Ask about your project or distribute tasks…' : 'Ask Syncy anything about your project…'"
+          aria-label="Message Ask Syncy"
+        />
         <button type="submit" class="syncy-send-btn" :disabled="syncyLoading || !syncyChatInput.trim()" aria-label="Send message">
           <Icon name="Send" :size="16" />
         </button>
       </form>
-      <small>Changes update your Task Distribution board.</small>
+      <small v-if="isDistributionPage">Proposals save only after confirmation.</small>
+      <small v-else>Powered by live project RAG across tasks, GitHub, Docs, meetings &amp; budget.</small>
     </aside>
     <div class="floating-agent">
       <button
@@ -1384,8 +1610,157 @@ async function leave() {
   transform: translateY(-2px);
 }
 
+.syncy-drag-handle {
+  cursor: grab;
+  user-select: none;
+  touch-action: none;
+}
+
+.syncy-chat.is-dragging .syncy-drag-handle {
+  cursor: grabbing;
+}
+
+.syncy-chat.is-resizing {
+  user-select: none;
+}
+
+.syncy-resize-handle {
+  position: absolute;
+  width: 16px;
+  height: 16px;
+  cursor: nwse-resize;
+  touch-action: none;
+  z-index: 3;
+}
+
+.syncy-resize-nw {
+  top: 2px;
+  left: 2px;
+  border-top-left-radius: 12px;
+}
+
+.syncy-resize-se {
+  bottom: 2px;
+  right: 2px;
+  border-bottom-right-radius: 12px;
+}
+
+.syncy-resize-se::after {
+  content: '';
+  position: absolute;
+  right: 4px;
+  bottom: 4px;
+  width: 8px;
+  height: 8px;
+  border-right: 2px solid #cbd5e1;
+  border-bottom: 2px solid #cbd5e1;
+  border-bottom-right-radius: 2px;
+}
+
+.syncy-resize-se:hover::after {
+  border-color: #64748b;
+}
+
 @keyframes syncyPokeFloat {
   0%, 100% { transform: translateY(0); }
   50% { transform: translateY(-3px); }
+}
+
+.syncy-starter-groups {
+  display: grid;
+  gap: 12px;
+  width: 100%;
+  margin-top: 10px;
+  text-align: left;
+}
+
+.syncy-starter-group small {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 10.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: #475569;
+  margin-bottom: 7px;
+}
+
+.starter-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  display: inline-block;
+}
+
+.starter-dot.rag {
+  background: #2563EB;
+}
+
+.starter-dot.dist {
+  background: #7C3AED;
+}
+
+.syncy-starter-chips {
+  display: grid;
+  gap: 6px;
+}
+
+.syncy-starter-btn {
+  appearance: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  padding: 8px 12px;
+  border: 1px solid #DCE5F2;
+  border-radius: 10px;
+  background: linear-gradient(180deg, #FFFFFF 0%, #F8FAFF 100%);
+  color: #1E293B;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.35;
+  text-align: left;
+  cursor: pointer;
+  box-shadow: 0 1px 2px rgba(23, 45, 80, 0.04);
+  transition: transform 0.15s ease, border-color 0.15s ease, background 0.15s ease, box-shadow 0.15s ease, color 0.15s ease;
+}
+
+.syncy-starter-btn svg {
+  flex-shrink: 0;
+  color: #2563EB;
+  opacity: 0.65;
+  transition: transform 0.15s ease, opacity 0.15s ease;
+}
+
+.syncy-starter-btn:hover {
+  background: #EFF6FF;
+  border-color: #93C5FD;
+  color: #1D4ED8;
+  transform: translateY(-1px);
+  box-shadow: 0 4px 10px rgba(37, 99, 235, 0.1);
+}
+
+.syncy-starter-btn:hover svg {
+  opacity: 1;
+  transform: translateX(2px);
+}
+
+.syncy-starter-btn.dist {
+  border-color: #E9D5FF;
+  background: linear-gradient(180deg, #FFFFFF 0%, #FAF7FF 100%);
+}
+
+.syncy-starter-btn.dist svg {
+  color: #7C3AED;
+}
+
+.syncy-starter-btn.dist:hover {
+  background: #F5F3FF;
+  border-color: #C4B5FD;
+  color: #6D28D9;
+  box-shadow: 0 4px 10px rgba(124, 58, 237, 0.1);
 }
 </style>
