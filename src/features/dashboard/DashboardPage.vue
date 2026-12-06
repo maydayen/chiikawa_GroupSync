@@ -377,14 +377,16 @@ async function setTaskStatus(task, nextStatus) {
   if (nextStatus === 'Done' && s.notify) s.notify('Task completed. Nice teamwork!')
 }
 
+// Prefixed so the row tint classes never collide with the global
+// .status-* chip rules (which carry !important in styles.css).
 const statusClass = (t) =>
   t.status === 'Done'
-    ? 'status-done'
+    ? 'ov-status-done'
     : t.status === 'Review'
-      ? 'status-review'
+      ? 'ov-status-review'
       : t.status === 'In progress'
-        ? 'status-progress'
-        : 'status-todo'
+        ? 'ov-status-progress'
+        : 'ov-status-todo'
 
 const priorityClass = (p) =>
   p === 'High' ? 'prio-high' : p === 'Low' ? 'prio-low' : 'prio-medium'
