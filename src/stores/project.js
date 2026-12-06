@@ -2350,15 +2350,25 @@ export const useProjectStore = defineStore('project', {
       // with demo data, and demo tasks must not override generated ones.
       const mapped = this.distributedTasks.map((t, i) => {
         const est = parseEffortHours(t.estimatedHours ?? t.effort, 2)
+        const targetDate = isDateOnly(t.targetDate) ? t.targetDate : ''
         return {
           id: Date.now() + i,
           project: this.selected,
           title: t.title.trim() || `Task ${i + 1}`,
           owner: t.owner || 'You',
-          due: t.due || this.today,
-          ...(t.targetDate ? { targetDate: t.targetDate } : {}),
+          due: t.officialDeadline || t.due || this.today,
+          ...(targetDate ? {
+            targetDate,
+            planningHistory: [buildPlanningHistoryEntry({
+              type: 'target_set',
+              newTarget: targetDate,
+              reason: t.explanation || 'AI-planned target set ahead of official deadline.',
+              actor: 'syncy'
+            })]
+          } : {}),
           estimatedHours: est,
           remainingHours: est,
+          ...(Array.isArray(t.dependsOnTaskIds) && t.dependsOnTaskIds.length ? { dependsOnTaskIds: t.dependsOnTaskIds } : {}),
           status: 'To do',
           priority: t.priority || 'Medium',
           effort: t.effort || `${est}h`
@@ -2381,22 +2391,50 @@ export const useProjectStore = defineStore('project', {
         }
         if (error) { this.notify(dbError('save the distributed tasks')); return }
         const { data } = await supabase.from('tasks').select('*').eq('project_id', this.selected)
-        if (data) this.tasks = data.map((row) => taskFromDb(row, this.memberById))
+        if (data) {
+          this.tasks = data.map((row) => {
+            const ui = taskFromDb(row, this.memberById)
+            const matched = mapped.find((m) => m.title === ui.title && m.owner === ui.owner)
+            return {
+              ...ui,
+              ...(matched?.targetDate && !ui.targetDate ? { targetDate: matched.targetDate } : {}),
+              ...(matched?.estimatedHours && ui.estimatedHours == null ? { estimatedHours: matched.estimatedHours, remainingHours: matched.remainingHours } : {}),
+              ...(matched?.planningHistory?.length && !ui.planningHistory?.length ? { planningHistory: matched.planningHistory } : {})
+            }
+          })
+        }
       }
       const calendar = useCalendarStore()
       const projectEvents = calendar.events.filter((e) => e.project === this.selected && !e.id.startsWith('ai-task-'))
-      // Tasks with an explicit AI/user allocation keep that exact time window;
-      // the rest get planner-suggested free slots as before.
+      // Tasks with validated AI working sessions or explicit user allocations keep those windows;
+      // the rest get planner-suggested free slots targeting `targetDate || due` ahead of official deadline.
       const allocated = []
       const unallocated = []
       for (const t of mapped) {
         const source = this.distributedTasks.find((d) => d.title === t.title && d.owner === t.owner)
-        if (source && hasValidAllocation(source)) {
+        const sessions = Array.isArray(source?.suggestedSessions)
+          ? source.suggestedSessions.filter((s) => isDateOnly(s?.date) && parseTime(s?.start) !== null && parseTime(s?.end) !== null && parseTime(s.end) > parseTime(s.start))
+          : []
+        if (sessions.length) {
+          sessions.forEach((sess, sIdx) => {
+            allocated.push({
+              id: `ai-task-${this.selected}-${t.id}-${sIdx}`,
+              project: this.selected,
+              title: t.title,
+              date: sess.date,
+              start: formatTime(parseTime(sess.start)),
+              end: formatTime(parseTime(sess.end)),
+              kind: 'personal',
+              location: '',
+              note: `AI working session · ${t.owner} · ${t.effort || '2h'}`
+            })
+          })
+        } else if (source && hasValidAllocation(source)) {
           allocated.push({
             id: `ai-task-${this.selected}-${t.id}`,
             project: this.selected,
             title: t.title,
-            date: t.due,
+            date: source.allocatedDate || t.targetDate || t.due,
             start: formatTime(parseTime(source.allocatedStart)),
             end: formatTime(parseTime(source.allocatedEnd)),
             kind: 'personal',
@@ -2404,7 +2442,7 @@ export const useProjectStore = defineStore('project', {
             note: `AI-allocated · ${t.owner} · ${t.effort || '2h'}`
           })
         } else {
-          unallocated.push(t)
+          unallocated.push({ ...t, due: t.targetDate || t.due })
         }
       }
       const planned = planTaskEvents({

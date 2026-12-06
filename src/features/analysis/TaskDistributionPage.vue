@@ -1,10 +1,12 @@
 <script setup>
-import { formatDate, isDateOnly } from '../../utils/dateTime.js'
+import { formatDate, isDateOnly, preferredTimeZone } from '../../utils/dateTime.js'
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useProjectStore } from '../../stores/project'
 import { useAuthStore } from '../../stores/auth'
 import { useCalendarStore } from '../../stores/calendar'
+import { useAvailabilityStore } from '../../stores/availability'
+import { useProductivityPreferencesStore } from '../../stores/productivityPreferences'
 import { useGithubStore } from '../../stores/github'
 import { useGdocsStore } from '../../stores/gdocs'
 import { taskCodeFor } from '../../stores/githubAnalytics'
@@ -18,10 +20,33 @@ import '../analysis/analysis.css'
 const s = useProjectStore()
 const auth = useAuthStore()
 const calendar = useCalendarStore()
+const availabilityStore = useAvailabilityStore()
+const prodStore = useProductivityPreferencesStore()
 const g = useGithubStore()
 const gd = useGdocsStore()
 const router = useRouter()
 const route = useRoute()
+const planValidation = ref(null)
+
+async function collectMemberPreferences() {
+  const uid = auth.user?.id || ''
+  const memberIds = s.teamWithInvites.map((m) => m?.id).filter(Boolean)
+  let teamMap = {}
+  if (memberIds.length) {
+    try {
+      teamMap = await prodStore.loadTeamPreferences(memberIds)
+    } catch {
+      teamMap = {}
+    }
+  }
+  const activePrefs = { ...prodStore.prefs }
+  const map = { ...teamMap }
+  if (uid) map[uid] = activePrefs
+  const selfName = auth.displayName || s.displayName || ''
+  if (selfName) map[selfName] = activePrefs
+  map.You = activePrefs
+  return map
+}
 
 const hasDocument = computed(() => Boolean(s.contributionDoc.fileName || s.contributionDoc.content.trim()))
 
@@ -151,26 +176,33 @@ async function runInitialAnalysis() {
   await nextTick()
 
   try {
+    const memberPreferences = await collectMemberPreferences()
     const result = await analyzeDocumentForTasks({
       documentText: s.contributionDoc.content,
       fileName: s.contributionDoc.fileName,
       fileMimeType: s.contributionDoc.fileMimeType,
       fileBase64: s.contributionDoc.fileBase64,
       members: s.teamWithInvites,
+      memberPreferences,
+      availability: availabilityStore.forProject(s.selected),
+      existingTasks: s.projectTasks,
       projectName: s.project.name,
       projectDue: s.project.due,
       today: s.today,
+      timeZone: preferredTimeZone(),
       calendarEvents: calendar.events.filter((e) => e.project === s.selected),
-      workloadSnapshot: workloadSnapshot()
+      workloadSnapshot: workloadSnapshot(),
+      allowFallback: true
     })
     if (s.selected !== requestProject) return
     if (!Array.isArray(result?.tasks) || !result.tasks.length) throw new Error('No tasks were generated. Please retry or add more project details.')
+    planValidation.value = result.validation || null
     suggestMissingAllocations(result.tasks, calendar.events.filter((e) => e.project === s.selected))
     applyFairness(result)
     s.analysisMessages.push({
       id: 'a-init-' + Date.now(),
       role: 'assistant',
-      text: `${result.summary || `Generated ${result.tasks.length} tasks across your team.`}\n\nTell me here what information should be modified (assignee, priority, due date, effort, or splitting a task).`
+      text: `${result.reply || result.summary || `Generated ${result.tasks.length} tasks across your team.`}\n\nTell me here what should be modified (assignee, priority, target date, official deadline, effort, or splitting a task).`
     })
     await scrollChatToBottom()
   } catch (err) {
@@ -193,18 +225,25 @@ async function runRefine(promptOverride) {
   errorMessage.value = ''
   await scrollChatToBottom()
   try {
+    const memberPreferences = await collectMemberPreferences()
     const result = await refineTasksInConversation({
       message: text,
       currentTasks: s.distributedTasks,
       members: s.teamWithInvites,
+      memberPreferences,
+      availability: availabilityStore.forProject(s.selected),
       previousInteractionId: s.analysisInteractionId,
       history: s.analysisMessages.slice(0, -1),
       projectName: s.project.name,
+      projectDue: s.project.due,
       today: s.today,
+      timeZone: preferredTimeZone(),
       calendarEvents: calendar.events.filter((e) => e.project === s.selected),
-      workloadSnapshot: workloadSnapshot()
+      workloadSnapshot: workloadSnapshot(),
+      allowFallback: true
     })
     if (s.selected !== requestProject) return
+    if (result?.validation) planValidation.value = result.validation
     const changeLines = []
     if (Array.isArray(result?.tasks) && result.tasks.length) {
       suggestMissingAllocations(result.tasks, calendar.events.filter((e) => e.project === s.selected))
@@ -1178,6 +1217,25 @@ function deleteTaskById(id) {
                 <p v-else>No document uploaded yet. Add a document in Document &amp; team first.</p>
               </div>
 
+              <div
+                v-if="planValidation && (planValidation.warnings?.length || planValidation.assumptions?.length || planValidation.adjustments?.length)"
+                class="dist-validation-banner"
+                role="status"
+              >
+                <div class="dist-validation-head">
+                  <Icon name="ShieldCheck" :size="14" />
+                  <strong>
+                    {{ planValidation.valid ? 'Validated adaptive plan' : 'Plan validated with adjustments' }}
+                  </strong>
+                </div>
+                <ul v-if="planValidation.warnings?.length" class="dist-validation-list">
+                  <li v-for="(w, i) in planValidation.warnings.slice(0, 4)" :key="'w-' + i">{{ w.message }}</li>
+                </ul>
+                <p v-if="planValidation.assumptions?.length" class="dist-validation-assumption">
+                  <strong>Assumptions:</strong> {{ planValidation.assumptions.slice(0, 2).join(' ') }}
+                </p>
+              </div>
+
               <article
                 v-for="(task, index) in s.distributedTasks"
                 :key="task.id"
@@ -1219,6 +1277,13 @@ function deleteTaskById(id) {
                   <span v-else class="dist-alloc-label muted">No time slot — save will auto-schedule</span>
                 </div>
 
+                <div v-if="task.explanation || task.rubricRequirement || task.dependsOn?.length || task.schedulingRisk" class="dist-plan-notes">
+                  <span v-if="task.rubricRequirement" class="dist-plan-chip">Rubric: {{ task.rubricRequirement }}</span>
+                  <span v-if="task.dependsOn?.length" class="dist-plan-chip">After: {{ task.dependsOn.join(', ') }}</span>
+                  <p v-if="task.explanation" class="dist-plan-reason">{{ task.explanation }}</p>
+                  <p v-if="task.schedulingRisk" class="dist-plan-risk">Risk: {{ task.schedulingRisk }}</p>
+                </div>
+
                 <div class="dist-task-meta">
                   <label>
                     <span>Assignee</span>
@@ -1237,8 +1302,13 @@ function deleteTaskById(id) {
                   </label>
 
                   <label>
-                    <span>Due date</span>
-                    <input v-model="task.due" type="date" :aria-label="`Due date for task ${index + 1}`" />
+                    <span>AI target</span>
+                    <input v-model="task.targetDate" type="date" :max="task.due || undefined" :aria-label="`AI target date for task ${index + 1}`" />
+                  </label>
+
+                  <label>
+                    <span>Official deadline</span>
+                    <input v-model="task.due" type="date" :aria-label="`Official deadline for task ${index + 1}`" />
                   </label>
 
                   <label>

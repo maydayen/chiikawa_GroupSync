@@ -8,6 +8,8 @@ import {
   fetchAskSyncyActionLogs
 } from '../services/ilmuService.js'
 import { useAuthStore } from './auth.js'
+import { useProductivityPreferencesStore } from './productivityPreferences.js'
+import { preferredTimeZone } from '../utils/dateTime.js'
 
 const REPORT_STORAGE_PREFIX = 'synkita:td-reports:'
 
@@ -47,6 +49,17 @@ export function buildAuthorizedWorkspacePayload({
   const gh = githubStore?.current || {}
   const gd = gdocsStore?.current || {}
 
+  let memberPreferences = {}
+  try {
+    const prodStore = useProductivityPreferencesStore()
+    const authStore = useAuthStore()
+    const uid = authStore.user?.id || ''
+    memberPreferences = { ...(prodStore.teamPrefsByUserId || {}) }
+    if (uid) memberPreferences[uid] = { ...prodStore.prefs }
+    if (authStore.displayName) memberPreferences[authStore.displayName] = { ...prodStore.prefs }
+    memberPreferences.You = { ...prodStore.prefs }
+  } catch { /* Optional in isolated store tests */ }
+
   return {
     project: {
       id: pid,
@@ -57,6 +70,7 @@ export function buildAuthorizedWorkspacePayload({
       status: projectStore.project?.status || 'To do'
     },
     today: projectStore.today,
+    timeZone: preferredTimeZone(),
     members: projectStore.members.map(m => ({
       id: m.id,
       name: m.name,
@@ -64,12 +78,17 @@ export function buildAuthorizedWorkspacePayload({
       role: m.role || 'member',
       skills: m.skills || []
     })),
+    memberPreferences,
     tasks: projectStore.projectTasks.map(t => ({
       id: t.id,
       title: t.title,
       description: t.description || '',
       owner: t.owner || 'Unassigned',
       due: t.due || '',
+      targetDate: t.targetDate || '',
+      revisedTargetDate: t.revisedTargetDate || '',
+      estimatedHours: t.estimatedHours ?? null,
+      dependsOnTaskIds: Array.isArray(t.dependsOnTaskIds) ? t.dependsOnTaskIds : [],
       status: t.status || 'To do',
       priority: t.priority || 'Medium',
       effort: t.effort || ''
@@ -531,7 +550,10 @@ export const useAskSyncyStore = defineStore('askSyncy', {
         description: a.description || '',
         owner: a.owner || 'You',
         priority: a.priority || 'Medium',
-        due: a.due || projectStore.today,
+        due: a.officialDeadline || a.due || projectStore.today,
+        targetDate: a.targetDate || '',
+        estimatedHours: a.estimatedHours ?? null,
+        dependsOnTaskIds: Array.isArray(a.dependsOnTaskIds) ? a.dependsOnTaskIds : [],
         effort: a.effort && a.effort !== 'Not specified' ? a.effort : '2h'
       }))
 
@@ -563,7 +585,9 @@ export const useAskSyncyStore = defineStore('askSyncy', {
             description: a.description ?? existing.description,
             owner: a.owner,
             priority: a.priority,
-            due: a.due || existing.due,
+            due: a.officialDeadline || a.due || existing.due,
+            ...(a.targetDate ? { targetDate: a.targetDate } : {}),
+            ...(a.estimatedHours ? { estimatedHours: a.estimatedHours } : {}),
             effort: a.effort && a.effort !== 'Not specified' ? a.effort : existing.effort
           })
         } else {
@@ -572,7 +596,9 @@ export const useAskSyncyStore = defineStore('askSyncy', {
             description: a.description || '',
             owner: a.owner,
             priority: a.priority || 'Medium',
-            due: a.due || projectStore.today,
+            due: a.officialDeadline || a.due || projectStore.today,
+            ...(a.targetDate ? { targetDate: a.targetDate } : {}),
+            ...(a.estimatedHours ? { estimatedHours: a.estimatedHours } : {}),
             effort: a.effort && a.effort !== 'Not specified' ? a.effort : '2h'
           })
         }

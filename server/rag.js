@@ -1,4 +1,5 @@
 import { todayKey } from '../src/utils/dateTime.js'
+import { productivityPrefsFromDb } from '../src/utils/taskPlanning.js'
 import crypto from 'node:crypto'
 import { createClient } from '@supabase/supabase-js'
 import { createChatCompletionWithFallback, createIlmuEmbedding, getServerApiKey, HttpError, parseJsonResponse } from './ilmu.js'
@@ -111,6 +112,9 @@ export async function fetchLiveProjectSnapshot({
     project: workspace.project || { id: projectId || '', name: 'Project', course: '', due: 'TBD', budget: 0 },
     today: workspace.today || todayKey(),
     members: Array.isArray(workspace.members) ? workspace.members : [],
+    memberPreferences: workspace.memberPreferences && typeof workspace.memberPreferences === 'object'
+      ? workspace.memberPreferences
+      : {},
     tasks: Array.isArray(workspace.tasks) ? workspace.tasks : [],
     expenses: Array.isArray(workspace.expenses) ? workspace.expenses : [],
     events: Array.isArray(workspace.events) ? workspace.events : [],
@@ -163,9 +167,20 @@ export async function fetchLiveProjectSnapshot({
 
   const userIds = (memRes.data || []).map(m => m.user_id).filter(Boolean)
   const profileMap = {}
+  const dbMemberPreferences = { ...base.memberPreferences }
   if (userIds.length) {
     const { data: profiles } = await supabaseClient.from('profiles').select('id,display_name,email').in('id', userIds)
     for (const p of profiles || []) profileMap[p.id] = p
+    // Phase 1/2: load per-user productivity preferences (gracefully ignored if SQL migration is pending)
+    try {
+      const { data: prefRows } = await supabaseClient
+        .from('user_productivity_preferences')
+        .select('*')
+        .in('user_id', userIds)
+      for (const row of prefRows || []) {
+        if (row?.user_id) dbMemberPreferences[row.user_id] = productivityPrefsFromDb(row)
+      }
+    } catch { /* Optional user_productivity_preferences table not provisioned yet */ }
   }
 
   const dbMembers = (memRes.data || []).map((m, i) => {
@@ -266,6 +281,7 @@ export async function fetchLiveProjectSnapshot({
       currency: projRes.data.currency || 'MYR'
     },
     members: dbMembers.length ? dbMembers : base.members,
+    memberPreferences: dbMemberPreferences,
     tasks: dbTasks,
     expenses: dbExpenses,
     events: dbEvents,

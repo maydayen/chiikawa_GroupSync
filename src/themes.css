@@ -3870,6 +3870,31 @@ html[data-workspace-theme="midnight-aurora"] .meeting-cancel {
   color: var(--dm-cyan);
 }
 
+.workspace-shell[data-theme="midnight-aurora"] .dist-validation-banner {
+  background: var(--dm-subtle);
+  border-color: var(--dm-border-subtle);
+  color: var(--dm-text-secondary);
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .dist-validation-head {
+  color: var(--dm-cyan);
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .dist-validation-list,
+.workspace-shell[data-theme="midnight-aurora"] .dist-plan-risk {
+  color: #f6c478;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .dist-validation-assumption,
+.workspace-shell[data-theme="midnight-aurora"] .dist-plan-reason {
+  color: var(--dm-text-secondary);
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .dist-plan-chip {
+  background: rgba(65, 107, 198, 0.28);
+  color: var(--dm-cyan);
+}
+
 .workspace-shell[data-theme="midnight-aurora"] .appearance-live-preview {
   background: var(--dm-subtle);
   border-color: var(--dm-border-subtle);

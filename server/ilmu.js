@@ -1,5 +1,11 @@
 import { inflateRawSync } from 'node:zlib'
 import { todayKey, weekStart as currentWeekStart, futureSlots, preferredTimeZone } from '../src/utils/dateTime.js'
+import { productivityPrefsFromDb } from '../src/utils/taskPlanning.js'
+import {
+  buildDeterministicFallbackPlan,
+  resolveMemberProfiles,
+  validateAndRepairPlan
+} from './planValidator.js'
 
 export const ILMU_BASE_URL = String(process.env.ILMU_BASE_URL || 'https://api.ilmu.ai/v1').replace(/\/$/, '')
 export const ILMU_CHAT_MODELS = [
@@ -137,27 +143,58 @@ const TASK_DISTRIBUTION_FORMAT = {
     properties: {
       reply: {
         type: 'string',
-        description: 'Concise conversational response explaining the task breakdown or the requested edits.'
+        description: 'Concise conversational response explaining the adaptive task breakdown, target date choices, or requested edits.'
       },
       summary: {
         type: 'string',
-        description: 'One-sentence summary of the overall task distribution.'
+        description: 'One-sentence summary of the overall workload balance and scheduling strategy.'
+      },
+      assumptions: {
+        type: 'array',
+        items: { type: 'string' },
+        description: 'Explicit assumptions made where project details or confirmed availability were missing.'
+      },
+      missingInfoQuestions: {
+        type: 'array',
+        items: { type: 'string' },
+        description: 'Optional follow-up questions if critical assignment details are missing.'
       },
       tasks: {
         type: 'array',
-        description: 'List of distributed project tasks assigned across the team members.',
+        description: 'List of distributed project tasks assigned across authorized team members.',
         items: {
           type: 'object',
           properties: {
             id: { type: 'string' },
             title: { type: 'string' },
             description: { type: 'string' },
-            owner: { type: 'string' },
+            owner: { type: 'string', description: 'Exact authorized member name.' },
+            ownerUserId: { type: 'string', description: 'Exact authorized member user ID when provided.' },
             priority: { type: 'string', enum: ['High', 'Medium', 'Low'] },
-            due: { type: 'string', description: 'Due date in YYYY-MM-DD format' },
-            effort: { type: 'string', description: 'Short estimate such as 2h, 4h, or 1d' }
+            complexity: { type: 'string', enum: ['High', 'Medium', 'Low'] },
+            due: { type: 'string', description: 'Official deadline in YYYY-MM-DD format.' },
+            officialDeadline: { type: 'string', description: 'Official deadline in YYYY-MM-DD format.' },
+            targetDate: { type: 'string', description: 'Recommended AI completion target in YYYY-MM-DD format, earlier than officialDeadline when feasible.' },
+            estimatedHours: { type: 'number', description: 'Estimated effort in hours (e.g. 2, 3.5, 6).' },
+            effort: { type: 'string', description: 'Short estimate such as 2h, 4h, or 1d.' },
+            rubricRequirement: { type: 'string', description: 'Specific rubric criterion or mandatory deliverable this task satisfies.' },
+            dependsOn: { type: 'array', items: { type: 'string' }, description: 'Prerequisite task IDs or exact titles that must finish first.' },
+            suggestedSessions: {
+              type: 'array',
+              items: {
+                type: 'object',
+                properties: {
+                  date: { type: 'string', description: 'YYYY-MM-DD' },
+                  start: { type: 'string', description: 'HH:MM 24h' },
+                  end: { type: 'string', description: 'HH:MM 24h' }
+                },
+                required: ['date', 'start', 'end']
+              }
+            },
+            explanation: { type: 'string', description: 'Concise explanation of why this member, effort balance, and target date are suitable.' },
+            schedulingRisk: { type: 'string', description: 'Scheduling risk if no earlier feasible target exists; never invent unavailable time.' }
           },
-          required: ['title', 'owner', 'priority']
+          required: ['title', 'owner', 'priority', 'due', 'targetDate', 'estimatedHours', 'explanation']
         }
       }
     },
@@ -644,20 +681,58 @@ function normalizeTasks(rawTasks, members, fallbackDue) {
   })
 }
 
-function buildSystemInstruction(members, projectName, today) {
+function buildSystemInstruction(members, projectName, today, { timeZone = preferredTimeZone() } = {}) {
   const memberList = (Array.isArray(members) ? members : [])
     .map(m => String(m?.name || '').trim())
     .filter(Boolean)
   const safeList = memberList.length ? memberList : ['You']
   return [
-    `You are Syncy, a practical AI project coordinator for "${projectName}".`,
-    `Today's date is ${today}.`,
-    `The team has ${safeList.length} ${safeList.length === 1 ? 'person' : 'people'}: ${safeList.join(', ')}.`,
-    'Analyze the user document/requirements and create a balanced, actionable task distribution across ALL team members.',
-    'Every task owner MUST be one of the exact team member names listed above.',
-    'Provide realistic YYYY-MM-DD due dates starting from today or later, clear titles, concise descriptions, priorities (High, Medium, Low), and effort estimates.',
-    'When the user asks to edit, add, remove, split, or reassign tasks in follow-up messages, update the task list accordingly and explain what changed in "reply".'
+    `You are Syncy, an adaptive academic AI project planner for "${projectName}".`,
+    `Today's date is ${today} (timezone: ${timeZone}).`,
+    `Authorized team (${safeList.length} ${safeList.length === 1 ? 'person' : 'people'}): ${safeList.join(', ')}.`,
+    'Planning rules:',
+    '1. Every task owner MUST be an exact authorized member name (and matching ownerUserId when supplied). Never invent users.',
+    '2. Separate `due` / `officialDeadline` (the real assignment deadline) from `targetDate` (Syncy recommended completion target). Plan `targetDate` earlier than `officialDeadline` to allow review, corrections, and unexpected delays; never set identical target and official deadlines by default.',
+    '3. Balance workload by estimated effort hours, complexity, existing workload, and availability — NEVER by task count alone. Avoid overloading one skilled member with all hard tasks.',
+    '4. Respect each member’s workingStyle (`early_planner` ~48h buffer, `balanced` ~24h, `deadline_focused` ~5h, `custom`) as a flexible preference. Never infer laziness, ability, or contribution quality from working style.',
+    '5. Task dependencies, official deadlines, review requirements, and realistic working capacity ALWAYS take priority over personal working-style preferences.',
+    '6. Do not assume every free gap between classes is available project work time. Use confirmed availability when supplied; otherwise list assumptions explicitly in `assumptions`.',
+    '7. Include clear `rubricRequirement`, `dependsOn` prerequisites, `suggestedSessions`, concise `explanation`, and report `schedulingRisk` when no earlier feasible target exists instead of inventing time.',
+    '8. In follow-up refinement messages, update the task plan according to user feedback and clearly explain what changed in `reply`.'
   ].join('\n')
+}
+
+function buildTeamContextSection({ members = [], memberPreferences = {}, existingTasks = [], availability = [] }) {
+  const profiles = resolveMemberProfiles(members, memberPreferences)
+  const teamPayload = profiles.map((p) => {
+    const openOwned = (Array.isArray(existingTasks) ? existingTasks : [])
+      .filter((t) => t?.status !== 'Done' && String(t?.owner || '').trim().toLowerCase() === p.name.toLowerCase())
+    const memberAvail = (Array.isArray(availability) ? availability : []).filter((a) => {
+      const aName = String(a?.member || a?.memberName || '').trim().toLowerCase()
+      const aUid = String(a?.userId || a?.user_id || '').trim()
+      return (p.id && aUid && aUid === p.id) || (aName && aName === p.name.toLowerCase())
+    })
+    return {
+      userId: p.id || undefined,
+      name: p.name,
+      role: p.role,
+      skills: p.skills,
+      workingStyle: p.prefs.workingStyle,
+      preferredBufferHours: p.preferredBufferHours,
+      preferredWorkHours: `${p.prefs.preferredWorkStart}-${p.prefs.preferredWorkEnd}`,
+      preferredSessionMinutes: p.prefs.preferredSessionMinutes,
+      maxDailyWorkloadHours: p.prefs.maxDailyWorkloadHours,
+      existingOpenTasks: openOwned.slice(0, 12).map((t) => ({
+        title: t.title,
+        due: t.due || '',
+        priority: t.priority || 'Medium',
+        effort: t.estimatedHours ? `${t.estimatedHours}h` : (t.effort || '2h')
+      })),
+      confirmedAvailableSlots: memberAvail.filter((a) => a.kind === 'available').slice(0, 12).map((a) => `${a.date} ${a.start}-${a.end}`),
+      busySlots: memberAvail.filter((a) => a.kind === 'busy').slice(0, 12).map((a) => `${a.date} ${a.start}-${a.end}${a.note ? ` (${a.note})` : ''}`)
+    }
+  })
+  return `Structured team profiles, working preferences, existing workload, and availability:\n${JSON.stringify(teamPayload, null, 2)}`
 }
 
 export async function detectProjectMetadata({
@@ -711,11 +786,18 @@ export async function analyzeDocumentForTasks({
   fileMimeType = '',
   fileBase64 = '',
   members = [],
+  memberPreferences = {},
+  availability = [],
+  existingTasks = [],
+  rubricRequirements = [],
   projectName = 'Project',
   projectDue = '',
   today = todayKey(),
+  timeZone = preferredTimeZone(),
   calendarEvents = [],
-  apiKey
+  allowFallback = false,
+  apiKey,
+  fetchImpl = fetch
 }) {
   const safeMembers = Array.isArray(members) ? members : []
   const cleanedBase64 = cleanBase64(fileBase64)
@@ -724,38 +806,164 @@ export async function analyzeDocumentForTasks({
     ? `Document content:\n"""\n${String(documentText).trim().slice(0, 18000)}\n"""`
     : hasBinaryDoc
       ? `The uploaded document (${fileName || 'project document'}) is attached. Read its contents carefully.`
-      : 'No raw text was extracted from the file; infer a practical project plan from the project name and file name.'
+      : 'No raw text was extracted from the file; infer a practical project plan from the project name and file name and note your assumptions.'
 
   const calendarEventsSection = Array.isArray(calendarEvents) && calendarEvents.length
-    ? 'Existing calendar bookings to avoid when scheduling work blocks:\n'
+    ? 'Existing calendar bookings to avoid when scheduling working sessions:\n'
       + calendarEvents.slice(0, 40).map(e => `${e.date} ${e.start}-${e.end} ${e.title}`).join('\n')
     : ''
+
+  const teamContextSection = buildTeamContextSection({
+    members: safeMembers,
+    memberPreferences,
+    existingTasks,
+    availability
+  })
 
   const prompt = [
     `Project: ${projectName}`,
     fileName ? `Uploaded file name: ${fileName}` : null,
-    `Target deadline: ${projectDue}`,
-    `Team size: ${safeMembers.length} (${safeMembers.map(m => m?.name).filter(Boolean).join(', ')})`,
+    `Official project deadline: ${projectDue || 'Not specified (state assumption clearly)'}`,
+    teamContextSection,
     docSection,
     calendarEventsSection,
-    'Please analyze this document and distribute clear tasks fairly across the team, scheduling a concrete allocatedStart/allocatedEnd work block for each task on its due date.'
+    'Analyze this assignment brief and produce a realistic, effort-balanced task distribution plan with separate official deadlines (`due`), personalized AI completion targets (`targetDate`), dependencies, rubric requirement mappings, feasible working sessions, and concise explanations.'
   ].filter(Boolean).join('\n\n')
 
-  const completion = await createChatCompletionWithFallback({
-    apiKey,
-    systemInstruction: buildSystemInstruction(safeMembers, projectName, today),
-    prompt,
-    attachment: hasBinaryDoc ? { fileBase64: cleanedBase64, fileMimeType, fileName } : null,
-    responseFormat: TASK_DISTRIBUTION_FORMAT,
-    temperature: 0.4
+  const systemInstruction = buildSystemInstruction(safeMembers, projectName, today, { timeZone })
+  let completion = null
+  let parsed = null
+
+  try {
+    completion = await createChatCompletionWithFallback({
+      apiKey,
+      systemInstruction,
+      prompt,
+      attachment: hasBinaryDoc ? { fileBase64: cleanedBase64, fileMimeType, fileName } : null,
+      responseFormat: TASK_DISTRIBUTION_FORMAT,
+      temperature: 0.35,
+      fetchImpl
+    })
+    parsed = parseJsonResponse(completion.outputText)
+  } catch (err) {
+    if (!allowFallback && err instanceof HttpError && err.status === 500 && /ILMU_API_KEY/.test(err.message)) {
+      throw err
+    }
+    const isInvalidJsonError = (err instanceof HttpError && err.status === 502) || /structured JSON|empty response/i.test(String(err?.message || ''))
+    if (!allowFallback && !isInvalidJsonError) {
+      throw err
+    }
+    return buildDeterministicFallbackPlan({
+      documentText,
+      existingTasks,
+      members: safeMembers,
+      memberPreferences,
+      availability,
+      calendarEvents,
+      projectName,
+      projectDeadline: projectDue,
+      rubricRequirements,
+      today,
+      timeZone,
+      fallbackReason: isInvalidJsonError
+        ? 'ILMU returned an invalid plan format; generated a validated deterministic plan instead.'
+        : `ILMU AI is currently unavailable (${err?.message || 'connection issue'}); generated a validated deterministic baseline plan.`
+    })
+  }
+
+  let validation = validateAndRepairPlan({
+    tasks: Array.isArray(parsed?.tasks) ? parsed.tasks : [],
+    members: safeMembers,
+    memberPreferences,
+    existingTasks,
+    availability,
+    calendarEvents,
+    projectDeadline: projectDue,
+    rubricText: documentText,
+    rubricRequirements,
+    today,
+    timeZone
   })
 
-  const parsed = parseJsonResponse(completion.outputText)
+  if (validation.requiresRevision) {
+    try {
+      const errorList = validation.errors.map((e) => `- [${e.code}] ${e.message}`).join('\n')
+      const revisedCompletion = await createChatCompletionWithFallback({
+        apiKey,
+        systemInstruction,
+        prompt: [
+          'The previous AI task plan failed deterministic validation:',
+          errorList,
+          'Previous tasks JSON:',
+          JSON.stringify(parsed?.tasks || [], null, 2),
+          'Fix all structural errors (remove circular/unresolved dependencies, use only authorized owners, ensure targets <= official deadlines) and return the corrected JSON plan.'
+        ].join('\n\n'),
+        responseFormat: TASK_DISTRIBUTION_FORMAT,
+        temperature: 0.2,
+        fetchImpl
+      })
+      const revisedParsed = parseJsonResponse(revisedCompletion.outputText)
+      const revisedValidation = validateAndRepairPlan({
+        tasks: Array.isArray(revisedParsed?.tasks) ? revisedParsed.tasks : [],
+        members: safeMembers,
+        memberPreferences,
+        existingTasks,
+        availability,
+        calendarEvents,
+        projectDeadline: projectDue,
+        rubricText: documentText,
+        rubricRequirements,
+        today,
+        timeZone
+      })
+      if (revisedValidation.tasks.length && revisedValidation.errors.length <= validation.errors.length) {
+        completion = revisedCompletion
+        parsed = revisedParsed
+        validation = revisedValidation
+      }
+    } catch {
+      // Keep the deterministically repaired plan from the initial pass
+    }
+  }
+
+  if (!validation.tasks.length) {
+    return buildDeterministicFallbackPlan({
+      documentText,
+      existingTasks,
+      members: safeMembers,
+      memberPreferences,
+      availability,
+      calendarEvents,
+      projectName,
+      projectDeadline: projectDue,
+      rubricRequirements,
+      today,
+      timeZone,
+      fallbackReason: 'ILMU returned zero usable tasks; generated a validated deterministic baseline plan.'
+    })
+  }
+
+  const assumptions = [
+    ...(Array.isArray(parsed?.assumptions) ? parsed.assumptions.map(String) : []),
+    ...validation.assumptions
+  ]
+
   return {
-    interactionId: completion.id || null,
-    reply: String(parsed.reply || 'Here is the initial task distribution based on your document.').trim(),
-    summary: String(parsed.summary || '').trim(),
-    tasks: normalizeTasks(parsed.tasks, safeMembers, today)
+    interactionId: completion?.id || null,
+    reply: String(parsed?.reply || 'Here is the adaptive task distribution based on your document and team preferences.').trim(),
+    summary: String(parsed?.summary || '').trim(),
+    assumptions: [...new Set(assumptions)],
+    missingInfoQuestions: Array.isArray(parsed?.missingInfoQuestions) ? parsed.missingInfoQuestions.map(String) : [],
+    tasks: validation.tasks,
+    validation: {
+      valid: validation.valid,
+      errors: validation.errors,
+      warnings: validation.warnings,
+      adjustments: validation.adjustments,
+      assumptions: [...new Set(assumptions)],
+      workloadSummary: validation.workloadSummary,
+      missingRubricItems: validation.missingRubricItems
+    }
   }
 }
 
@@ -763,12 +971,18 @@ export async function refineTasksInConversation({
   message,
   currentTasks = [],
   members = [],
+  memberPreferences = {},
+  availability = [],
   history = [],
   previousInteractionId = null,
   projectName = 'Project',
+  projectDue = '',
   today = todayKey(),
+  timeZone = preferredTimeZone(),
   calendarEvents = [],
-  apiKey
+  allowFallback = false,
+  apiKey,
+  fetchImpl = fetch
 }) {
   const cleanMessage = String(message || '').trim()
   if (!cleanMessage) {
@@ -777,9 +991,15 @@ export async function refineTasksInConversation({
 
   const safeMembers = Array.isArray(members) ? members : []
   const calendarEventsSection = Array.isArray(calendarEvents) && calendarEvents.length
-    ? 'Existing calendar bookings to avoid when re-scheduling work blocks:\n'
+    ? 'Existing calendar bookings to avoid when re-scheduling working sessions:\n'
       + calendarEvents.slice(0, 40).map(e => `${e.date} ${e.start}-${e.end} ${e.title}`).join('\n')
     : ''
+  const teamContextSection = buildTeamContextSection({
+    members: safeMembers,
+    memberPreferences,
+    existingTasks: [],
+    availability
+  })
 
   const historyMessages = (Array.isArray(history) ? history : [])
     .slice(-6)
@@ -790,26 +1010,84 @@ export async function refineTasksInConversation({
     }))
 
   const prompt = [
+    teamContextSection,
     'Current task distribution JSON (including any manual edits the user made):',
     JSON.stringify(Array.isArray(currentTasks) ? currentTasks : [], null, 2),
     calendarEventsSection,
-    `User request: ${cleanMessage} - keep or re-schedule each task's allocatedStart/allocatedEnd, avoiding overlaps`
+    `User request: ${cleanMessage} — preserve official deadlines unless explicitly asked to change them, keep AI targetDate realistic and earlier than official deadline when feasible, and avoid session overlaps.`
   ].filter(Boolean).join('\n\n')
 
-  const completion = await createChatCompletionWithFallback({
-    apiKey,
-    systemInstruction: buildSystemInstruction(safeMembers, projectName, today),
-    messages: [...historyMessages, { role: 'user', content: prompt }],
-    responseFormat: TASK_DISTRIBUTION_FORMAT,
-    temperature: 0.4
+  const systemInstruction = buildSystemInstruction(safeMembers, projectName, today, { timeZone })
+  let completion = null
+  let parsed = null
+
+  try {
+    completion = await createChatCompletionWithFallback({
+      apiKey,
+      systemInstruction,
+      messages: [...historyMessages, { role: 'user', content: prompt }],
+      responseFormat: TASK_DISTRIBUTION_FORMAT,
+      temperature: 0.35,
+      fetchImpl
+    })
+    parsed = parseJsonResponse(completion.outputText)
+  } catch (err) {
+    if (!allowFallback && err instanceof HttpError && err.status === 500 && /ILMU_API_KEY/.test(err.message)) {
+      throw err
+    }
+    const isInvalidJsonError = (err instanceof HttpError && err.status === 502) || /structured JSON|empty response/i.test(String(err?.message || ''))
+    if (!allowFallback && !isInvalidJsonError) {
+      throw err
+    }
+    const validation = validateAndRepairPlan({
+      tasks: Array.isArray(currentTasks) ? currentTasks : [],
+      members: safeMembers,
+      memberPreferences,
+      availability,
+      calendarEvents,
+      projectDeadline: projectDue,
+      today,
+      timeZone
+    })
+    return {
+      interactionId: previousInteractionId || null,
+      usedFallback: true,
+      reply: `Could not complete AI refinement (${err?.message || 'invalid AI response'}); re-validated your current plan deterministically.`,
+      summary: 'Re-validated existing task plan safely.',
+      tasks: validation.tasks,
+      validation
+    }
+  }
+
+  const validation = validateAndRepairPlan({
+    tasks: Array.isArray(parsed?.tasks) ? parsed.tasks : currentTasks,
+    members: safeMembers,
+    memberPreferences,
+    availability,
+    calendarEvents,
+    projectDeadline: projectDue,
+    today,
+    timeZone
   })
 
-  const parsed = parseJsonResponse(completion.outputText)
   return {
-    interactionId: completion.id || previousInteractionId || null,
-    reply: String(parsed.reply || 'Updated the task distribution based on your feedback.').trim(),
-    summary: String(parsed.summary || '').trim(),
-    tasks: normalizeTasks(parsed.tasks, safeMembers, today)
+    interactionId: completion?.id || previousInteractionId || null,
+    reply: String(parsed?.reply || 'Updated the task distribution based on your feedback.').trim(),
+    summary: String(parsed?.summary || '').trim(),
+    assumptions: [...new Set([
+      ...(Array.isArray(parsed?.assumptions) ? parsed.assumptions.map(String) : []),
+      ...validation.assumptions
+    ])],
+    tasks: validation.tasks,
+    validation: {
+      valid: validation.valid,
+      errors: validation.errors,
+      warnings: validation.warnings,
+      adjustments: validation.adjustments,
+      assumptions: validation.assumptions,
+      workloadSummary: validation.workloadSummary,
+      missingRubricItems: validation.missingRubricItems
+    }
   }
 }
 
@@ -1458,12 +1736,35 @@ export async function handleAnalysisPayload(payload, { apiKey, supabaseUrl, supa
     return detectProjectMetadata({ ...payload, apiKey })
   }
 
-  if (payload.action === 'analyze') {
-    return analyzeDocumentForTasks({ ...payload, apiKey })
-  }
-
-  if (payload.action === 'refine') {
-    return refineTasksInConversation({ ...payload, apiKey })
+  if (payload.action === 'analyze' || payload.action === 'refine') {
+    let enrichedPrefs = payload?.memberPreferences && typeof payload.memberPreferences === 'object'
+      ? { ...payload.memberPreferences }
+      : {}
+    const token = accessToken || payload?.accessToken
+    const memberIds = (Array.isArray(payload?.members) ? payload.members : [])
+      .map(m => String(m?.id || m?.user_id || '').trim())
+      .filter(Boolean)
+    if (token && supabaseUrl && supabaseAnonKey && memberIds.length) {
+      try {
+        const { createUserSupabaseClient } = await import('./rag.js')
+        const client = createUserSupabaseClient({ supabaseUrl, supabaseAnonKey, accessToken: token })
+        if (client) {
+          const { data: rows } = await client
+            .from('user_productivity_preferences')
+            .select('*')
+            .in('user_id', memberIds)
+          for (const row of rows || []) {
+            if (row?.user_id) enrichedPrefs[row.user_id] = productivityPrefsFromDb(row)
+          }
+        }
+      } catch {
+        // Non-fatal: continue with client-provided or Balanced default preferences
+      }
+    }
+    if (payload.action === 'analyze') {
+      return analyzeDocumentForTasks({ ...payload, memberPreferences: enrichedPrefs, apiKey })
+    }
+    return refineTasksInConversation({ ...payload, memberPreferences: enrichedPrefs, apiKey })
   }
 
   if (payload.action === 'verify') {
