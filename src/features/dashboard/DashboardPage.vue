@@ -166,16 +166,26 @@ const deadlineInfo = computed(() => {
   // when neither exists. Tone tints the badge (overdue=red, soon=amber,
   // upcoming=slate blue).
   const badgeSource = nextTask?.due || (hasDue ? mainPart : '')
-  let badgeMonth = 'NO'
-  let badgeDay = 'DATE'
+  let badgeMonth = ''
+  let badgeDay = ''
   let badgeTone = 'none'
-  if (/^d{4}-d{2}-d{2}$/.test(String(badgeSource))) {
-    const d = parseDay(badgeSource)
-    badgeMonth = d.toLocaleDateString('en', { month: 'short', timeZone: 'UTC' }).toUpperCase()
-    badgeDay = String(d.getUTCDate())
-    if (nextTask && nextTask.due < s.today) badgeTone = 'urgent'
-    else if (nextTask && nextTask.due <= shiftDay(s.today, 2)) badgeTone = 'soon'
-    else badgeTone = 'upcoming'
+  {
+    // Accept an ISO task due date (YYYY-MM-DD) or the project deadline's
+    // "Dec 08, 2026" format; resolve both to month/day for the badge tile.
+    let d = null
+    if (/^d{4}-d{2}-d{2}$/.test(String(badgeSource))) {
+      d = parseDay(badgeSource)
+    } else if (badgeSource) {
+      const parsed = new Date(`${badgeSource}T12:00:00Z`)
+      if (!Number.isNaN(parsed.getTime())) d = parsed
+    }
+    if (d) {
+      badgeMonth = d.toLocaleDateString('en', { month: 'short', timeZone: 'UTC' }).toUpperCase()
+      badgeDay = String(d.getUTCDate())
+      if (nextTask && nextTask.due < s.today) badgeTone = 'urgent'
+      else if (nextTask && nextTask.due <= shiftDay(s.today, 2)) badgeTone = 'soon'
+      else badgeTone = 'upcoming'
+    }
   }
 
   // Type chip: an open task due date is a task deadline; otherwise the project deadline.
@@ -652,9 +662,12 @@ const priorityClass = (p) =>
         </div>
 
         <div class="deadline-cal-body">
-          <div class="deadline-cal-badge" :class="[deadlineInfo.badgeTone, { muted: deadlineInfo.badgeTone === 'none' }]" aria-hidden="true">
+          <div v-if="deadlineInfo.badgeTone !== 'none'" class="deadline-cal-badge" :class="deadlineInfo.badgeTone" aria-hidden="true">
             <span class="cal-badge-month">{{ deadlineInfo.badgeMonth }}</span>
             <strong class="cal-badge-day">{{ deadlineInfo.badgeDay }}</strong>
+          </div>
+          <div v-else class="deadline-cal-badge deadline-cal-fallback" aria-hidden="true">
+            <Icon name="CalendarClock" :size="22" />
           </div>
           <div class="deadline-meta">
             <strong
