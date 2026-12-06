@@ -2,6 +2,7 @@ import { defineStore } from 'pinia'
 import { progress, overdue, mascotState } from './metrics.js'
 import { useCalendarStore } from './calendar.js'
 import { planTaskEvents } from './planner.js'
+import { hasValidAllocation, parseTime, formatTime } from './allocation.js'
 import { supabase, isDemoMode } from '../services/supabase.js'
 import { useAuthStore } from './auth.js'
 import {
@@ -601,14 +602,38 @@ export const useProjectStore = defineStore('project', {
         if (data) this.tasks = data.map((row) => taskFromDb(row, this.memberById))
       }
       const calendar = useCalendarStore()
+      const projectEvents = calendar.events.filter((e) => e.project === this.selected && !e.id.startsWith('ai-task-'))
+      // Tasks with an explicit AI/user allocation keep that exact time window;
+      // the rest get planner-suggested free slots as before.
+      const allocated = []
+      const unallocated = []
+      for (const t of mapped) {
+        const source = this.distributedTasks.find((d) => d.title === t.title && d.owner === t.owner)
+        if (source && hasValidAllocation(source)) {
+          allocated.push({
+            id: `ai-task-${this.selected}-${t.id}`,
+            project: this.selected,
+            title: t.title,
+            date: t.due,
+            start: formatTime(parseTime(source.allocatedStart)),
+            end: formatTime(parseTime(source.allocatedEnd)),
+            kind: 'personal',
+            location: '',
+            note: `AI-allocated · ${t.owner} · ${t.effort || '2h'}`
+          })
+        } else {
+          unallocated.push(t)
+        }
+      }
       const planned = planTaskEvents({
-        tasks: mapped,
+        tasks: unallocated,
         projectId: this.selected,
-        events: calendar.events.filter((e) => e.project === this.selected && !e.id.startsWith('ai-task-')),
+        events: [...projectEvents, ...allocated.map(({ id, ...e }) => ({ ...e }))],
         today: this.today
       })
-      await calendar.addPlannedTaskEvents({ project: this.selected, events: planned })
-      this.notify(`Saved ${mapped.length} distributed tasks with ${planned.length} recommended work blocks.`)
+      const plannedWithIds = planned.map((e, i) => ({ ...e, id: `ai-task-${this.selected}-${unallocated[i]?.id ?? i}` }))
+      await calendar.addPlannedTaskEvents({ project: this.selected, events: [...allocated, ...plannedWithIds] })
+      this.notify(`Saved ${mapped.length} distributed tasks with ${allocated.length + planned.length} scheduled work blocks.`)
     },
     leaveDemoWorkspace() { this.assistantOpen = false },
     resetNotice() {
