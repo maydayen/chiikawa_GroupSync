@@ -752,6 +752,17 @@
   white-space: nowrap;
 }
 
+.overview-page .deadline-urgency.soon {
+  background: #fef3c7;
+  color: #92400e;
+}
+
+.overview-page .deadline-urgency.upcoming {
+  background: rgba(255, 255, 255, 0.72);
+  color: #475569;
+  border: 1px solid var(--ov-border);
+}
+
 .overview-page .deadline-urgency.urgent {
   background: var(--ov-surf-red);
   color: var(--ov-red-text);
@@ -864,6 +875,13 @@
 .overview-page .deadline-meta {
   min-width: 0;
   flex: 1;
+}
+
+.overview-page .deadline-next-date {
+  display: block;
+  font-size: 13px;
+  font-weight: 700;
+  color: #475569;
 }
 
 .overview-page .deadline-focus-title {
