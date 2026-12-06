@@ -154,6 +154,25 @@ const TASK_DISTRIBUTION_FORMAT = {
   }
 }
 
+const PROJECT_METADATA_FORMAT = {
+  type: 'text',
+  mime_type: 'application/json',
+  schema: {
+    type: 'object',
+    properties: {
+      projectName: {
+        type: 'string',
+        description: 'Concise project or assignment title found in the document (max 60 characters).'
+      },
+      course: {
+        type: 'string',
+        description: 'Course code, subject name, or short label found in the document (e.g. ENV302, SECV3032), or empty string if none.'
+      }
+    },
+    required: ['projectName', 'course']
+  }
+}
+
 export class HttpError extends Error {
   constructor(status, message) {
     super(message)
@@ -262,6 +281,56 @@ async function createWithFallback(ai, baseParams) {
     throw new HttpError(429, 'Gemini API rate limit reached across available Free Tier models. Please wait ~60 seconds and click Retry.')
   }
   throw lastErr
+}
+
+export async function detectProjectMetadata({
+  documentText = '',
+  fileName = '',
+  fileMimeType = '',
+  fileBase64 = '',
+  apiKey
+}) {
+  const ai = new GoogleGenAI({ apiKey: getServerApiKey(apiKey), apiVersion: 'v1beta' })
+  const cleanedBase64 = cleanBase64(fileBase64)
+  const hasBinaryDoc = Boolean(cleanedBase64 && fileMimeType)
+  const docSection = String(documentText || '').trim()
+    ? `Document content:\n"""\n${String(documentText).trim().slice(0, 12000)}\n"""`
+    : hasBinaryDoc
+      ? `The uploaded document (${fileName || 'project brief'}) is attached. Read it carefully.`
+      : ''
+
+  if (!docSection && !fileName) {
+    throw new HttpError(400, 'Document content or file is required to detect project metadata.')
+  }
+
+  const prompt = [
+    fileName ? `Uploaded file name: ${fileName}` : null,
+    docSection,
+    'Extract the project name (or assignment title) and the course code/label mentioned in this document.'
+  ].filter(Boolean).join('\n\n')
+
+  const input = hasBinaryDoc
+    ? [
+        { type: 'text', text: prompt },
+        { type: 'document', data: cleanedBase64, mime_type: fileMimeType }
+      ]
+    : prompt
+
+  const interaction = await createWithFallback(ai, {
+    system_instruction: [
+      'You extract project setup metadata from an uploaded assignment brief or project document.',
+      'Return projectName (concise, accurate title <= 60 chars, derived from the document title/topic or file name if needed) and course (course code such as ENV302 / SECV3032 or subject label, or empty string if absent).',
+      'Never invent unrelated course codes.'
+    ].join('\n'),
+    input,
+    response_format: PROJECT_METADATA_FORMAT
+  })
+
+  const parsed = parseJsonResponse(interaction.output_text)
+  return {
+    projectName: String(parsed.projectName || '').trim().slice(0, 60),
+    course: String(parsed.course || '').trim().slice(0, 60)
+  }
 }
 
 export async function analyzeDocumentForTasks({
@@ -995,6 +1064,10 @@ export async function handleAnalysisPayload(payload, { apiKey, supabaseUrl, supa
       documents: docs,
       ai
     })
+  }
+
+  if (payload.action === 'detect-metadata') {
+    return detectProjectMetadata({ ...payload, apiKey })
   }
 
   if (payload.action === 'analyze') {

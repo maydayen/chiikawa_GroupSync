@@ -42,10 +42,41 @@ const formDue = ref(s.today || '2026-12-04')
 const formPriority = ref('Medium')
 const formStatus = ref('To do')
 
+// Inline edit project name & course/label inside Overview
+const editingProjectMeta = ref(false)
+const editProjectName = ref('')
+const editProjectCourse = ref('')
+const savingProjectMeta = ref(false)
+
+function startEditProjectMeta() {
+  editProjectName.value = s.project?.name || ''
+  editProjectCourse.value = s.project?.course || ''
+  editingProjectMeta.value = true
+}
+
+function cancelEditProjectMeta() {
+  editingProjectMeta.value = false
+}
+
+async function saveProjectMeta() {
+  if (!editProjectName.value.trim() || savingProjectMeta.value) return
+  savingProjectMeta.value = true
+  try {
+    const ok = await s.updateProjectDetails({
+      name: editProjectName.value.trim(),
+      course: editProjectCourse.value.trim()
+    })
+    if (ok) editingProjectMeta.value = false
+  } finally {
+    savingProjectMeta.value = false
+  }
+}
+
 watch(() => s.selected, () => {
   statusFilter.value = null
   showTaskForm.value = false
   editingTaskId.value = null
+  editingProjectMeta.value = false
 })
 
 // Resolve current user identity in active project (signed-in Supabase or local workspace)
@@ -396,11 +427,23 @@ const priorityClass = (p) =>
     <div class="page-heading overview-heading">
       <div class="overview-heading-copy">
         <h1>Overview</h1>
-        <p>
-          {{ s.project.name }}
-          <template v-if="s.project.course">
-            <span>·</span> {{ s.project.course.split(' · ')[0] }}
-          </template>
+        <form v-if="editingProjectMeta" class="overview-meta-edit" @submit.prevent="saveProjectMeta">
+          <input v-model="editProjectName" maxlength="60" required placeholder="Project name" aria-label="Project name" />
+          <input v-model="editProjectCourse" maxlength="60" placeholder="Course or label" aria-label="Course or label" />
+          <button type="submit" class="overview-meta-save" :disabled="savingProjectMeta || !editProjectName.trim()">Save</button>
+          <button type="button" class="overview-meta-cancel" @click="cancelEditProjectMeta">Cancel</button>
+        </form>
+        <p v-else class="overview-meta-line">
+          <span>
+            {{ s.project.name }}
+            <template v-if="s.project.course">
+              <span class="meta-sep">·</span> {{ s.project.course.split(' · ')[0] }}
+            </template>
+          </span>
+          <button type="button" class="overview-meta-edit-btn" aria-label="Edit project name and course" @click="startEditProjectMeta">
+            <Icon name="Pencil" :size="12" />
+            <span>Edit</span>
+          </button>
         </p>
       </div>
       <div class="overview-heading-actions">
