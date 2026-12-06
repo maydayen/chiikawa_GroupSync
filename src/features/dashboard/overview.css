@@ -44,6 +44,14 @@
   box-sizing: border-box;
 }
 
+/* Dashboard rows share one uniform vertical rhythm. */
+.overview-page .overview-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  min-width: 0;
+}
+
 /* ===== 1. Compact Overview Header ===== */
 .overview-page .overview-heading {
   display: flex;
@@ -336,14 +344,6 @@
   text-decoration: underline;
 }
 
-/* Inline create / edit task form */
-.overview-page .overview-quick-form {
-  margin-bottom: 14px;
-  padding: 14px 16px;
-  border-radius: 12px;
-  border: 1px solid var(--ov-border);
-  background: #F8F9FB;
-}
 
 .overview-page .quick-form-head {
   display: flex;
@@ -390,7 +390,6 @@
   display: grid;
   grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr);
   gap: 12px;
-  margin-bottom: 11px;
   align-items: stretch;
 }
 
@@ -1682,7 +1681,6 @@
 
 /* --- Left Column (below Project Tasks): Compact Project Resources --- */
 .overview-page .desk-resources {
-  margin-top: 14px;
   padding-top: 12px;
   border-top: 1px solid #E6EAF0;
   min-width: 0;
@@ -2141,7 +2139,6 @@
 
 /* ===== 5. Full-Width Bottom Strip: Team Contributions ===== */
 .overview-page .desk-contributions {
-  margin-top: 18px;
   background: linear-gradient(180deg, #f8faff 0%, #ffffff 100%);
   border: 1px solid #dce3f0;
   border-radius: 16px;

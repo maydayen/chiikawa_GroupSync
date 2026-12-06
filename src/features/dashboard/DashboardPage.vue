@@ -502,6 +502,8 @@ const priorityClass = (p) =>
       </div>
     </section>
 
+    <!-- Dashboard rows: uniform 20px vertical rhythm -->
+    <div class="overview-stack">
     <!-- THREE ASYMMETRIC SUMMARY CARDS (2:1:1 desktop, interactive mesh gradient cards) -->
     <div class="overview-metrics" aria-label="Project summary">
       <!-- Card 1: Project Progress (~50%, sky blue / cyan / periwinkle mesh gradient) -->
@@ -1097,6 +1099,7 @@ const priorityClass = (p) =>
         </div>
       </div>
     </section>
+    </div>
 
 
   </div>
