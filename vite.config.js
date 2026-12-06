@@ -7,7 +7,16 @@ import { handleNodeGdocsRequest } from './server/gdocs.js'
 function attachApiEndpoints(middlewares, resolveEnv) {
   middlewares.use('/api/analysis', (req, res) => {
     const env = resolveEnv()
-    handleNodeAnalysisRequest(req, res, { apiKey: env.GEMINI_API_KEY || env.VITE_GEMINI_API_KEY || process.env.GEMINI_API_KEY })
+    handleNodeAnalysisRequest(req, res, {
+      apiKey: env.GEMINI_API_KEY || env.VITE_GEMINI_API_KEY || process.env.GEMINI_API_KEY,
+      supabaseUrl: env.VITE_SUPABASE_URL || process.env.VITE_SUPABASE_URL,
+      supabaseAnonKey:
+        env.VITE_SUPABASE_ANON_KEY ||
+        env.VITE_SUPABASE_PUBLISHABLE_KEY ||
+        env.VITE_SUPABASE_PUBLISHABLE_DEFAULT_KEY ||
+        process.env.VITE_SUPABASE_ANON_KEY ||
+        process.env.VITE_SUPABASE_PUBLISHABLE_KEY
+    })
   })
   middlewares.use('/api/github', (req, res) => {
     const env = resolveEnv()

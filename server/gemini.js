@@ -173,6 +173,8 @@ function getServerApiKey(overrideKey) {
   return key
 }
 
+export { getServerApiKey, parseJsonResponse, createWithFallback }
+
 function parseJsonResponse(text) {
   if (!text) {
     throw new Error('Gemini returned an empty response.')
@@ -935,9 +937,45 @@ export async function generateOverallProjectReport({
   }
 }
 
-export async function handleAnalysisPayload(payload, { apiKey } = {}) {
+export async function handleAnalysisPayload(payload, { apiKey, supabaseUrl, supabaseAnonKey, accessToken } = {}) {
   if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
     throw new HttpError(400, 'Request body must be a JSON object.')
+  }
+
+  if (payload.action === 'ask-syncy') {
+    const { handleAskSyncyPayload } = await import('./askSyncy.js')
+    return handleAskSyncyPayload(payload, { apiKey, supabaseUrl, supabaseAnonKey, accessToken })
+  }
+
+  if (payload.action === 'sync-knowledge') {
+    const {
+      createUserSupabaseClient,
+      fetchLiveProjectSnapshot,
+      computeLiveMetrics,
+      buildProjectKnowledgeDocuments,
+      syncKnowledgeDocumentsToSupabase
+    } = await import('./rag.js')
+    const supabaseClient = createUserSupabaseClient({
+      supabaseUrl,
+      supabaseAnonKey,
+      accessToken: accessToken || payload?.accessToken
+    })
+    const snapshot = await fetchLiveProjectSnapshot({
+      projectId: payload?.projectId || payload?.workspace?.project?.id || '',
+      workspace: payload?.workspace || {},
+      supabaseClient
+    })
+    const metrics = computeLiveMetrics(snapshot)
+    const docs = buildProjectKnowledgeDocuments(snapshot, metrics)
+    const ai = apiKey || process.env.GEMINI_API_KEY
+      ? new GoogleGenAI({ apiKey: getServerApiKey(apiKey), apiVersion: 'v1beta' })
+      : null
+    return syncKnowledgeDocumentsToSupabase({
+      supabaseClient,
+      projectId: snapshot.project?.id,
+      documents: docs,
+      ai
+    })
   }
 
   if (payload.action === 'analyze') {
@@ -1043,7 +1081,13 @@ export function errorStatus(err) {
   return isRateLimitError(err) ? 429 : 500
 }
 
-export async function handleNodeAnalysisRequest(req, res, { apiKey } = {}) {
+function extractBearer(req) {
+  const auth = String(req?.headers?.authorization || req?.headers?.Authorization || '').trim()
+  const match = /^Bearer\s+(.+)$/i.exec(auth)
+  return match ? match[1].trim() : ''
+}
+
+export async function handleNodeAnalysisRequest(req, res, { apiKey, supabaseUrl, supabaseAnonKey, accessToken } = {}) {
   if (req.method !== 'POST') {
     res.setHeader('Allow', 'POST')
     return sendJson(res, 405, { error: 'Method not allowed. Use POST.' })
@@ -1051,7 +1095,12 @@ export async function handleNodeAnalysisRequest(req, res, { apiKey } = {}) {
 
   try {
     const body = await readJsonBody(req)
-    const result = await handleAnalysisPayload(body, { apiKey })
+    const result = await handleAnalysisPayload(body, {
+      apiKey,
+      supabaseUrl,
+      supabaseAnonKey,
+      accessToken: accessToken || extractBearer(req)
+    })
     return sendJson(res, 200, result)
   } catch (err) {
     return sendJson(res, errorStatus(err), {
