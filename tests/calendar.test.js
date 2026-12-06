@@ -5,7 +5,7 @@ import {weekStart,shiftDay,layoutEvents,eventError} from '../src/features/meetin
 import { useCalendarStore } from '../src/stores/calendar.js'
 test('calendar navigates across month and year boundaries',()=>{assert.equal(weekStart('2026-12-01'),'2026-11-30');assert.equal(shiftDay('2026-12-31',1),'2027-01-01')})
 test('overlapping events get distinct lanes and adjacent events reuse space',()=>{const items=layoutEvents([{id:'a',start:'09:00',end:'10:00'},{id:'b',start:'09:30',end:'11:00'},{id:'c',start:'11:00',end:'12:00'}]);assert.equal(items[0].columns,2);assert.notEqual(items[0].lane,items[1].lane);assert.equal(items[2].columns,1)})
-test('event editor rejects reverse times and off-grid events',()=>{const e={title:'Team meeting',date:'2026-12-01',start:'09:00',end:'10:00'};assert.equal(eventError(e),'');assert.ok(eventError({...e,end:'08:00'}));assert.ok(eventError({...e,start:'06:00'}));assert.ok(eventError({...e,title:'  '}))})
+test('event editor rejects invalid times and allows valid full-day events',()=>{const e={title:'Team meeting',date:'2026-12-01',start:'09:00',end:'10:00'};assert.equal(eventError(e),'');assert.ok(eventError({...e,end:'08:00'}));assert.equal(eventError({...e,start:'06:00'}),'');assert.ok(eventError({...e,start:'25:00'}));assert.equal(eventError({...e,start:'23:30',end:'00:30',endDate:'2026-12-02'}),'');assert.ok(eventError({...e,title:'  '}))})
 
 test('changing block color updates the existing event or team-task block without duplicating', async () => {
   setActivePinia(createPinia())
