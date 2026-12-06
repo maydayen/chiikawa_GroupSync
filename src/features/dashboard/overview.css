@@ -1191,35 +1191,19 @@
 /* ===== Syncy minimal centered card (column 3) ===== */
 .overview-page .desk-syncy {
   min-width: 0;
-  min-height: 365px;
   align-self: stretch;
-  position: relative;
-  overflow: hidden;
   display: flex;
   flex-direction: column;
-  justify-content: space-between;
   align-items: center;
-  box-sizing: border-box;
+  justify-content: space-between;
   text-align: center;
-  border: 1px solid #ecdcdf;
-  border-radius: 14px;
-  padding: 14px;
-  isolation: isolate;
+  background: #ffffff;
+  border: 1px solid #eef2f6;
+  border-radius: 20px;
+  box-shadow: 0 2px 10px rgba(15, 23, 42, 0.03);
+  padding: 16px 18px;
 }
 /* Centered body wrapper: mascot + headline + subtitle share one axis */
-.overview-page .syncy-glass-overlay {
-  position: relative;
-  z-index: 2;
-  width: 100%;
-  flex-shrink: 0;
-  margin: 0;
-  background: rgba(255, 255, 255, 0.86);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
-  border-radius: 14px;
-  padding: 10px 12px;
-  box-shadow: 0 6px 18px rgba(15, 23, 42, 0.10);
-}
 .overview-page .syncy-status-summary {
   display: flex;
   flex-direction: column;
@@ -1227,29 +1211,20 @@
   justify-content: center;
   text-align: center;
   width: 100%;
-  max-width: none;
+  max-width: 240px;
   gap: 6px;
+  margin: 0 0 14px;
   font-size: 12.5px;
   line-height: 1.55;
-  color: #1e293b;
+  color: #475569;
 }
+
 /* Seamless mascot: no frame box — the otter floats directly on the
-   card gradient, scaled so it fills the column comfortably. */
-.overview-page .syncy-stage {
-  position: relative;
-  z-index: 2;
-  flex: 1;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 100%;
-  padding-bottom: 12px;
-}
-.overview-page .syncy-avatar.syncy-scenic-host {
-  position: relative;
-  z-index: 2;
+   clean white card, scaled so it fills the column comfortably. */
+.overview-page .syncy-avatar {
   display: block;
-  width: 140px; height: 140px; max-height: 145px;
+  width: 145px; height: 145px;
+  margin: 10px auto 12px;
   background: transparent; border: 0; box-shadow: none;
 }
 .overview-page .syncy-avatar .otter {
