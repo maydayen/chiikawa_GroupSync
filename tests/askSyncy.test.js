@@ -164,6 +164,8 @@ test('Task Distribution asks for missing details when no tasks or requirements e
   // Pinia store confirmation vs discard test (must not overwrite tasks until confirmed!)
   setActivePinia(createPinia())
   const projectStore = useProjectStore()
+  // Members start empty for created workspaces — seed one so the proposal has a valid owner
+  projectStore.members = [{ name: 'Alice' }]
   const askStore = useAskSyncyStore()
   const pid = projectStore.selected
   const initialCount = projectStore.projectTasks.length
