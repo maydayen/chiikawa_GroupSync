@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import {
   statusToDb, statusFromDb, priorityToDb, priorityFromDb,
   normalizeEmail, colorForUser, initialsFor,
-  taskToDb, taskFromDb, expenseFromDb, eventFromDb
+  taskToDb, taskFromDb, expenseToDb, expenseFromDb, eventFromDb
 } from '../src/stores/supabaseMaps.js'
 
 test('status mapping round-trips all four labels', () => {
@@ -74,6 +74,17 @@ test('expenseFromDb maps paid_by to member name', () => {
   )
   assert.equal(ui.owner, 'Marcus')
   assert.equal(ui.amount, 32.5)
+})
+
+test('expenseToDb resolves member id case-insensitively and falls back to signed-in user id', () => {
+  assert.deepEqual(
+    expenseToDb({ name: ' Lab supplies ', owner: 'marcus', amount: 18.456, date: '2026-12-06' }, { Marcus: 'uuid-m' }, 'uuid-auth'),
+    { description: 'Lab supplies', paid_by: 'uuid-m', amount: 18.46, spent_on: '2026-12-06' }
+  )
+  assert.deepEqual(
+    expenseToDb({ name: 'Snacks', owner: 'You', amount: 12, date: '2026-12-06' }, { Thomas: 'uuid-t' }, 'uuid-auth'),
+    { description: 'Snacks', paid_by: 'uuid-auth', amount: 12, spent_on: '2026-12-06' }
+  )
 })
 
 test('eventFromDb maps snake_case row to UI event', () => {
