@@ -1,13 +1,14 @@
-export const dateKey = date => date.toISOString().slice(0, 10)
-export const parseDay = value => new Date(`${value}T12:00:00Z`)
-export function shiftDay(value, days) { const d=parseDay(value); d.setUTCDate(d.getUTCDate()+days); return dateKey(d) }
-export function weekStart(value) { const d=parseDay(value); return shiftDay(value,-((d.getUTCDay()+6)%7)) }
+export { dateKey, parseDay, shiftDay, weekStart } from '../../utils/dateTime.js'
+import { isDateOnly, eventInstants } from '../../utils/dateTime.js'
 export const minutes = value => { const [h,m]=value.split(':').map(Number); return h*60+m }
 export function eventError(event) {
   if(!event.title.trim()) return 'Give this event a title.'
-  if(!/^\d{4}-\d{2}-\d{2}$/.test(event.date)) return 'Choose a valid date.'
-  if(minutes(event.end)<=minutes(event.start)) return 'End time must be after start time.'
-  if(minutes(event.start)<420 || minutes(event.end)>1320) return 'Choose a time between 7:00 AM and 10:00 PM.'
+  if(!isDateOnly(event.date)) return 'Choose a valid date.'
+  if(!/^([01]\d|2[0-3]):[0-5]\d$/.test(event.start||'') || !/^([01]\d|2[0-3]):[0-5]\d$/.test(event.end||'')) return 'Choose a valid time.'
+  try {
+    const {startsAt,endsAt}=eventInstants(event)
+    if(endsAt<=startsAt)return 'End time must be after start time.'
+  } catch(error) { return error.message }
   return ''
 }
 // Connected overlapping intervals share columns; events meeting at their endpoints do not overlap.

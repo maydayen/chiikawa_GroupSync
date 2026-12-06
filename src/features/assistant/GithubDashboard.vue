@@ -1,4 +1,5 @@
 <script setup>
+import { formatTimestamp } from '../../utils/dateTime.js'
 import { computed, onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { useGithubStore } from '../../stores/github'
@@ -52,7 +53,7 @@ function formatDate(iso) {
   if (!iso) return '—'
   const d = new Date(iso)
   if (Number.isNaN(d.getTime())) return String(iso).slice(0, 10)
-  return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })
+  return formatTimestamp(iso, { day: 'numeric', month: 'short', year: 'numeric' })
 }
 
 const statusBadgeClass = computed(() => {

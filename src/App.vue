@@ -1,4 +1,5 @@
 <script setup>
+import { formatTimestamp } from './utils/dateTime.js'
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch, watchEffect } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { PanelLeftClose, PanelLeftOpen } from 'lucide-vue-next'
@@ -823,10 +824,11 @@ async function leave() {
             </button>
             <div v-if="notifications" class="popover" @keydown.esc="notifications = false">
               <strong>Project notifications</strong>
+              <p v-for="alert in store.deadlineAlerts.slice(0, 3)" :key="alert.id" class="notif-item">{{alert.message}}</p>
               <div v-if="store.notifications.length" class="notif-list">
                 <p v-for="n in store.notifications.slice(0, 8)" :key="n.id" class="notif-item">{{ n.message }}</p>
               </div>
-              <p v-else>{{ store.late.length ? `${store.late.length} task needs a deadline check.` : 'You are all caught up.' }}</p>
+              <p v-else-if="!store.deadlineAlerts.length">{{ store.late.length ? `${store.late.length} task needs a deadline check.` : 'You are all caught up.' }}</p>
               <RouterLink to="/tasks" @click="notifications = false">Review tasks</RouterLink>
             </div>
           </div>
@@ -937,7 +939,7 @@ async function leave() {
             <div v-for="log in syncyAuditLogs.slice(0, 10)" :key="log.id" class="syncy-audit-row">
               <div>
                 <strong>{{ log.summary || log.action_type }}</strong>
-                <small>{{ log.approved_by_name || 'User' }} · {{ new Date(log.executed_at).toLocaleString() }}</small>
+                <small>{{ log.approved_by_name || 'User' }} · {{ formatTimestamp(log.executed_at) }}</small>
               </div>
               <span class="syncy-audit-status" :class="`st-${String(log.action_status || '').toLowerCase()}`">{{ log.action_status }}</span>
             </div>

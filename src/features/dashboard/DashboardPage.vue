@@ -1,4 +1,6 @@
 <script setup>
+import { clock } from '../../stores/clock.js'
+import { dateOnly, daysBetween, isDateOnly, formatDate, isPastEvent, eventsOnDay } from '../../utils/dateTime.js'
 import { computed, nextTick, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { ArrowUpRight } from 'lucide-vue-next'
@@ -35,7 +37,6 @@ function localWeekStart(value) {
   return shiftDay(value, -((d.getUTCDay() + 6) % 7))
 }
 const selected = ref(s.today)
-
 const tzLabel = computed(() => {
   const offsetMinutes = -new Date().getTimezoneOffset()
   const sign = offsetMinutes >= 0 ? '+' : '-'
@@ -43,6 +44,9 @@ const tzLabel = computed(() => {
   const hh = String(Math.floor(abs / 60)).padStart(2, '0')
   const mm = String(abs % 60).padStart(2, '0')
   return `UTC${sign}${hh}:${mm}`
+})
+watch(() => s.today, (day, previous) => {
+  if (selected.value === previous) selected.value = day
 })
 const category = ref('all')
 const taskFilter = ref('mine') // 'mine' | 'team' | 'overdue'
@@ -130,8 +134,7 @@ const filteredEvents = computed(() =>
   events.value.filter((e) => category.value === 'all' || e.kind === category.value)
 )
 const dayAgenda = computed(() =>
-  filteredEvents.value
-    .filter((e) => e.date === selected.value)
+  eventsOnDay(filteredEvents.value, selected.value)
     .sort((a, b) => a.start.localeCompare(b.start) || a.end.localeCompare(b.end))
 )
 
@@ -164,13 +167,11 @@ const projectStatus = computed(() => {
 
 // Card 2: Upcoming Deadline (strictly real project data, zero invented milestones)
 const deadlineInfo = computed(() => {
-  const raw = String(s.project.due || '').trim()
-  const hasDue = Boolean(raw && raw.toUpperCase() !== 'TBD')
-  const mainPart = hasDue ? raw.split(',')[0].trim() : ''
-  const parts = mainPart.split(/\s+/)
-  const hasMonthDay = parts.length >= 2 && /^\d{1,2}$/.test(parts[1])
-  const month = hasMonthDay ? parts[0].slice(0, 3).toUpperCase() : hasDue ? 'DUE' : 'TBD'
-  const day = hasMonthDay ? parts[1] : hasDue ? mainPart : '—'
+  const raw = dateOnly(s.project.due)
+  const hasDue = Boolean(raw)
+  const month = hasDue ? formatDate(raw,{month:'short'}).toUpperCase() : 'TBD'
+  const day = hasDue ? String(Number(raw.slice(-2))) : '—'
+  const remaining = daysBetween(s.today,raw)
 
   const openSorted = s.projectTasks
     .filter((t) => t.status !== 'Done' && /^d{4}-d{2}-d{2}$/.test(String(t.due || '')))
@@ -215,7 +216,7 @@ const deadlineInfo = computed(() => {
     badgeMonth,
     badgeDay,
     badgeTone,
-    fullDate: hasDue ? raw : 'No project deadline set',
+    fullDate: hasDue ? formatDate(raw, { day: 'numeric', month: 'short', year: 'numeric' }) : 'No project deadline set',
     deadlineType: nextTask ? deadlineType : hasDue ? 'Project deadline' : '',
     nextTask,
     focusTitle: nextTask ? nextTask.title : null,
@@ -227,7 +228,7 @@ const deadlineInfo = computed(() => {
       : s.projectTasks.length && !openSorted.length
         ? 'All done'
         : hasDue
-          ? 'On track'
+          ? (remaining < 0 ? `${-remaining} days past submission` : remaining === 0 ? 'Due today' : `${remaining} days left`)
           : 'Unscheduled',
     tone: s.late.length ? 'urgent' : hasDue ? 'calm' : 'neutral'
   }
@@ -299,7 +300,7 @@ const filteredTasksAll = computed(() => {
     )
   }
   if (taskFilter.value === 'overdue') {
-    return sortTasks(s.projectTasks.filter((t) => t.status !== 'Done' && t.due < s.today))
+    return sortTasks(s.projectTasks.filter((t) => t.status !== 'Done' && isDateOnly(t.due) && t.due < s.today))
   }
   return sortTasks(s.projectTasks.filter((t) => showCompleted.value || t.status !== 'Done'))
 })
@@ -390,7 +391,7 @@ function prettyTime(value) {
 }
 
 function format(date, options) {
-  return parseDay(date).toLocaleDateString('en', { ...options, timeZone: 'UTC' })
+  return formatDate(date,options)
 }
 
 
@@ -846,7 +847,7 @@ const priorityClass = (p) =>
                 statusClass(task),
                 {
                   'is-completed': task.status === 'Done',
-                  'task-late': task.status !== 'Done' && task.due < s.today
+                  'task-late': task.status !== 'Done' && isDateOnly(task.due) && task.due < s.today
                 }
               ]"
             >
@@ -871,13 +872,13 @@ const priorityClass = (p) =>
                 <span class="task-row-meta">
                   <span>{{ task.owner }}</span>
                   <span class="meta-sep">·</span>
-                  <span :class="{ 'late-text': task.status !== 'Done' && task.due < s.today }">
+                  <span :class="{ 'late-text': task.status !== 'Done' && isDateOnly(task.due) && task.due < s.today }">
                     {{ format(task.due, { month: 'short', day: 'numeric' }) }}
                   </span>
                   <span v-if="task.priority" class="prio-tag" :class="priorityClass(task.priority)">
                     {{ task.priority }}
                   </span>
-                  <em v-if="task.status !== 'Done' && task.due < s.today" class="overdue-chip">Overdue</em>
+                  <em v-if="task.status !== 'Done' && isDateOnly(task.due) && task.due < s.today" class="overdue-chip">Overdue</em>
                 </span>
               </div>
 
@@ -984,7 +985,7 @@ const priorityClass = (p) =>
               <div class="agenda-item-body">
                 <div class="agenda-item-top">
                   <strong>{{ event.title }}</strong>
-                  <span class="agenda-kind-tag">{{ kindLabels[event.kind] || 'Event' }}</span>
+                  <span class="agenda-kind-tag">{{ isPastEvent(event,clock.instant) ? 'Past' : kindLabels[event.kind] || 'Event' }}</span>
                 </div>
                 <small v-if="event.location" class="agenda-location">{{ event.location }}</small>
               </div>

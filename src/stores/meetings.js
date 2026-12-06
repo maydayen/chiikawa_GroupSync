@@ -1,3 +1,4 @@
+import { rangeToDb, rangeFromDb, eventInstants, preferredTimeZone, moveEvent } from '../utils/dateTime.js'
 import { defineStore } from 'pinia'
 import { supabase, isDemoMode } from '../services/supabase.js'
 import { useAuthStore } from './auth.js'
@@ -51,7 +52,9 @@ export const useMeetingsStore = defineStore('meetings', {
           end,
           status: 'proposed',
           proposedBy: auth.user?.id || 'me',
-          createdAt: new Date().toISOString()
+          createdAt: new Date().toISOString(),
+          timeZone: preferredTimeZone(),
+          ...eventInstants({date,start,end,timeZone:preferredTimeZone()})
         }
         this.meetings.push(meeting)
         // Seed pending responses for every demo member.
@@ -68,7 +71,7 @@ export const useMeetingsStore = defineStore('meetings', {
       }
       const { data, error } = await supabase
         .from('meetings')
-        .insert({ project_id: project, title, date, start_time: start, end_time: end, status: 'proposed', proposed_by: auth.user?.id })
+        .insert({ project_id: project, title, ...rangeToDb({date,start,end}), status: 'proposed', proposed_by: auth.user?.id })
         .select('*')
         .single()
       if (data) {
@@ -141,32 +144,26 @@ export const useMeetingsStore = defineStore('meetings', {
       }
     },
     async reschedule(meetingId, date, start) {
-      if (isDemoMode) {
-        const meeting = this.meetings.find((m) => m.id === meetingId)
-        if (meeting) {
-          meeting.date = date
-          meeting.start = start
-          meeting.status = 'proposed'
-        }
-        for (const r of this.responses.filter((x) => x.meetingId === meetingId)) {
-          r.response = 'pending'
-          r.respondedAt = new Date().toISOString()
-        }
-        return
+      const meeting = this.meetings.find(m => m.id === meetingId)
+      if (!meeting) return
+      const updated = { ...moveEvent(meeting, date, start), status: 'proposed' }
+      if (!isDemoMode) {
+        const { data, error } = await supabase.from('meetings')
+          .update({ ...rangeToDb(updated), status: 'proposed' })
+          .eq('id', meetingId).eq('project_id', meeting.project).select('*').single()
+        if (error) throw error
+        if (!data) throw new Error('Meeting could not be saved.')
+        Object.assign(updated, meetingFromDb(data))
       }
-      const { error } = await supabase.from('meetings').update({ date, start_time: start, status: 'proposed' }).eq('id', meetingId)
-      if (!error) {
-        const meeting = this.meetings.find((m) => m.id === meetingId)
-        if (meeting) {
-          meeting.date = date
-          meeting.start = start
-          meeting.status = 'proposed'
-        }
-        await supabase.from('meeting_responses').update({ response: 'pending', responded_at: new Date().toISOString() }).eq('meeting_id', meetingId)
-        for (const r of this.responses.filter((x) => x.meetingId === meetingId)) {
-          r.response = 'pending'
-          r.respondedAt = new Date().toISOString()
-        }
+      Object.assign(meeting, updated)
+      const respondedAt = new Date().toISOString()
+      if (!isDemoMode) {
+        const { error } = await supabase.from('meeting_responses').update({ response: 'pending', responded_at: respondedAt }).eq('meeting_id', meetingId)
+        if (error) throw error
+      }
+      for (const row of this.responses.filter(r => r.meetingId === meetingId)) {
+        row.response = 'pending'
+        row.respondedAt = respondedAt
       }
     },
     async cancel(meetingId) {
@@ -195,9 +192,7 @@ function meetingFromDb(row) {
     id: row.id,
     project: row.project_id,
     title: row.title,
-    date: row.date,
-    start: row.start_time,
-    end: row.end_time,
+    ...rangeFromDb(row),
     status: row.status,
     proposedBy: row.proposed_by,
     createdAt: row.created_at

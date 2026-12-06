@@ -1,4 +1,5 @@
 import { inflateRawSync } from 'node:zlib'
+import { todayKey, weekStart as currentWeekStart, futureSlots, preferredTimeZone } from '../src/utils/dateTime.js'
 
 export const ILMU_BASE_URL = String(process.env.ILMU_BASE_URL || 'https://api.ilmu.ai/v1').replace(/\/$/, '')
 export const ILMU_CHAT_MODELS = [
@@ -711,8 +712,8 @@ export async function analyzeDocumentForTasks({
   fileBase64 = '',
   members = [],
   projectName = 'Project',
-  projectDue = '2026-12-08',
-  today = '2026-12-01',
+  projectDue = '',
+  today = todayKey(),
   calendarEvents = [],
   apiKey
 }) {
@@ -765,7 +766,7 @@ export async function refineTasksInConversation({
   history = [],
   previousInteractionId = null,
   projectName = 'Project',
-  today = '2026-12-01',
+  today = todayKey(),
   calendarEvents = [],
   apiKey
 }) {
@@ -819,7 +820,7 @@ export async function verifySubmission({
   fileMimeType = '',
   fileBase64 = '',
   projectName = 'Project',
-  today = '2026-12-01',
+  today = todayKey(),
   apiKey
 }) {
   const rubric = String(rubricText || '').trim()
@@ -878,7 +879,7 @@ export async function summarizeDraft({
   fileMimeType = '',
   fileBase64 = '',
   projectName = 'Project',
-  today = '2026-12-01',
+  today = todayKey(),
   apiKey
 }) {
   const cleanedBase64 = cleanBase64(fileBase64)
@@ -934,7 +935,7 @@ export async function generateProjectSignals({
   budget = 0,
   events = [],
   due = '',
-  today = '2026-12-01',
+  today = todayKey(),
   apiKey
 }) {
   const snapshot = JSON.stringify({ tasks, members, expenses, budget, events, due, today }, null, 1)
@@ -966,7 +967,7 @@ export async function draftNudgeMessage({
   alertDetail = '',
   tasks = [],
   events = [],
-  today = '2026-12-01',
+  today = todayKey(),
   apiKey
 }) {
   const cleanTeammate = String(teammate || '').trim()
@@ -991,7 +992,7 @@ export async function summarizeTeamProgress({
   expenses = [],
   budget = 0,
   projectName = 'Project',
-  today = '2026-12-01',
+  today = todayKey(),
   apiKey
 }) {
   const snapshot = JSON.stringify({ tasks, members, expenses, budget, projectName, today }, null, 1)
@@ -1058,7 +1059,7 @@ const SLOT_SUGGESTION_FORMAT = {
   }
 }
 
-export async function extractScheduleFromImage({ fileBase64 = '', fileMimeType = 'image/png', referenceDate = '2026-12-01', apiKey }) {
+export async function extractScheduleFromImage({ fileBase64 = '', fileMimeType = 'image/png', referenceDate = currentWeekStart(todayKey()), timeZone = preferredTimeZone(), apiKey }) {
   const cleanedBase64 = cleanBase64(fileBase64)
   if (!cleanedBase64) throw new HttpError(400, 'A timetable image is required.')
 
@@ -1066,7 +1067,7 @@ export async function extractScheduleFromImage({ fileBase64 = '', fileMimeType =
   const completion = await createChatCompletionWithFallback({
     apiKey,
     systemInstruction: 'You read timetable screenshots for student teams and extract the class/activity schedule as structured events. Times are 24h HH:MM. If the image is a weekly timetable without dates, map rows to the week starting on the given reference date (Monday). Use kind busy for classes and lectures.',
-    prompt: `Reference date (the coming Monday): ${referenceDate}. Extract every class/activity shown in this timetable screenshot as events.`,
+    prompt: `Reference date (the coming Monday): ${referenceDate}. Timezone: ${timeZone}. Extract every class/activity shown in this timetable screenshot as events.`,
     attachment: { fileBase64: cleanedBase64, fileMimeType: safeMime, fileName: 'timetable.png' },
     models: ILMU_VISION_MODELS,
     responseFormat: SCHEDULE_EXTRACTION_FORMAT,
@@ -1076,17 +1077,17 @@ export async function extractScheduleFromImage({ fileBase64 = '', fileMimeType =
   return { reply: String(parsed.reply || '').trim(), events: Array.isArray(parsed.events) ? parsed.events : [] }
 }
 
-export async function suggestMeetingSlots({ availability = [], busyEvents = [], members = [], weekStart = '2026-12-01', durationMinutes = 60, today = '2026-12-01', apiKey }) {
+export async function suggestMeetingSlots({ availability = [], busyEvents = [], members = [], weekStart = currentWeekStart(todayKey()), durationMinutes = 60, today = todayKey(), timeZone = preferredTimeZone(), apiKey }) {
   const snapshot = JSON.stringify({ availability, busyEvents, members, weekStart, durationMinutes }, null, 1)
   const completion = await createChatCompletionWithFallback({
     apiKey,
-    systemInstruction: 'You recommend meeting slots for a student team. Use each member availability (available blocks) and avoid their busy blocks and existing calendar events. Prefer times inside the stated week, working hours 08:00-22:00 MYT. Rank slots by how many members are free. Return at most 5 slots.',
-    prompt: `Reference week start: ${weekStart}\nToday: ${today}\nDesired duration: ${durationMinutes} minutes\n\nWorkspace data:\n${snapshot}\n\nSuggest the best meeting slots.`,
+    systemInstruction: 'You recommend meeting slots for a student team. Use each member availability (available blocks) and avoid their busy blocks and existing calendar events. Prefer times inside the stated week, working hours 08:00-22:00 in the supplied timezone. Rank slots by how many members are free. Return at most 5 slots.',
+    prompt: `Reference week start: ${weekStart}\nCurrent server time: ${new Date().toISOString()}\nTimezone: ${timeZone}\nToday: ${today}\nDesired duration: ${durationMinutes} minutes\n\nWorkspace data:\n${snapshot}\n\nSuggest the best meeting slots.`,
     responseFormat: SLOT_SUGGESTION_FORMAT,
     temperature: 0.3
   })
   const parsed = parseJsonResponse(completion.outputText)
-  return { reply: String(parsed.reply || '').trim(), slots: Array.isArray(parsed.slots) ? parsed.slots : [] }
+  return { reply: String(parsed.reply || '').trim(), slots: futureSlots(Array.isArray(parsed.slots) ? parsed.slots : [], Date.now(), timeZone) }
 }
 
 const GITHUB_INSIGHTS_FORMAT = {
@@ -1139,7 +1140,7 @@ export async function analyzeGithubContributions({
   tasks = [],
   members = [],
   projectName = 'Project',
-  today = '2026-12-01',
+  today = todayKey(),
   isDemoData = false,
   apiKey
 }) {
@@ -1181,7 +1182,7 @@ export async function generateWeeklyGithubReport({
   tasks = [],
   members = [],
   projectName = 'Project',
-  today = '2026-12-01',
+  today = todayKey(),
   isDemoData = false,
   apiKey
 }) {
@@ -1222,7 +1223,7 @@ export async function analyzeDocsContributions({
   tasks = [],
   members = [],
   projectName = 'Project',
-  today = '2026-12-01',
+  today = todayKey(),
   isDemoData = false,
   apiKey
 }) {
@@ -1264,7 +1265,7 @@ export async function generateWeeklyDocsReport({
   tasks = [],
   members = [],
   projectName = 'Project',
-  today = '2026-12-01',
+  today = todayKey(),
   isDemoData = false,
   apiKey
 }) {
@@ -1339,7 +1340,7 @@ export async function generateOverallProjectReport({
   projectName = 'Project',
   course = '',
   due = 'TBD',
-  today = '2026-12-01',
+  today = todayKey(),
   completionPercent = 0,
   budget = 0,
   spent = 0,

@@ -1,3 +1,8 @@
+import { clock, startClock } from './stores/clock.js'
+import { inTimeZone } from './utils/dateTime.js'
+import { useCalendarStore } from './stores/calendar.js'
+import { useAvailabilityStore } from './stores/availability.js'
+import { useMeetingsStore } from './stores/meetings.js'
 import { createApp, watch } from 'vue'
 import { createPinia } from 'pinia'
 import { createRouter, createWebHashHistory } from 'vue-router'
@@ -33,13 +38,20 @@ router.afterEach(to=>{document.title=`${to.meta.title} · Synkita`})
 const app = createApp(App)
 const pinia = createPinia()
 app.use(pinia)
+const stopClock = startClock()
+watch(()=>clock.value.timeZone,zone=>{
+  for(const [store,key] of [[useCalendarStore(pinia),'events'],[useAvailabilityStore(pinia),'rows'],[useMeetingsStore(pinia),'meetings']]) {
+    store[key]=store[key].map(row=>{try{return inTimeZone(row,zone)}catch{return row}})
+  }
+})
+if(import.meta.hot)import.meta.hot.dispose(stopClock)
 
 // Demo workspaces persist per-project context in localStorage; signed-in
 // shared workspaces persist in Supabase instead.
 if (isDemoMode) {
   import('./stores/project').then(({ useProjectStore }) =>
     import('./stores/calendar').then(({ useCalendarStore }) =>
-      installWorkspacePersistence(useProjectStore(pinia), useCalendarStore(pinia))
+      installWorkspacePersistence(useProjectStore(pinia), useCalendarStore(pinia), undefined, useAvailabilityStore(pinia))
     )
   )
 }

@@ -1,3 +1,4 @@
+import { eventsOnDay } from '../../utils/dateTime.js'
 import { computed } from 'vue'
 import { minutes } from './calendar.js'
 
@@ -14,14 +15,14 @@ export function useTeamAvailability(rows, events, members) {
   function memberHourState(memberId, day, hour, endHourArg = null) {
     const start = typeof hour === 'string' ? hour : String(hour).padStart(2, '0') + ':00'
     const end = typeof endHourArg === 'string' ? endHourArg : String((typeof hour === 'string' ? parseInt(hour) : hour) + 1).padStart(2, '0') + ':00'
-    const blocks = memberRows(memberId).filter((r) => r.date === day && r.start < end && r.end > start)
+    const blocks = eventsOnDay(memberRows(memberId),day).filter((r) => r.start < end && r.end > start)
     if (blocks.some((b) => b.kind === 'busy')) return 'busy'
     if (blocks.some((b) => b.kind === 'available')) return 'available'
     return 'none'
   }
 
   function memberDayEntries(memberId, day) {
-    return memberRows(memberId).filter((r) => r.date === day).sort((a, b) => a.start.localeCompare(b.start))
+    return eventsOnDay(memberRows(memberId),day).sort((a, b) => a.start.localeCompare(b.start))
   }
 
   function daySummary(memberId, day) {
@@ -35,9 +36,9 @@ export function useTeamAvailability(rows, events, members) {
   function freeMembers(day, hour, endHourArg = null) {
     const start = typeof hour === 'string' ? hour : String(hour).padStart(2, '0') + ':00'
     const end = typeof endHourArg === 'string' ? endHourArg : String((typeof hour === 'string' ? parseInt(hour) : hour) + 1).padStart(2, '0') + ':00'
-    const calendarBusy = (events.value || []).some((e) => e.date === day && e.kind !== 'deadline' && minutes(e.start) < minutes(end) && minutes(e.end) > minutes(start))
+    const calendarBusy = eventsOnDay(events.value || [],day).some((e) => e.kind !== 'deadline' && minutes(e.start) < minutes(end) && minutes(e.end) > minutes(start))
     return (members.value || []).filter((m) => {
-      const state = memberHourState(m.id || m.name, day, hour)
+      const state = memberHourState(m.id || m.name, day, hour, endHourArg)
       if (state === 'busy') return false
       if (calendarBusy && state !== 'available') return false
       return true
@@ -46,7 +47,7 @@ export function useTeamAvailability(rows, events, members) {
 
   // True when at least one member explicitly marked themselves available.
   function hasExplicitFree(day, start, end) {
-    return rows.value.some((r) => r.date === day && r.kind === 'available' && r.start <= start && r.end >= end)
+    return eventsOnDay(rows.value,day).some((r) => r.kind === 'available' && r.start <= start && r.end >= end)
   }
 
   const memberById = computed(() => {

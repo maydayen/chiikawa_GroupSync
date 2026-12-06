@@ -1,3 +1,4 @@
+import { rangeToDb, rangeFromDb } from '../utils/dateTime.js'
 // Bridges the UI's friendly labels and the Supabase schema's enums/fields.
 
 export const STATUS_TO_DB = {
@@ -116,9 +117,7 @@ export const EVENT_KIND_FROM_DB = {
 export function eventToDb(event) {
   return {
     title: String(event.title || '').trim(),
-    date: event.date,
-    start_time: event.start,
-    end_time: event.end,
+    ...rangeToDb(event),
     kind: EVENT_KIND_TO_DB[event.kind] || 'team',
     location: event.location || '',
     note: event.note || '',
@@ -131,9 +130,7 @@ export function eventFromDb(row) {
     id: row.id,
     project: row.project_id,
     title: row.title,
-    date: row.date,
-    start: row.start_time,
-    end: row.end_time,
+    ...rangeFromDb(row),
     kind: EVENT_KIND_FROM_DB[row.kind] || row.kind || 'team',
     location: row.location,
     note: row.note,

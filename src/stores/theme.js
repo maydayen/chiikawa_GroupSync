@@ -112,6 +112,7 @@ export function writeStoredPreferences(patch, storage = typeof localStorage !== 
   try {
     const existing = readStoredPreferences(storage)
     storage.setItem(PROFILE_PREF_KEY, JSON.stringify({ ...existing, ...patch }))
+    if(typeof window !== 'undefined')window.dispatchEvent(new Event('synkita-preferences'))
   } catch {
     // Storage may be unavailable in private browsing or restricted sandboxes
   }

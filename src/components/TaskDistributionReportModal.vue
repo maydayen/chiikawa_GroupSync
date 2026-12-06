@@ -1,4 +1,5 @@
 <script setup>
+import { formatTimestamp } from '../utils/dateTime.js'
 import { computed } from 'vue'
 import Icon from './Icon.vue'
 import TaskDistributionReportBody from './TaskDistributionReportBody.vue'
@@ -18,7 +19,7 @@ const meta = computed(() => props.report?.meta || {})
 function formatDateTime(iso) {
   if (!iso) return 'Pending confirmation'
   try {
-    return new Date(iso).toLocaleString()
+    return formatTimestamp(iso)
   } catch {
     return iso
   }

@@ -1,4 +1,5 @@
 <script setup>
+import { formatDate, isDateOnly } from '../../utils/dateTime.js'
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useProjectStore } from '../../stores/project'
@@ -355,7 +356,7 @@ const dragOverCol = ref(null)
 const inlineCol = ref(null)
 const inlineTitle = ref('')
 const inlineOwner = ref('You')
-const inlineDue = ref('2026-12-04')
+const inlineDue = ref(s.today)
 const inlinePriority = ref('Medium')
 const inlineTags = ref('')
 
@@ -436,7 +437,7 @@ function getMember(name) {
 }
 
 function getDueBadge(task) {
-  const formatted = new Date(task.due + 'T00:00:00').toLocaleDateString('en-US', {
+  const formatted = formatDate(task.due, {
     month: 'short',
     day: 'numeric'
   })
@@ -444,7 +445,7 @@ function getDueBadge(task) {
   if (task.status === 'Done') {
     return { text: `Done · ${formatted}`, tone: 'due-done' }
   }
-  if (task.due < s.today) {
+  if (isDateOnly(task.due) && task.due < s.today) {
     return { text: `Overdue · ${formatted}`, tone: 'due-overdue' }
   }
   if (task.due === s.today) {
@@ -555,7 +556,7 @@ function startInlineAdd(colId) {
   inlineCol.value = colId
   inlineTitle.value = ''
   inlineOwner.value = 'You'
-  inlineDue.value = s.today || '2026-12-04'
+  inlineDue.value = s.today
   inlinePriority.value = 'Medium'
   inlineTags.value = ''
   // Put the cursor in the title field immediately so the user can type.
@@ -573,7 +574,7 @@ function submitInlineAdd(colId) {
   s.addTask({
     title: inlineTitle.value.trim(),
     owner: inlineOwner.value,
-    due: inlineDue.value || s.today || '2026-12-04',
+    due: inlineDue.value || s.today,
     priority: inlinePriority.value,
     status: colId,
     ...(parsedTags.length ? { tags: parsedTags } : {})
@@ -586,7 +587,7 @@ function openCreate(defaultStatus = 'To do') {
   inlineCol.value = defaultStatus
   inlineTitle.value = ''
   inlineOwner.value = 'You'
-  inlineDue.value = s.today || '2026-12-04'
+  inlineDue.value = s.today
   inlinePriority.value = 'Medium'
   inlineTags.value = ''
 }
@@ -857,7 +858,7 @@ function resetForm() {
                 <p class="side-sub">AI-allocated windows per day</p>
                 <div v-for="day in dailyBlocks" :key="day.date" class="side-day">
                   <div class="side-day-date">
-                    {{ new Date(day.date + 'T00:00:00').toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' }) }}
+                    {{ formatDate(day.date, { weekday: 'short', month: 'short', day: 'numeric' }) }}
                   </div>
                   <div v-for="(b, i) in day.blocks" :key="day.date + '-' + i" class="side-block">
                     <span class="side-block-time">{{ b.startLabel }}</span>

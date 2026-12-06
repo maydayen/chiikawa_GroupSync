@@ -1,3 +1,4 @@
+import { todayKey } from '../src/utils/dateTime.js'
 import crypto from 'node:crypto'
 import { createChatCompletionWithFallback, HttpError, parseJsonResponse } from './ilmu.js'
 import { fetchLiveProjectSnapshot } from './rag.js'
@@ -131,7 +132,7 @@ function addDaysIso(baseIso, delta) {
 function resolveDateString(rawDate, todayIso) {
   const clean = String(rawDate || '').trim()
   if (/^\d{4}-\d{2}-\d{2}$/.test(clean)) return clean
-  const today = /^\d{4}-\d{2}-\d{2}$/.test(todayIso) ? todayIso : new Date().toISOString().slice(0, 10)
+  const today = /^\d{4}-\d{2}-\d{2}$/.test(todayIso) ? todayIso : todayKey()
   const lower = clean.toLowerCase()
   if (!lower) return ''
   if (lower === 'today') return today
@@ -280,7 +281,7 @@ const ACTION_EXTRACTION_SCHEMA = {
  */
 export function extractActionDeterministic(message, snapshot = {}) {
   const clean = String(message || '').trim()
-  const today = snapshot.today || new Date().toISOString().slice(0, 10)
+  const today = snapshot.today || todayKey()
 
   // 1. Project status change ("Move project from Undo to Review", "Change project status to In progress")
   const projStatusRe = /\b(?:move|change|set|update|switch|mark)\b.*\bproject(?:\s+status)?\b.*?(?:\bfrom\s+([A-Za-z -]+?)\s+)?\bto\s+([A-Za-z -]+?)\s*[.?!]*$/i
@@ -461,7 +462,7 @@ export function validateAndBuildActionPreview({ extracted, snapshot, message = '
   const params = extracted?.params || {}
   const targetHint = String(extracted?.targetHint || '').trim()
   const project = snapshot.project || { id: '', name: 'Project', status: 'To do', budget: 0, due: 'TBD' }
-  const today = snapshot.today || new Date().toISOString().slice(0, 10)
+  const today = snapshot.today || todayKey()
 
   if (extracted?.needsClarification) {
     return {
