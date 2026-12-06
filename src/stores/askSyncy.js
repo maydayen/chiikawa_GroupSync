@@ -583,47 +583,18 @@ export const useAskSyncyStore = defineStore('askSyncy', {
       const approvedBy = auth.user?.user_metadata?.full_name || auth.user?.email || 'Team Member'
 
       msg.proposal.status = 'confirmed'
-      msg.proposal.approvedAt = approvedAt
-      msg.proposal.approvedBy = approvedBy
-
-      // Synchronize linked Task Distribution Report & persist confirmed record
-      const reports = this.ensureReportsArray(projectId)
-      const linkedReports = reports.filter(r => r.id === msg.proposal.reportId || r.sourceMsgId === msgId)
-      for (const rep of linkedReports) {
-        rep.meta = {
-          ...(rep.meta || {}),
-          approvalStatus: 'confirmed',
-          approvalStatusLabel: 'Confirmed & Applied',
-          approvedAt,
-          approvedBy
-        }
-        rep.approvalDetails = {
-          ...(rep.approvalDetails || {}),
-          approvalStatus: 'confirmed',
-          approvalStatusLabel: 'Confirmed & Saved to Project',
-          confirmedAssignmentsCount: allocations.length,
-          approvedAt,
-          approvedBy
-        }
-        if (Array.isArray(rep.allocations)) {
-          rep.allocations = rep.allocations.map(row => {
-            const matchedAlloc = allocations.find(a => a.id === row.id || a.title === row.title)
-            const edited = matchedAlloc ? (Boolean(matchedAlloc.editedByUser) || (Boolean(matchedAlloc.initialOwner) && matchedAlloc.initialOwner !== matchedAlloc.owner)) : row.editedByUser
-            return {
-              ...row,
-              owner: matchedAlloc?.owner || row.owner,
-              effortDisplay: matchedAlloc?.effort || row.effortDisplay,
-              priority: matchedAlloc?.priority || row.priority,
-              due: matchedAlloc?.due || row.due,
-              editedByUser: edited,
-              assignmentState: edited ? 'Confirmed (User-Modified & Applied)' : 'Confirmed (AI Plan Applied)'
-            }
-          })
-        }
-        await this.persistReportRecord(projectId, rep, msg.proposal)
-      }
-
-      projectStore.notify(`Applied ${allocations.length} confirmed task allocation${allocations.length === 1 ? '' : 's'} to ${projectStore.project?.name || 'the project'}.`)
+      // Re-run the schedule planner so AI work blocks match the updated tasks
+      const { useCalendarStore } = await import('./calendar.js')
+      const { planTaskEvents } = await import('./planner.js')
+      const calendarStore = useCalendarStore()
+      const planned = planTaskEvents({
+        tasks: projectStore.projectTasks.filter(t => t.project === projectId),
+        projectId,
+        events: calendarStore.events.filter(e => e.project === projectId && !e.id.startsWith('ai-task-')),
+        today: projectStore.today
+      })
+      await calendarStore.addPlannedTaskEvents({ project: projectId, events: planned })
+      projectStore.notify(`Applied ${allocations.length} confirmed task allocation${allocations.length === 1 ? '' : 's'} — schedule updated with ${planned.length} work blocks.`)
       return true
     },
 
