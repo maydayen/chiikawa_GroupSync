@@ -1,28 +1,66 @@
 <script setup>
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useProjectStore } from '../../stores/project'
 import { useCalendarStore } from '../../stores/calendar'
+import { useAuthStore } from '../../stores/auth'
+import { useGithubStore } from '../../stores/github'
+import { useGdocsStore } from '../../stores/gdocs'
 import { shiftDay, weekStart, parseDay, minutes, layoutEvents } from '../meetings/calendar'
+import { computeStatusDistribution, computeBudgetSummary } from './overviewMetrics'
 import Icon from '../../components/Icon.vue'
 import Otter from '../../components/Otter.vue'
+import OverviewStatusMenu from './OverviewStatusMenu.vue'
 import './overview.css'
 
 const s = useProjectStore()
 const calendar = useCalendarStore()
+const auth = useAuthStore()
+const github = useGithubStore()
+const gdocs = useGdocsStore()
 
 const selected = ref(s.today)
 const category = ref('all')
-const taskFilter = ref('upcoming')
+const taskFilter = ref('mine') // 'mine' | 'team' | 'overdue'
+const taskSort = ref('due')    // 'due' | 'priority'
+const showCompleted = ref(false)
+const showAllTasks = ref(false)
 const weekExpanded = ref(false)
 const showRubricPanel = ref(false)
 
-// Quick-add task state
-const showQuickTask = ref(false)
-const quickTitle = ref('')
-const quickOwner = ref('You')
-const quickDue = ref(s.today || '2026-12-04')
-const quickPriority = ref('Medium')
+// Quick-add & inline edit task state
+const showTaskForm = ref(false)
+const editingTaskId = ref(null)
+const formTitle = ref('')
+const formOwner = ref('You')
+const formDue = ref(s.today || '2026-12-04')
+const formPriority = ref('Medium')
+const formStatus = ref('To do')
 
+watch(() => s.selected, () => {
+  showAllTasks.value = false
+  showTaskForm.value = false
+  editingTaskId.value = null
+})
+
+// Resolve current user identity in active project (signed-in Supabase or local workspace)
+const currentUserName = computed(() => {
+  if (auth.isSignedIn && auth.user) {
+    const match = s.members.find(
+      (m) =>
+        (m.id && m.id === auth.user.id) ||
+        (auth.user.email && m.email && m.email.toLowerCase() === auth.user.email.toLowerCase()) ||
+        (auth.displayName && m.name === auth.displayName)
+    )
+    if (match) return match.name
+    if (auth.displayName) return auth.displayName
+  }
+  const localMatch = s.members.find(
+    (m) => m.name === 'You' || (s.displayName && m.name === s.displayName)
+  )
+  return localMatch?.name || s.displayName || 'You'
+})
+
+// Schedule data (reuses existing calendar store & helpers untouched)
 const days = computed(() => Array.from({ length: 7 }, (_, i) => shiftDay(weekStart(selected.value), i)))
 const labels = [
   { id: 'all', name: 'All' },
@@ -59,63 +97,122 @@ function dayKinds(day) {
   return seen
 }
 
-const upcoming = computed(() =>
-  s.projectTasks
-    .filter((t) => t.status !== 'Done' && (taskFilter.value !== 'overdue' || t.due < s.today))
-    .sort((a, b) => a.due.localeCompare(b.due))
-    .slice(0, 5)
-)
-const completed = computed(() => s.projectTasks.filter((t) => t.status === 'Done').length)
-const budgetRatio = computed(() =>
-  s.project.budget ? Math.max(0, Math.min(100, ((s.project.budget - s.spent) / s.project.budget) * 100)) : 0
-)
-
-function barColor(pct) {
-  if (pct < 35) return '#EA4335'   // Low -> Google Red
-  if (pct < 70) return '#FBBC05'   // Middle -> Google Yellow
-  return '#34A853'                 // High -> Google Green
-}
-
-/* Budget-available compact mini donut: spent vs remaining, pastel palette like the Budget tab */
-const DONUT_COLORS = { spent: '#9FD682', remaining: '#DCE5F8' }
-const budgetDonut = computed(() => {
-  const budget = Math.max(0, Number(s.project.budget) || 0)
-  const spent = Math.max(0, Math.min(s.spent, budget))
-  const remaining = Math.max(0, budget - spent)
-  const total = spent + remaining
-  const TAU = Math.PI * 2, SIZE = 64, CX = SIZE / 2, CY = SIZE / 2, R = 28, INNER = 19, GAP = 0.04
-  const arcs = []
-  let start = -Math.PI / 2
-  for (const part of [{ key: 'spent', value: spent }, { key: 'remaining', value: remaining }]) {
-    if (part.value <= 0 || total <= 0) { start += part.value > 0 ? (part.value / (total || 1)) * TAU : 0; continue }
-    const sweep = (part.value / total) * TAU
-    const a0 = start + GAP / 2, a1 = start + sweep - GAP / 2
-    start += sweep
-    const large = sweep - GAP > Math.PI ? 1 : 0
-    const x0 = CX + R * Math.cos(a0), y0 = CY + R * Math.sin(a0)
-    const x1 = CX + R * Math.cos(a1), y1 = CY + R * Math.sin(a1)
-    const xi0 = CX + INNER * Math.cos(a1), yi0 = CY + INNER * Math.sin(a1)
-    const xi1 = CX + INNER * Math.cos(a0), yi1 = CY + INNER * Math.sin(a0)
-    arcs.push({ key: part.key, color: DONUT_COLORS[part.key], d: `M ${x0} ${y0} A ${R} ${R} 0 ${large} 1 ${x1} ${y1} L ${xi0} ${yi0} A ${INNER} ${INNER} 0 ${large} 0 ${xi1} ${yi1} Z` })
-  }
-  return { arcs, remaining }
+// Card 1: Combined Project Progress + 4-status proportional distribution
+const statusDist = computed(() => computeStatusDistribution(s.projectTasks))
+const projectStatus = computed(() => {
+  if (!s.projectTasks.length) return { text: 'No tasks yet', tone: 'neutral' }
+  if (s.completion >= 100) return { text: 'Complete', tone: 'ok' }
+  if (s.late.length) return { text: `${s.late.length} overdue`, tone: 'warn' }
+  return { text: 'On track', tone: 'ok' }
 })
 
-/* Rubric / requirements checking — pulls the pasted brief or uploaded doc name */
-const rubricReady = computed(() => Boolean(
-  (s.contributionDoc && (s.contributionDoc.fileName || s.contributionDoc.content.trim()))
-))
-const rubricTitle = computed(() => (s.contributionDoc && s.contributionDoc.fileName) || (s.contributionDoc && s.contributionDoc.content.trim() ? 'Pasted brief' : ''))
+// Card 2: Upcoming Deadline (strictly real project data, zero invented milestones)
+const deadlineInfo = computed(() => {
+  const raw = String(s.project.due || '').trim()
+  const hasDue = Boolean(raw && raw.toUpperCase() !== 'TBD')
+  const mainPart = hasDue ? raw.split(',')[0].trim() : ''
+  const parts = mainPart.split(/\s+/)
+  const hasMonthDay = parts.length >= 2 && /^\d{1,2}$/.test(parts[1])
+  const month = hasMonthDay ? parts[0].slice(0, 3).toUpperCase() : hasDue ? 'DUE' : 'TBD'
+  const day = hasMonthDay ? parts[1] : hasDue ? mainPart : '—'
+
+  const openSorted = s.projectTasks
+    .filter((t) => t.status !== 'Done')
+    .sort((a, b) => a.due.localeCompare(b.due))
+  const nextTask = s.late[0] || openSorted[0] || null
+
+  return {
+    hasDue,
+    month,
+    day,
+    fullDate: hasDue ? raw : 'No project deadline set',
+    focusTitle: nextTask ? nextTask.title : null,
+    focusEmpty: !s.projectTasks.length
+      ? 'No tasks scheduled yet'
+      : 'All tasks completed',
+    urgentText: s.late.length
+      ? `${s.late.length} overdue`
+      : s.projectTasks.length && !openSorted.length
+        ? 'All done'
+        : hasDue
+          ? 'On track'
+          : 'Unscheduled',
+    tone: s.late.length ? 'urgent' : hasDue ? 'calm' : 'neutral'
+  }
+})
+
+// Card 3: Budget Available (supports normal, zero, and over-budget states)
+const budgetInfo = computed(() => computeBudgetSummary(s.project.budget, s.spent))
+
+// Rubric check (preserved from existing Overview)
+const rubricReady = computed(() =>
+  Boolean(s.contributionDoc && (s.contributionDoc.fileName || s.contributionDoc.content.trim()))
+)
+const rubricTitle = computed(
+  () =>
+    (s.contributionDoc && s.contributionDoc.fileName) ||
+    (s.contributionDoc && s.contributionDoc.content.trim() ? 'Pasted brief' : '')
+)
 const rubricCriteria = computed(() => {
   const text = (s.contributionDoc && s.contributionDoc.content) || ''
-  const lines = text.split(/\r?\n/).map(l => l.trim()).filter(Boolean)
-  const numbered = lines.filter(l => /^(\d+[.)]|[-*•]\s)/.test(l)).map(l => l.replace(/^(\d+[.)]|[-*•])\s*/, '').slice(0, 60))
+  const lines = text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean)
+  const numbered = lines
+    .filter((l) => /^(\d+[.)]|[-*•]\s)/.test(l))
+    .map((l) => l.replace(/^(\d+[.)]|[-*•])\s*/, '').slice(0, 60))
   return numbered.slice(0, 3)
 })
+
+// Linked Project Resources (strictly real store state)
+const linkedRepo = computed(() => github.current?.repository || null)
+const linkedDoc = computed(() => (gdocs.current?.documents && gdocs.current.documents[0]) || null)
+
+// Project tasks filtering & sorting
+const priorityRank = { High: 0, Medium: 1, Low: 2 }
+function sortTasks(list) {
+  return [...list].sort((a, b) => {
+    if (a.status === 'Done' && b.status !== 'Done') return 1
+    if (a.status !== 'Done' && b.status === 'Done') return -1
+    if (taskSort.value === 'priority') {
+      const diff = (priorityRank[a.priority] ?? 1) - (priorityRank[b.priority] ?? 1)
+      if (diff !== 0) return diff
+    }
+    return a.due.localeCompare(b.due)
+  })
+}
+
+const myOpenCount = computed(
+  () => s.projectTasks.filter((t) => t.owner === currentUserName.value && t.status !== 'Done').length
+)
+const teamOpenCount = computed(
+  () => s.projectTasks.filter((t) => t.status !== 'Done').length
+)
+
+const filteredTasksAll = computed(() => {
+  if (taskFilter.value === 'mine') {
+    return sortTasks(
+      s.projectTasks.filter(
+        (t) => t.owner === currentUserName.value && (showCompleted.value || t.status !== 'Done')
+      )
+    )
+  }
+  if (taskFilter.value === 'overdue') {
+    return sortTasks(s.projectTasks.filter((t) => t.status !== 'Done' && t.due < s.today))
+  }
+  return sortTasks(s.projectTasks.filter((t) => showCompleted.value || t.status !== 'Done'))
+})
+
+const INITIAL_TASK_LIMIT = 5
+const displayedTasks = computed(() =>
+  showAllTasks.value ? filteredTasksAll.value : filteredTasksAll.value.slice(0, INITIAL_TASK_LIMIT)
+)
+const hiddenTaskCount = computed(() =>
+  Math.max(0, filteredTasksAll.value.length - displayedTasks.value.length)
+)
 
 const range = computed(
   () => `${format(days.value[0], { month: 'short', day: 'numeric' })} – ${format(days.value[6], { month: 'short', day: 'numeric' })}`
 )
+
 const teamLoad = computed(() =>
   s.members.map((m) => ({
     ...m,
@@ -152,26 +249,68 @@ function eventStyle(e) {
   }
 }
 
-function addQuickTask() {
-  if (!quickTitle.value.trim()) return
-  s.addTask({
-    title: quickTitle.value.trim(),
-    owner: quickOwner.value,
-    due: quickDue.value,
-    priority: quickPriority.value
-  })
-  quickTitle.value = ''
-  showQuickTask.value = false
-  if (s.notify) s.notify('Task added to workspace.')
+function openCreateTask() {
+  if (showTaskForm.value && editingTaskId.value === null) {
+    showTaskForm.value = false
+    return
+  }
+  editingTaskId.value = null
+  formTitle.value = ''
+  formOwner.value = currentUserName.value
+  formDue.value = s.today || '2026-12-04'
+  formPriority.value = 'Medium'
+  formStatus.value = 'To do'
+  showTaskForm.value = true
 }
 
-async function completeTask(task) {
-  await s.updateTask(task.id, { status: 'Done' })
-  if (s.notify) s.notify('Task completed. Nice teamwork!')
+function openEditTask(task) {
+  editingTaskId.value = task.id
+  formTitle.value = task.title
+  formOwner.value = task.owner
+  formDue.value = task.due
+  formPriority.value = task.priority || 'Medium'
+  formStatus.value = task.status
+  showTaskForm.value = true
 }
 
-async function updateTaskStatus(task, event) {
-  await s.updateTask(task.id, { status: event.target.value })
+function closeTaskForm() {
+  showTaskForm.value = false
+  editingTaskId.value = null
+}
+
+async function saveTaskForm() {
+  if (!formTitle.value.trim()) return
+  const payload = {
+    title: formTitle.value.trim(),
+    owner: formOwner.value,
+    due: formDue.value,
+    priority: formPriority.value,
+    status: formStatus.value
+  }
+  if (editingTaskId.value !== null) {
+    await s.updateTask(editingTaskId.value, payload)
+  } else {
+    await s.addTask(payload)
+  }
+  closeTaskForm()
+}
+
+async function removeEditingTask() {
+  if (editingTaskId.value === null) return
+  const id = editingTaskId.value
+  closeTaskForm()
+  await s.deleteTask(id)
+}
+
+async function toggleComplete(task) {
+  const nextStatus = task.status === 'Done' ? 'To do' : 'Done'
+  await s.updateTask(task.id, { status: nextStatus })
+  if (nextStatus === 'Done' && s.notify) s.notify('Task completed. Nice teamwork!')
+}
+
+async function setTaskStatus(task, nextStatus) {
+  await s.updateTask(task.id, { status: nextStatus })
+  if (nextStatus === 'Done' && s.notify) s.notify('Task completed. Nice teamwork!')
 }
 
 const statusClass = (t) =>
@@ -182,6 +321,9 @@ const statusClass = (t) =>
       : t.status === 'In progress'
         ? 'status-progress'
         : 'status-todo'
+
+const priorityClass = (p) =>
+  p === 'High' ? 'prio-high' : p === 'Low' ? 'prio-low' : 'prio-medium'
 </script>
 
 <template>
@@ -190,7 +332,12 @@ const statusClass = (t) =>
     <div class="page-heading overview-heading">
       <div class="overview-heading-copy">
         <h1>Overview</h1>
-        <p>{{ s.project.name }} <span>·</span> Let’s make a little progress.</p>
+        <p>
+          {{ s.project.name }}
+          <template v-if="s.project.course">
+            <span>·</span> {{ s.project.course.split(' · ')[0] }}
+          </template>
+        </p>
       </div>
       <div class="overview-heading-actions">
         <button
@@ -205,14 +352,14 @@ const statusClass = (t) =>
           <span>Rubric: {{ rubricReady ? 'Ready' : 'Not set' }}</span>
           <Icon name="ChevronDown" :size="13" class="rubric-pill-chevron" :class="{ open: showRubricPanel }" />
         </button>
-        <button type="button" class="button primary" @click="showQuickTask = !showQuickTask">
-          <Icon :name="showQuickTask ? 'X' : 'Plus'" :size="15" />
-          {{ showQuickTask ? 'Close' : 'New task' }}
+        <button type="button" class="button primary" @click="openCreateTask">
+          <Icon :name="showTaskForm && editingTaskId === null ? 'X' : 'Plus'" :size="15" />
+          {{ showTaskForm && editingTaskId === null ? 'Close' : 'New task' }}
         </button>
       </div>
     </div>
 
-    <!-- Expandable Rubric check drawer (preserves all rubric status/criteria/link without bloating default height) -->
+    <!-- Expandable Rubric check drawer -->
     <section v-if="showRubricPanel" id="overview-rubric-drawer" class="rubric-drawer" aria-label="Rubric check details">
       <div class="rubric-drawer-main">
         <span class="rubric-drawer-label">Rubric check</span>
@@ -237,71 +384,192 @@ const statusClass = (t) =>
       </div>
     </section>
 
-    <!-- Quick-add task form -->
-    <form v-if="showQuickTask" class="panel form-grid overview-quick-form" @submit.prevent="addQuickTask">
-      <h2 class="span-all">Quick-add a task</h2>
+    <!-- Inline create / edit task form -->
+    <form v-if="showTaskForm" class="panel form-grid overview-quick-form" @submit.prevent="saveTaskForm">
+      <div class="span-all quick-form-head">
+        <h2>{{ editingTaskId !== null ? 'Edit task' : 'Quick-add a task' }}</h2>
+        <RouterLink v-if="editingTaskId !== null" to="/tasks" class="text-link">Open full Tasks view</RouterLink>
+      </div>
       <label class="span-all">
         Task name
-        <input v-model="quickTitle" required maxlength="160" placeholder="What needs to get done?" />
+        <input v-model="formTitle" required maxlength="160" placeholder="What needs to get done?" />
       </label>
       <label>
         Owner
-        <select v-model="quickOwner">
+        <select v-model="formOwner">
           <option v-for="m in s.members" :key="m.name" :value="m.name">{{ m.name }}</option>
         </select>
       </label>
       <label>
         Due date
-        <input type="date" v-model="quickDue" required />
+        <input type="date" v-model="formDue" required />
       </label>
       <label>
         Priority
-        <select v-model="quickPriority">
+        <select v-model="formPriority">
           <option>Low</option>
           <option>Medium</option>
           <option>High</option>
         </select>
       </label>
-      <div class="form-actions">
-        <button type="button" class="button secondary" @click="showQuickTask = false">Cancel</button>
-        <button class="button primary">Add task</button>
+      <div class="form-actions quick-form-actions">
+        <button
+          v-if="editingTaskId !== null"
+          type="button"
+          class="task-delete-link"
+          @click="removeEditingTask"
+        >
+          <Icon name="Trash2" :size="14" />Delete
+        </button>
+        <button type="button" class="button secondary" @click="closeTaskForm">Cancel</button>
+        <button class="button primary">{{ editingTaskId !== null ? 'Save changes' : 'Add task' }}</button>
       </div>
     </form>
 
-    <!-- Four compact pastel summary cards -->
+    <!-- THREE ASYMMETRIC SUMMARY CARDS (2:1:1 desktop, container-query responsive) -->
     <div class="overview-metrics" aria-label="Project summary">
+      <!-- Card 1: Project Progress (~50%, soft pastel periwinkle-blue) -->
       <div class="metric-card metric-progress">
-        <span>Project progress</span>
-        <strong>{{ s.completion }}<small>%</small></strong>
-        <div class="overview-progress">
-          <i :style="{ width: s.completion + '%', background: barColor(s.completion) }"></i>
+        <div class="progress-card-top">
+          <div class="progress-card-head">
+            <span class="metric-label">Project progress</span>
+            <span class="project-status-badge" :class="projectStatus.tone">{{ projectStatus.text }}</span>
+          </div>
+          <RouterLink to="/tasks" class="metric-shortcut">View tasks</RouterLink>
+        </div>
+
+        <div class="progress-card-main">
+          <strong class="progress-hero-val">{{ s.completion }}<small>%</small></strong>
+          <div class="progress-counts">
+            <span class="progress-count-primary">
+              <b>{{ statusDist.completed }}</b> / {{ statusDist.total }} completed
+            </span>
+            <span class="progress-count-sub">{{ statusDist.remaining }} remaining</span>
+          </div>
+        </div>
+
+        <!-- Proportional 4-status stacked horizontal bar (max 4 segments, zero per-task slices) -->
+        <div
+          class="status-dist-bar"
+          role="img"
+          :aria-label="
+            statusDist.total
+              ? `Task status breakdown: ${statusDist.items.map((i) => `${i.count} ${i.label.toLowerCase()}`).join(', ')}`
+              : 'No tasks yet'
+          "
+        >
+          <span
+            v-for="seg in statusDist.visibleSegments"
+            :key="seg.key"
+            class="status-dist-seg"
+            :class="seg.className"
+            :style="{ width: seg.percent + '%' }"
+            :title="`${seg.label}: ${seg.count} (${Math.round(seg.percent)}%)`"
+          ></span>
+        </div>
+
+        <!-- Compact 4-status legend -->
+        <div class="status-dist-legend">
+          <span v-for="item in statusDist.items" :key="item.key" class="dist-legend-item">
+            <i class="dist-dot" :style="{ background: item.color }"></i>
+            <span>{{ item.label }}</span>
+            <b>{{ item.count }}</b>
+          </span>
         </div>
       </div>
-      <div class="metric-card metric-tasks">
-        <span>Tasks completed</span>
-        <strong>{{ completed }}<small> / {{ s.projectTasks.length }}</small></strong>
-        <p>{{ s.projectTasks.length - completed }} remaining</p>
-      </div>
+
+      <!-- Card 2: Upcoming Deadline (~25%, calendar-inspired soft pastel yellow) -->
       <div class="metric-card metric-deadline">
-        <span>Upcoming deadline</span>
-        <strong class="metric-date">{{ s.project.due.split(',')[0] }}</strong>
-        <p>{{ s.late.length ? `${s.late.length} task needs attention` : 'Everything is on track' }}</p>
+        <div class="deadline-card-head">
+          <span class="metric-label">Upcoming deadline</span>
+          <span class="deadline-urgency" :class="deadlineInfo.tone">{{ deadlineInfo.urgentText }}</span>
+        </div>
+
+        <div class="deadline-cal-body">
+          <div class="deadline-cal-badge" :class="{ muted: !deadlineInfo.hasDue }" aria-hidden="true">
+            <span class="cal-badge-month">{{ deadlineInfo.month }}</span>
+            <strong class="cal-badge-day">{{ deadlineInfo.day }}</strong>
+          </div>
+          <div class="deadline-meta">
+            <strong
+              v-if="deadlineInfo.focusTitle"
+              class="deadline-focus-title"
+              :title="deadlineInfo.focusTitle"
+            >
+              {{ deadlineInfo.focusTitle }}
+            </strong>
+            <span v-else class="deadline-focus-empty">{{ deadlineInfo.focusEmpty }}</span>
+            <p class="deadline-date-sub">{{ deadlineInfo.fullDate }}</p>
+          </div>
+        </div>
       </div>
-      <div class="metric-card metric-budget">
-        <span>Budget available</span>
-        <div class="budget-donut-row">
-          <svg width="58" height="58" viewBox="0 0 64 64" role="img" aria-label="Budget usage donut" class="budget-donut">
-            <circle cx="32" cy="32" r="28" fill="none" stroke="#EEF1F8" stroke-width="9" v-if="!budgetDonut.arcs.length" />
-            <path v-for="(arc, i) in budgetDonut.arcs" :key="i" :d="arc.d" :fill="arc.color" />
+
+      <!-- Card 3: Budget Available (~25%, soft pastel lavender, over-budget safe) -->
+      <div class="metric-card metric-budget" :class="{ 'is-over': budgetInfo.overBudget }">
+        <div class="budget-card-head">
+          <span class="metric-label">Budget available</span>
+          <span v-if="budgetInfo.overBudget" class="budget-over-pill">Over budget</span>
+        </div>
+
+        <div class="budget-body-row">
+          <svg
+            width="52"
+            height="52"
+            viewBox="0 0 64 64"
+            role="img"
+            aria-label="Budget usage donut"
+            class="budget-donut"
+          >
+            <circle
+              v-if="!budgetInfo.arcs.length"
+              cx="32"
+              cy="32"
+              r="23.5"
+              fill="none"
+              stroke="#E7ECF8"
+              stroke-width="9"
+            />
+            <template v-for="(arc, i) in budgetInfo.arcs" :key="i">
+              <circle
+                v-if="arc.fullRing"
+                cx="32"
+                cy="32"
+                r="23.5"
+                fill="none"
+                :stroke="arc.color"
+                stroke-width="9"
+              />
+              <path v-else :d="arc.d" :fill="arc.color" />
+            </template>
             <text x="32" y="36" text-anchor="middle" class="budget-donut-value">
-              {{ budgetDonut.remaining >= 1000 ? Math.round(budgetDonut.remaining / 1000) + 'k' : budgetDonut.remaining }}
+              {{
+                budgetInfo.overBudget
+                  ? '!'
+                  : budgetInfo.remaining >= 1000
+                    ? Math.round(budgetInfo.remaining / 1000) + 'k'
+                    : budgetInfo.remaining
+              }}
             </text>
           </svg>
+
           <div class="budget-donut-info">
-            <strong><small>RM </small>{{ s.project.budget - s.spent }}</strong>
-            <p>of RM {{ s.project.budget }} · {{ Math.round(budgetRatio) }}% left</p>
+            <strong v-if="!budgetInfo.overBudget">
+              <small>RM </small>{{ budgetInfo.remaining }}
+            </strong>
+            <strong v-else class="budget-over-val">
+              <small>-RM </small>{{ budgetInfo.overBy }}
+            </strong>
+            <p>
+              <template v-if="budgetInfo.budget > 0">
+                of RM {{ budgetInfo.budget }} · {{ budgetInfo.remainingPct }}% left
+              </template>
+              <template v-else>No budget allocated</template>
+            </p>
+            <div class="budget-mini-bar" aria-hidden="true">
+              <i :style="{ width: budgetInfo.spentPct + '%', background: budgetInfo.overBudget ? '#f87171' : '#9FD682' }"></i>
+            </div>
             <span class="budget-donut-legend">
-              <i class="dot" style="background: #9FD682"></i>spent
+              <i class="dot" :style="{ background: budgetInfo.overBudget ? '#f87171' : '#9FD682' }"></i>spent
               <i class="dot" style="background: #DCE5F8; margin-left: 6px;"></i>left
             </span>
           </div>
@@ -309,33 +577,195 @@ const statusClass = (t) =>
       </div>
     </div>
 
-    <!-- Compact horizontal Syncy recommendation banner -->
-    <section class="syncy-note syncy-banner" aria-label="Syncy insight">
-      <div class="syncy-note-art"><Otter :state="s.mood" /></div>
-      <div class="syncy-banner-body">
-        <div class="syncy-banner-top">
-          <span class="syncy-note-tag"><Icon name="Sparkles" :size="12" />Syncy</span>
-          <h2>{{ s.late.length ? 'One small check-in.' : 'A little breathing room.' }}</h2>
-        </div>
-        <p>
-          {{
-            s.late.length
-              ? `${s.late[0].owner} has a task past its due date. A quick check-in could help things move forward.`
-              : 'No overdue tasks. Your team has room to focus on what comes next.'
-          }}
-        </p>
-      </div>
-      <RouterLink to="/tasks" class="syncy-action">{{ s.late.length ? 'Review the task' : 'Explore your tasks' }}</RouterLink>
-    </section>
+    <!-- Subtle contextual Syncy strip (calm when on track, emphasized when overdue/risk) -->
+    <div
+      class="syncy-inline-strip"
+      :class="{ 'is-alert': s.late.length > 0, 'is-success': s.mood === 'success' }"
+      role="note"
+      aria-label="Syncy recommendation"
+    >
+      <div class="syncy-strip-art"><Otter :state="s.mood" /></div>
+      <p class="syncy-strip-text">
+        <strong>{{ s.late.length ? 'Needs a quick check-in:' : s.mood === 'success' ? 'Everything is wrapped up:' : 'Looking steady:' }}</strong>
+        {{
+          s.late.length
+            ? `${s.late[0].owner} has a task past its due date. A quick check-in could help things move forward.`
+            : s.mood === 'success'
+              ? 'All project tasks are complete. Great teamwork!'
+              : 'No overdue tasks — your team has room to focus on what comes next.'
+        }}
+      </p>
+      <RouterLink to="/tasks" class="syncy-strip-action">
+        {{ s.late.length ? 'Review task' : 'Explore tasks' }}
+      </RouterLink>
+    </div>
 
-    <!-- Main two-column single-view layout: Left = Compact weekly agenda | Right = Priority tasks + Team contributions -->
-    <div class="overview-layout">
-      <!-- LEFT COLUMN: Compact weekly agenda (merges Today panel + preserves Expand hourly view) -->
-      <section class="week-preview" aria-label="Weekly schedule preview">
-        <header class="section-header">
-          <div>
-            <h2>This week</h2>
-            <p>{{ range }}, {{ selected.slice(0, 4) }}</p>
+    <!-- OPEN ASYMMETRIC WORKING DESK (Left ~60% Project tasks | Right ~40% Weekly schedule) -->
+    <div class="working-desk">
+      <!-- LEFT COLUMN (~60%): Project tasks -->
+      <section class="desk-tasks" aria-label="Project tasks">
+        <header class="desk-section-head desk-tasks-head">
+          <h2>Project tasks</h2>
+          <RouterLink to="/tasks" class="text-link">View all tasks</RouterLink>
+        </header>
+
+        <div class="desk-tasks-toolbar">
+          <div class="task-filter-tabs" role="tablist" aria-label="Filter project tasks">
+            <button
+              type="button"
+              role="tab"
+              :class="{ active: taskFilter === 'mine' }"
+              :aria-selected="taskFilter === 'mine'"
+              @click="taskFilter = 'mine'; showAllTasks = false"
+            >
+              My work <span class="tab-count">{{ myOpenCount }}</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              :class="{ active: taskFilter === 'team' }"
+              :aria-selected="taskFilter === 'team'"
+              @click="taskFilter = 'team'; showAllTasks = false"
+            >
+              Team tasks <span class="tab-count">{{ teamOpenCount }}</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              :class="{ active: taskFilter === 'overdue' }"
+              :aria-selected="taskFilter === 'overdue'"
+              @click="taskFilter = 'overdue'; showAllTasks = false"
+            >
+              Needs attention <span class="tab-count warn">{{ s.late.length }}</span>
+            </button>
+          </div>
+
+          <div class="desk-tasks-controls">
+            <button
+              type="button"
+              class="subtle-action-btn"
+              :title="taskSort === 'due' ? 'Sorted by upcoming due date — click to sort by priority' : 'Sorted by priority — click to sort by upcoming due date'"
+              @click="taskSort = taskSort === 'due' ? 'priority' : 'due'"
+            >
+              Sort: {{ taskSort === 'due' ? 'Upcoming' : 'Priority' }}
+            </button>
+            <button
+              v-if="taskFilter !== 'overdue'"
+              type="button"
+              class="subtle-action-btn"
+              :aria-pressed="showCompleted"
+              @click="showCompleted = !showCompleted"
+            >
+              {{ showCompleted ? 'Hide done' : 'Show done' }}
+            </button>
+          </div>
+        </div>
+
+        <div v-if="!displayedTasks.length" class="desk-empty-state">
+          <Icon name="CheckCircle2" :size="18" />
+          <span v-if="taskFilter === 'mine'">You have no unfinished tasks assigned right now.</span>
+          <span v-else-if="taskFilter === 'overdue'">Nothing overdue — everything is on track.</span>
+          <span v-else-if="!s.projectTasks.length">No tasks in this project yet.</span>
+          <span v-else>All project tasks are complete.</span>
+          <button
+            v-if="taskFilter === 'mine' && teamOpenCount"
+            type="button"
+            class="empty-switch-btn"
+            @click="taskFilter = 'team'"
+          >
+            View team tasks ({{ teamOpenCount }})
+          </button>
+          <button
+            v-else-if="!s.projectTasks.length"
+            type="button"
+            class="empty-switch-btn"
+            @click="openCreateTask"
+          >
+            Add first task
+          </button>
+        </div>
+
+        <div v-else class="desk-task-list">
+          <article
+            v-for="task in displayedTasks"
+            :key="task.id"
+            class="task-row-card"
+            :class="[
+              statusClass(task),
+              {
+                'is-completed': task.status === 'Done',
+                'task-late': task.status !== 'Done' && task.due < s.today
+              }
+            ]"
+          >
+            <button
+              type="button"
+              class="task-check"
+              :class="{ checked: task.status === 'Done' }"
+              :aria-pressed="task.status === 'Done'"
+              :aria-label="task.status === 'Done' ? `Mark ${task.title} incomplete` : `Mark ${task.title} complete`"
+              @click="toggleComplete(task)"
+            ></button>
+
+            <div class="task-row-info">
+              <button
+                type="button"
+                class="task-title-btn"
+                :title="`Edit ${task.title}`"
+                @click="openEditTask(task)"
+              >
+                {{ task.title }}
+              </button>
+              <span class="task-row-meta">
+                <span>{{ task.owner }}</span>
+                <span class="meta-sep">·</span>
+                <span :class="{ 'late-text': task.status !== 'Done' && task.due < s.today }">
+                  {{ format(task.due, { month: 'short', day: 'numeric' }) }}
+                </span>
+                <span v-if="task.priority" class="prio-tag" :class="priorityClass(task.priority)">
+                  {{ task.priority }}
+                </span>
+                <em v-if="task.status !== 'Done' && task.due < s.today" class="overdue-chip">Overdue</em>
+              </span>
+            </div>
+
+            <OverviewStatusMenu
+              :model-value="task.status"
+              :task-title="task.title"
+              @change="(val) => setTaskStatus(task, val)"
+            />
+          </article>
+
+          <div class="desk-task-footer">
+            <button
+              v-if="hiddenTaskCount > 0"
+              type="button"
+              class="subtle-action-btn"
+              @click="showAllTasks = true"
+            >
+              Show {{ hiddenTaskCount }} more {{ hiddenTaskCount === 1 ? 'task' : 'tasks' }}
+            </button>
+            <button
+              v-else-if="showAllTasks && filteredTasksAll.length > INITIAL_TASK_LIMIT"
+              type="button"
+              class="subtle-action-btn"
+              @click="showAllTasks = false"
+            >
+              Show fewer
+            </button>
+            <button type="button" class="quick-add-inline" @click="openCreateTask">
+              <Icon name="Plus" :size="13" />Add task
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <!-- RIGHT COLUMN (~40%): Compact Weekly Schedule (separated by subtle hairline divider) -->
+      <section class="desk-schedule" aria-label="Weekly schedule">
+        <header class="desk-section-head schedule-head">
+          <div class="schedule-title-wrap">
+            <h2>Weekly schedule</h2>
+            <p class="schedule-range">{{ range }}, {{ selected.slice(0, 4) }}</p>
           </div>
           <div class="week-navigation">
             <button type="button" class="icon-button" aria-label="Previous preview week" @click="selected = shiftDay(selected, -7)">‹</button>
@@ -344,15 +774,11 @@ const statusClass = (t) =>
             <button
               type="button"
               class="preview-today"
-              style="margin-left: 0;"
               :aria-expanded="weekExpanded"
               @click="weekExpanded = !weekExpanded"
             >
               {{ weekExpanded ? 'Compact' : 'Expand' }}
             </button>
-            <RouterLink :to="{ path: '/meetings', query: { date: selected } }" class="calendar-open" aria-label="Open full calendar">
-              <Icon name="CalendarDays" :size="16" />
-            </RouterLink>
           </div>
         </header>
 
@@ -370,7 +796,6 @@ const statusClass = (t) =>
           <span>MYT · UTC+8</span>
         </div>
 
-        <!-- Default compact weekly agenda (date strip + event dots + selected day's events) -->
         <template v-if="!weekExpanded">
           <div class="compact-weekdays" role="group" aria-label="Select a day in this week">
             <button
@@ -396,13 +821,13 @@ const statusClass = (t) =>
               <span>{{ format(selected, { month: 'short', day: 'numeric' }) }}</span>
             </div>
             <RouterLink :to="{ path: '/meetings', query: { date: selected } }" class="agenda-add-link">
-              <Icon name="Plus" :size="13" />Plan a moment
+              <Icon name="Plus" :size="13" />Add event
             </RouterLink>
           </div>
 
           <div class="agenda-list">
             <p v-if="!dayAgenda.length" class="agenda-empty">
-              Your day is open. A little space to do good work.
+              No events scheduled for this day.
             </p>
             <RouterLink
               v-for="event in dayAgenda"
@@ -423,7 +848,7 @@ const statusClass = (t) =>
           </div>
         </template>
 
-        <!-- Expanded hourly weekly timetable (preserved on demand) -->
+        <!-- Preserved expanded hourly timetable (explicit toggle only) -->
         <div v-else class="preview-scroll">
           <div class="preview-timetable">
             <div class="preview-weekdays">
@@ -470,106 +895,81 @@ const statusClass = (t) =>
           </div>
         </div>
 
-        <div class="preview-bottom">
+        <div class="schedule-footer">
           <span>{{ weekExpanded ? 'Mon–Sun · 8 AM–6 PM' : `${dayAgenda.length} ${dayAgenda.length === 1 ? 'event' : 'events'} on selected day` }}</span>
-          <RouterLink :to="{ path: '/meetings', query: { date: selected } }">View full schedule</RouterLink>
+          <RouterLink :to="{ path: '/meetings', query: { date: selected } }" class="text-link">View full schedule</RouterLink>
         </div>
       </section>
-
-      <!-- RIGHT COLUMN: Top = Priority tasks | Bottom = Team contributions -->
-      <div class="overview-right-col">
-        <section class="overview-tasks" aria-label="Priority tasks">
-          <header class="section-header tasks-header">
-            <div class="tasks-header-left">
-              <h2>Keep things moving</h2>
-              <div class="task-preview-tabs">
-                <button type="button" :class="{ active: taskFilter === 'upcoming' }" :aria-pressed="taskFilter === 'upcoming'" @click="taskFilter = 'upcoming'">
-                  Upcoming
-                </button>
-                <button type="button" :class="{ active: taskFilter === 'overdue' }" :aria-pressed="taskFilter === 'overdue'" @click="taskFilter = 'overdue'">
-                  Needs attention <span>{{ s.late.length }}</span>
-                </button>
-              </div>
-            </div>
-            <RouterLink to="/tasks" class="text-link">All tasks</RouterLink>
-          </header>
-
-          <div v-if="!upcoming.length" class="overview-empty">
-            <Icon name="CheckCircle2" :size="18" />Nothing here needs your attention.
-          </div>
-
-          <div v-else class="overview-task-list">
-            <article
-              v-for="(task, index) in upcoming"
-              :key="task.id"
-              class="task-row-card"
-              :class="[statusClass(task), { 'task-active': index === 0 && taskFilter === 'upcoming', 'task-late': task.due < s.today }]"
-            >
-              <button
-                type="button"
-                class="task-check"
-                :aria-label="`Mark ${task.title} complete`"
-                @click="completeTask(task)"
-              ></button>
-
-              <div class="task-row-info">
-                <strong>{{ task.title }}</strong>
-                <span class="task-row-meta">
-                  {{ task.owner }} ·
-                  <span :class="{ 'late-text': task.due < s.today }">
-                    {{ format(task.due, { month: 'short', day: 'numeric' }) }}
-                  </span>
-                  <em v-if="task.due < s.today" class="overdue-chip">Overdue</em>
-                </span>
-              </div>
-
-              <span class="status-control" :class="statusClass(task)">
-                <span class="status-pill-face" aria-hidden="true">
-                  <span>{{ task.status === 'Done' ? 'Completed' : task.status }}</span>
-                  <Icon class="status-chevron" name="ChevronDown" :size="12" />
-                </span>
-                <select :value="task.status" class="status-select" :aria-label="`Status for ${task.title}`" @change="updateTaskStatus(task, $event)">
-                  <option>To do</option>
-                  <option>In progress</option>
-                  <option>Review</option>
-                  <option value="Done">Completed</option>
-                </select>
-              </span>
-            </article>
-          </div>
-        </section>
-
-        <section class="overview-team" aria-label="Team contributions">
-          <header class="section-header team-header">
-            <div class="team-header-left">
-              <h2>A shared effort</h2>
-              <span class="team-count-meta">{{ s.members.length }} members</span>
-              <span
-                class="team-info-tip"
-                tabindex="0"
-                title="Completed task counts don't measure contribution quality."
-                aria-label="Completed task counts don't measure contribution quality."
-              >
-                <Icon name="Info" :size="13" />
-              </span>
-            </div>
-            <RouterLink to="/assistant" class="text-link">Contribution report</RouterLink>
-          </header>
-
-          <div class="overview-members-grid">
-            <div v-for="member in teamLoad" :key="member.name" class="overview-member">
-              <span class="avatar" :style="{ background: member.color }">{{ member.initials }}</span>
-              <span class="member-name">{{ member.name }}</span>
-              <div class="member-progress">
-                <i :style="{ width: (member.assigned ? (member.done / member.assigned) * 100 : 0) + '%', background: member.color }"></i>
-              </div>
-              <small>{{ member.done }}/{{ member.assigned }}</small>
-            </div>
-          </div>
-
-          <p class="team-footnote">Completed tasks · Counts don’t measure contribution quality.</p>
-        </section>
-      </div>
     </div>
+
+    <!-- FULL-WIDTH BOTTOM STRIP: Team contributions + Secondary Project resources -->
+    <section class="desk-contributions" aria-label="Team contributions">
+      <header class="contrib-head">
+        <div class="contrib-head-left">
+          <h2>Team contributions</h2>
+          <span class="team-count-meta">{{ s.members.length }} {{ s.members.length === 1 ? 'member' : 'members' }}</span>
+          <span
+            class="team-info-tip"
+            tabindex="0"
+            title="Completed task counts don't measure contribution quality."
+            aria-label="Completed task counts don't measure contribution quality."
+          >
+            <Icon name="Info" :size="13" />
+          </span>
+          <span class="contrib-note">Task counts don’t measure contribution quality.</span>
+        </div>
+        <RouterLink to="/assistant" class="text-link">Contribution report</RouterLink>
+      </header>
+
+      <div class="contrib-members-row">
+        <div v-for="member in teamLoad" :key="member.name" class="overview-member">
+          <span class="avatar" :style="{ background: member.color }">{{ member.initials }}</span>
+          <span class="member-name" :title="member.name">{{ member.name }}</span>
+          <div class="member-progress">
+            <i :style="{ width: (member.assigned ? (member.done / member.assigned) * 100 : 0) + '%', background: member.color }"></i>
+          </div>
+          <small>{{ member.done }}/{{ member.assigned }}</small>
+        </div>
+      </div>
+
+      <!-- Compact secondary Project resources strip (real store state only) -->
+      <div class="resources-strip" aria-label="Project resources">
+        <span class="resources-label">Project resources</span>
+        <a
+          v-if="linkedRepo?.htmlUrl"
+          :href="linkedRepo.htmlUrl"
+          target="_blank"
+          rel="noopener noreferrer"
+          class="resource-chip linked"
+        >
+          <Icon name="GitBranch" :size="13" />
+          <span>{{ linkedRepo.fullName || linkedRepo.name }}</span>
+        </a>
+        <RouterLink v-else to="/assistant" class="resource-chip">
+          <Icon name="GitBranch" :size="13" />
+          <span>Link GitHub repo</span>
+        </RouterLink>
+
+        <a
+          v-if="linkedDoc?.url"
+          :href="linkedDoc.url"
+          target="_blank"
+          rel="noopener noreferrer"
+          class="resource-chip linked"
+        >
+          <Icon name="FileText" :size="13" />
+          <span>{{ linkedDoc.title || 'Google Docs report' }}</span>
+        </a>
+        <RouterLink v-else to="/assistant" class="resource-chip">
+          <Icon name="FileText" :size="13" />
+          <span>Link Google Docs</span>
+        </RouterLink>
+
+        <RouterLink to="/analysis" class="resource-chip" :class="{ linked: rubricReady }">
+          <Icon name="FileCode" :size="13" />
+          <span>{{ rubricReady ? rubricTitle : 'Add assignment brief' }}</span>
+        </RouterLink>
+      </div>
+    </section>
   </div>
 </template>
