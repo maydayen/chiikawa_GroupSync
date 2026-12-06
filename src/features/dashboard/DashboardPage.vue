@@ -12,7 +12,6 @@ import { syncyInsights } from './overviewInsights'
 import { computeStatusDistribution, computeBudgetSummary } from './overviewMetrics'
 import Icon from '../../components/Icon.vue'
 import Otter from '../../components/Otter.vue'
-import AppSelect from '../../components/AppSelect.vue'
 import OverviewStatusMenu from './OverviewStatusMenu.vue'
 import './overview.css'
 
@@ -51,22 +50,10 @@ const statusFilter = ref(null) // null | 'Done' | 'In progress' | 'Review' | 'To
 const taskSort = ref('due')    // 'due' | 'priority'
 const showCompleted = ref(false)
 const showRubricPanel = ref(false)
-const taskFormRef = ref(null)
 const tasksSectionRef = ref(null)
-
-// Quick-add & inline edit task state
-const showTaskForm = ref(false)
-const editingTaskId = ref(null)
-const formTitle = ref('')
-const formOwner = ref('You')
-const formDue = ref(s.today || '2026-12-04')
-const formPriority = ref('Medium')
-const formStatus = ref('To do')
 
 watch(() => s.selected, () => {
   statusFilter.value = null
-  showTaskForm.value = false
-  editingTaskId.value = null
 })
 
 // Resolve current user identity in active project (signed-in Supabase or local workspace)
@@ -330,9 +317,6 @@ function openProgressDestination() {
 function openDeadlineDestination() {
   if (deadlineInfo.value.nextTask) {
     openEditTask(deadlineInfo.value.nextTask)
-    nextTick(() => {
-      taskFormRef.value?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
-    })
   } else {
     router.push({ path: '/meetings', query: { date: selected.value } })
   }
@@ -385,57 +369,15 @@ function format(date, options) {
 
 
 
+// Task creation lives on the Task Distribution board now; the dashboard
+// just deep-links there with a flag to auto-open the To Do inline creator.
 function openCreateTask() {
-  if (showTaskForm.value && editingTaskId.value === null) {
-    showTaskForm.value = false
-    return
-  }
-  editingTaskId.value = null
-  formTitle.value = ''
-  formOwner.value = currentUserName.value
-  formDue.value = s.today || '2026-12-04'
-  formPriority.value = 'Medium'
-  formStatus.value = 'To do'
-  showTaskForm.value = true
+  router.push({ path: '/distribution', query: { newTask: '1' } })
 }
 
 function openEditTask(task) {
-  editingTaskId.value = task.id
-  formTitle.value = task.title
-  formOwner.value = task.owner
-  formDue.value = task.due
-  formPriority.value = task.priority || 'Medium'
-  formStatus.value = task.status
-  showTaskForm.value = true
-}
-
-function closeTaskForm() {
-  showTaskForm.value = false
-  editingTaskId.value = null
-}
-
-async function saveTaskForm() {
-  if (!formTitle.value.trim()) return
-  const payload = {
-    title: formTitle.value.trim(),
-    owner: formOwner.value,
-    due: formDue.value,
-    priority: formPriority.value,
-    status: formStatus.value
-  }
-  if (editingTaskId.value !== null) {
-    await s.updateTask(editingTaskId.value, payload)
-  } else {
-    await s.addTask(payload)
-  }
-  closeTaskForm()
-}
-
-async function removeEditingTask() {
-  if (editingTaskId.value === null) return
-  const id = editingTaskId.value
-  closeTaskForm()
-  await s.deleteTask(id)
+  // Editing happens on the Task Distribution board (inline card editor).
+  router.push({ path: '/distribution', query: { editTask: String(task.id) } })
 }
 
 async function toggleComplete(task) {
@@ -491,8 +433,8 @@ const priorityClass = (p) =>
           <Icon name="ChevronDown" :size="13" class="rubric-pill-chevron" :class="{ open: showRubricPanel }" />
         </button>
         <button type="button" class="button primary" @click="openCreateTask">
-          <Icon :name="showTaskForm && editingTaskId === null ? 'X' : 'Plus'" :size="15" />
-          {{ showTaskForm && editingTaskId === null ? 'Close' : 'New task' }}
+          <Icon name="Plus" :size="15" />
+          New task
         </button>
       </div>
     </div>
@@ -521,42 +463,6 @@ const priorityClass = (p) =>
         </button>
       </div>
     </section>
-
-    <!-- Inline create / edit task form -->
-    <form v-if="showTaskForm" ref="taskFormRef" class="panel form-grid overview-quick-form" @submit.prevent="saveTaskForm">
-      <div class="span-all quick-form-head">
-        <h2>{{ editingTaskId !== null ? 'Edit task' : 'Quick-add a task' }}</h2>
-        <RouterLink v-if="editingTaskId !== null" to="/distribution" class="text-link">Open full Tasks view</RouterLink>
-      </div>
-      <label class="span-all">
-        Task name
-        <input v-model="formTitle" required maxlength="160" placeholder="What needs to get done?" />
-      </label>
-      <label>
-        Owner
-        <AppSelect v-model="formOwner" label="Owner" :options="roster.length ? roster.map((m) => ({ value: m.name, label: m.name })) : [{ value: currentUserName, label: currentUserName }]" fullWidth />
-      </label>
-      <label>
-        Due date
-        <input type="date" v-model="formDue" required />
-      </label>
-      <label>
-        Priority
-        <AppSelect v-model="formPriority" label="Priority" :options="['Low', 'Medium', 'High']" fullWidth />
-      </label>
-      <div class="form-actions quick-form-actions">
-        <button
-          v-if="editingTaskId !== null"
-          type="button"
-          class="task-delete-link"
-          @click="removeEditingTask"
-        >
-          <Icon name="Trash2" :size="14" />Delete
-        </button>
-        <button type="button" class="button secondary" @click="closeTaskForm">Cancel</button>
-        <button class="button primary">{{ editingTaskId !== null ? 'Save changes' : 'Add task' }}</button>
-      </div>
-    </form>
 
     <!-- THREE ASYMMETRIC SUMMARY CARDS (2:1:1 desktop, interactive mesh gradient cards) -->
     <div class="overview-metrics" aria-label="Project summary">

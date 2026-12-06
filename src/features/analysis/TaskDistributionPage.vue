@@ -259,6 +259,28 @@ onMounted(() => {
   } else if (!hasDocument.value) {
     hydrateDistributedFromProject()
   }
+
+  // Deep-link from the dashboard's New task / Add task buttons: open the To Do
+  // column's inline creator with the title focused, then clear the flag.
+  if (route.query.newTask === '1') {
+    stage.value = 'board'
+    startInlineAdd('To do')
+    router.replace({ path: '/distribution' })
+    return
+  }
+
+  // Deep-link from the dashboard's task rows / deadline card: open the inline
+  // editor directly on the referenced task.
+  if (route.query.editTask) {
+    stage.value = 'board'
+    hydrateDistributedFromProject()
+    const target = s.distributedTasks.find((t) => String(t.id) === String(route.query.editTask))
+      || s.projectTasks.find((t) => String(t.id) === String(route.query.editTask))
+    if (target) {
+      startEdit(target)
+    }
+    router.replace({ path: '/distribution' })
+  }
 })
 
 /* ===== Tasks board (copied from TasksPage) ===== */
@@ -442,6 +464,10 @@ function startInlineAdd(colId) {
   inlineDue.value = s.today || '2026-12-04'
   inlinePriority.value = 'Medium'
   inlineTags.value = ''
+  // Put the cursor in the title field immediately so the user can type.
+  nextTick(() => {
+    document.querySelector('.cu-inline-form .cu-inline-input')?.focus()
+  })
 }
 
 function submitInlineAdd(colId) {
@@ -994,7 +1020,6 @@ function resetForm() {
                 class="cu-inline-input"
                 placeholder="Task name..."
                 @keyup.enter="submitInlineAdd(col.id)"
-                autofocus
               />
 
               <div class="cu-inline-grid">
