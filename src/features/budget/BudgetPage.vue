@@ -4,6 +4,8 @@ import {useProjectStore} from '../../stores/project'
 import DonutChart from '../../components/DonutChart.vue'
 import BarChart from '../../components/BarChart.vue'
 import Icon from '../../components/Icon.vue'
+import AppSelect from '../../components/AppSelect.vue'
+import FileField from '../../components/FileField.vue'
 import './budget.css'
 
 const s=useProjectStore()
@@ -79,9 +81,15 @@ function remove(expense){if(editingId.value===expense.id)cancel();s.removeExpens
 
 /* ===== Form handlers ===== */
 function openAdd(){editingId.value=null;name.value='';owner.value='You';amount.value=0;date.value=s.today;category.value='Materials';customCategory.value='';receiptName.value='';receiptData.value='';show.value=true}
-function openEdit(expense){editingId.value=expense.id;name.value=expense.name;owner.value=expense.owner;amount.value=expense.amount;date.value=expense.date;receiptName.value=expense.receiptName||'';receiptData.value=expense.receiptData||'';const saved=expense.category||'';if(saved&&CATEGORIES.includes(saved)){category.value=saved;customCategory.value=''}else if(saved){category.value='Other';customCategory.value=saved}else{category.value='Materials';customCategory.value=''}show.value=true}
+function openEdit(expense){editingId.value=expense.id;name.value=expense.name;owner.value=expense.owner;amount.value=expense.amount;date.value=expense.date;receiptName.value=expense.receiptName||'';receiptData.value=expense.receiptData||'';receiptFile.value=null;const saved=expense.category||'';if(saved&&CATEGORIES.includes(saved)){category.value=saved;customCategory.value=''}else if(saved){category.value='Other';customCategory.value=saved}else{category.value='Materials';customCategory.value=''}show.value=true}
 function cancel(){show.value=false;editingId.value=null}
 function resolvedCategory(){if(category.value!=='Other')return category.value;const custom=customCategory.value.trim();return custom||'Other'}
+const receiptFile=ref(null)
+function onReceiptFile(file){
+ if(!file){receiptName.value='';receiptData.value='';receiptFile.value=null;return}
+ receiptFile.value=file
+ onReceiptChange({target:{files:[file]}})
+}
 function onReceiptChange(event){
  const file=event.target?.files?.[0]
  if(!file){receiptName.value='';receiptData.value='';return}
@@ -91,7 +99,7 @@ function onReceiptChange(event){
  reader.onload=()=>{if(typeof reader.result==='string')receiptData.value=reader.result}
  reader.readAsDataURL(file)
 }
-function clearReceipt(){receiptName.value='';receiptData.value='';if(receiptInput.value)receiptInput.value.value=''}
+function clearReceipt(){receiptName.value='';receiptData.value='';receiptFile.value=null;if(receiptInput.value)receiptInput.value.value=''}
 function save(){
  const parsed=Number(amount.value)
  if(!name.value.trim()){s.notify('Give the expense a description before saving.');return}
@@ -109,12 +117,21 @@ function openReceipt(expense){if(expense.receiptData)window.open(expense.receipt
 <!-- ===== Add/Edit form ===== -->
 <form v-if="show" class="budget-card budget-form" @submit.prevent="save">
  <label class="span-all">Expense description<input v-model="name" required maxlength="120"></label>
- <label>Paid by<select v-model="owner"><option v-for="m in s.members" :key="m.name">{{m.name}}</option></select></label>
+ <label>Paid by<AppSelect v-model="owner" label="Paid by" :options="s.members.map((m) => ({ value: m.name, label: m.name }))" fullWidth /></label>
  <label>Amount (RM)<input v-model="amount" type="number" min="0.01" step="0.01" required></label>
- <label>Category<select v-model="category" aria-label="Expense category"><option v-for="c in CATEGORIES" :key="c" :value="c">{{c}}</option></select></label>
+ <label>Category<AppSelect v-model="category" aria-label="Expense category" :options="CATEGORIES" fullWidth /></label>
  <label v-if="category==='Other'">Write your own category<input v-model="customCategory" type="text" maxlength="40" placeholder="e.g. Decorations, Gifts…" aria-label="Custom category name"></label>
  <label>Date<input v-model="date" type="date" required></label>
- <label class="span-all">Receipt / invoice (optional)<span v-if="receiptName" class="receipt-chosen"><Icon name="FileText" :size="14"/><span class="receipt-name">{{receiptName}}</span><button type="button" class="budget-icon-btn" aria-label="Remove attached receipt" @click="clearReceipt"><Icon name="X" :size="14"/></button></span><span v-else class="receipt-upload"><input ref="receiptInput" type="file" accept="image/*,application/pdf" @change="onReceiptChange"><span class="receipt-hint">Attach an image or PDF · under 2 MB · demo only, not persisted</span></span></label>
+ <label class="span-all">Receipt / invoice (optional)<FileField
+    :file="receiptFile"
+    :file-name="receiptName"
+    :hint="'Attach an image or PDF · under 2 MB · kept with this expense'"
+    :aria-label="'Attach receipt or invoice'"
+    accept="image/*,application/pdf"
+    compact
+    @select="onReceiptFile"
+    @clear="clearReceipt"
+  /></label>
  <div class="budget-form-actions span-all"><button v-if="editingId" type="button" class="budget-btn budget-btn-danger" @click="remove(s.projectExpenses.find(e=>e.id===editingId))"><Icon name="Trash2" :size="15"/>Delete</button><span v-else class="span-flex"></span><button type="button" class="budget-btn budget-btn-soft" @click="cancel">Cancel</button><button class="budget-btn budget-btn-primary">{{editingId?'Update expense':'Save expense'}}</button></div>
 </form>
 
@@ -165,10 +182,7 @@ function openReceipt(expense){if(expense.receiptData)window.open(expense.receipt
  <header class="log-header">
   <h2>Recorded expenses</h2>
   <span v-if="hasFilter||quickCategory" class="filter-pill"><Icon name="ListTodo" :size="13"/>{{[activeCategory,activeOwner,quickCategory].filter(Boolean).join(' + ')}}<button class="filter-clear" @click="clearFilters();quickCategory=''">Clear filter</button></span>
-  <select v-model="quickCategory" class="log-filter" aria-label="Quick category filter">
-   <option value="">All categories</option>
-   <option v-for="c in filterOptions" :key="c" :value="c">{{c}}</option>
-  </select>
+  <AppSelect v-model="quickCategory" aria-label="Quick category filter" compact :options="[{ value: '', label: 'All categories' }, ...filterOptions.map((c) => ({ value: c, label: c }))]" />
  </header>
  <div class="table-wrap"><table>
   <thead><tr><th>Expense</th><th>Category</th><th>Paid by</th><th>Date</th><th>Amount</th><th>Receipt</th><th class="actions-col"><span class="sr-only">Actions</span></th></tr></thead>

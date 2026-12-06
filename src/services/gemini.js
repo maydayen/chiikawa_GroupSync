@@ -101,3 +101,19 @@ export async function askSyncyUnified(params) {
 export async function syncProjectKnowledge(params) {
   return postAnalysis({ action: 'sync-knowledge', ...params })
 }
+
+export async function requestTaskDistributionReport(params) {
+  return postAnalysis({ action: 'task-distribution-report', ...params })
+}
+
+export async function executeAskSyncyAction(params) {
+  return postAnalysis({ action: 'ask-syncy-execute-action', ...params })
+}
+
+export async function cancelAskSyncyAction(params) {
+  return postAnalysis({ action: 'ask-syncy-cancel-action', ...params })
+}
+
+export async function fetchAskSyncyActionLogs(params) {
+  return postAnalysis({ action: 'ask-syncy-action-logs', ...params })
+}

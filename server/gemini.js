@@ -1053,6 +1053,71 @@ export async function handleAnalysisPayload(payload, { apiKey, supabaseUrl, supa
     return generateOverallProjectReport({ ...payload, apiKey })
   }
 
+  if (payload.action === 'task-distribution-report') {
+    const { createUserSupabaseClient } = await import('./rag.js')
+    const { generateTaskDistributionReport } = await import('./taskDistributionReport.js')
+    const supabaseClient = createUserSupabaseClient({
+      supabaseUrl,
+      supabaseAnonKey,
+      accessToken: accessToken || payload?.accessToken
+    })
+    return generateTaskDistributionReport({
+      proposal: payload?.proposal || null,
+      projectId: payload?.projectId || payload?.workspace?.project?.id || '',
+      workspace: payload?.workspace || {},
+      supabaseClient,
+      generatedBy: payload?.generatedBy || '',
+      apiKey
+    })
+  }
+
+  if (payload.action === 'ask-syncy-execute-action') {
+    const { createUserSupabaseClient } = await import('./rag.js')
+    const { executePendingAction } = await import('./actions.js')
+    const supabaseClient = createUserSupabaseClient({
+      supabaseUrl,
+      supabaseAnonKey,
+      accessToken: accessToken || payload?.accessToken
+    })
+    return executePendingAction({
+      pendingActionId: payload?.pendingActionId,
+      projectId: payload?.projectId || payload?.workspace?.project?.id || '',
+      workspace: payload?.workspace || {},
+      supabaseClient,
+      authUserId: payload?.userId || ''
+    })
+  }
+
+  if (payload.action === 'ask-syncy-cancel-action') {
+    const { createUserSupabaseClient } = await import('./rag.js')
+    const { cancelPendingAction } = await import('./actions.js')
+    const supabaseClient = createUserSupabaseClient({
+      supabaseUrl,
+      supabaseAnonKey,
+      accessToken: accessToken || payload?.accessToken
+    })
+    return cancelPendingAction({
+      pendingActionId: payload?.pendingActionId,
+      projectId: payload?.projectId || payload?.workspace?.project?.id || '',
+      supabaseClient,
+      authUserId: payload?.userId || ''
+    })
+  }
+
+  if (payload.action === 'ask-syncy-action-logs') {
+    const { createUserSupabaseClient } = await import('./rag.js')
+    const { fetchActionAuditLogs } = await import('./actions.js')
+    const supabaseClient = createUserSupabaseClient({
+      supabaseUrl,
+      supabaseAnonKey,
+      accessToken: accessToken || payload?.accessToken
+    })
+    return fetchActionAuditLogs({
+      projectId: payload?.projectId || '',
+      supabaseClient
+    })
+  }
+
   throw new HttpError(400, 'Unsupported analysis action. Expected "analyze", "refine", "verify", "signals", "nudge", "summarize", "github-insights", or "github-report".')
 }
 
