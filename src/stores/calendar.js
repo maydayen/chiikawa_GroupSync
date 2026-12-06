@@ -190,9 +190,39 @@ export const useCalendarStore=defineStore('calendar',{
     }
   },
   async addPlannedTaskEvents(planned){
-    this.events=[...this.events.filter(e=>!e.id.startsWith('ai-task-')||e.project!==planned.project),...planned.events]
+    // Idempotent re-planning: an existing AI block for the same project with
+    // the same date+start+end+title is the SAME intended work block. Replace
+    // it instead of inserting a copy — repeated schedule generation (re-confirm,
+    // re-save) must not accumulate duplicate rows in Supabase.
+    const fingerprint = (e) => `${e.date}|${e.start}|${e.end}|${String(e.title||'').trim().toLowerCase()}`
+    const existingAi = this.events.filter(e => e.project === planned.project && String(e.id).startsWith('ai-task-'))
+    const kept = this.events.filter(e => !(e.project === planned.project && String(e.id).startsWith('ai-task-')))
+    const incomingKeys = new Set(planned.events.map(fingerprint))
+    const staleAi = existingAi.filter(e => !incomingKeys.has(fingerprint(e)))
+    this.events = [...kept, ...planned.events]
     if(isDemoMode)return
-    const rows=planned.events.map(e=>({project_id:planned.project,...eventToDb(e)}))
+
+    // Delete stale AI blocks in the DB that the new plan no longer contains
+    // (their fingerprint no longer matches any incoming event).
+    const staleIds = staleAi
+      .map(e => String(e.id))
+      .filter(id => isUuid(id.replace(/^ai-task-/, '')) || isUuid(id))
+    if (staleIds.length) {
+      await supabase.from('calendar_events').delete().in('id', staleIds)
+    }
+
+    // Skip events whose fingerprint already exists on a REAL (non-placeholder)
+    // DB row — those are the same intended block saved earlier; re-inserting
+    // would duplicate them.
+    const realRows = this.events.filter(e =>
+      e.project === planned.project &&
+      !String(e.id).startsWith('ai-task-') &&
+      !String(e.id).startsWith('local-')
+    )
+    const realKeys = new Set(realRows.map(fingerprint))
+    const freshEvents = planned.events.filter(e => !realKeys.has(fingerprint(e)))
+
+    const rows=freshEvents.map(e=>({project_id:planned.project,...eventToDb(e)}))
     if(rows.length){
       const{data}=await supabase.from('calendar_events').insert(rows).select('*')
       if(data){

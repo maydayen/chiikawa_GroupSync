@@ -8,6 +8,7 @@ import { useAuthStore } from '../../stores/auth'
 import { useGithubStore } from '../../stores/github'
 import { useGdocsStore } from '../../stores/gdocs'
 import { shiftDay, weekStart, parseDay, minutes, layoutEvents } from '../meetings/calendar'
+import { syncyInsights } from './overviewInsights'
 import { computeStatusDistribution, computeBudgetSummary } from './overviewMetrics'
 import Icon from '../../components/Icon.vue'
 import Otter from '../../components/Otter.vue'
@@ -22,7 +23,28 @@ const auth = useAuthStore()
 const github = useGithubStore()
 const gdocs = useGdocsStore()
 
+// Week-start preference persisted by the Schedule page ('monday' | 'sunday');
+// falls back to Monday. Shared so both views agree.
+const WEEK_START_KEY = 'synkita:week-start'
+const weekStartsMonday = ref((localStorage.getItem(WEEK_START_KEY) || 'monday') !== 'sunday')
+window.addEventListener('storage', (e) => {
+  if (e.key === WEEK_START_KEY) weekStartsMonday.value = (e.newValue || 'monday') !== 'sunday'
+})
+function localWeekStart(value) {
+  if (weekStartsMonday.value) return weekStart(value)
+  const d = parseDay(value)
+  return shiftDay(value, -((d.getUTCDay() + 6) % 7))
+}
 const selected = ref(s.today)
+
+const tzLabel = computed(() => {
+  const offsetMinutes = -new Date().getTimezoneOffset()
+  const sign = offsetMinutes >= 0 ? '+' : '-'
+  const abs = Math.abs(offsetMinutes)
+  const hh = String(Math.floor(abs / 60)).padStart(2, '0')
+  const mm = String(abs % 60).padStart(2, '0')
+  return `UTC${sign}${hh}:${mm}`
+})
 const category = ref('all')
 const taskFilter = ref('mine') // 'mine' | 'team' | 'overdue'
 const statusFilter = ref(null) // null | 'Done' | 'In progress' | 'Review' | 'To do'
@@ -67,7 +89,11 @@ const currentUserName = computed(() => {
 })
 
 // Schedule data (reuses existing calendar store & helpers untouched)
-const days = computed(() => Array.from({ length: 7 }, (_, i) => shiftDay(weekStart(selected.value), i)))
+const days = computed(() => {
+  const start = localWeekStart(selected.value)
+  const ordered = Array.from({ length: 7 }, (_, i) => shiftDay(start, i))
+  return weekStartsMonday.value ? ordered : [ordered[6], ...ordered.slice(0, 6)]
+})
 const labels = [
   { id: 'all', name: 'All' },
   { id: 'team', name: 'Meetings' },
@@ -86,11 +112,14 @@ const events = computed(() => calendar.events.filter((e) => e.project === s.sele
 const filteredEvents = computed(() =>
   events.value.filter((e) => category.value === 'all' || e.kind === category.value)
 )
+const AGENDA_CAP = 5
 const dayAgenda = computed(() =>
   filteredEvents.value
     .filter((e) => e.date === selected.value)
-    .sort((a, b) => a.start.localeCompare(b.start))
+    .sort((a, b) => a.start.localeCompare(b.start) || a.end.localeCompare(b.end))
 )
+const visibleAgenda = computed(() => dayAgenda.value.slice(0, AGENDA_CAP))
+const agendaOverflow = computed(() => dayAgenda.value.length - visibleAgenda.value.length)
 
 function dayKinds(day) {
   const seen = []
@@ -108,7 +137,14 @@ const statusDist = computed(() => computeStatusDistribution(s.projectTasks))
 const projectStatus = computed(() => {
   if (!s.projectTasks.length) return { text: 'No tasks yet', tone: 'neutral' }
   if (s.completion >= 100) return { text: 'Complete', tone: 'ok' }
-  if (s.late.length) return { text: `${s.late.length} overdue`, tone: 'warn' }
+  if (s.late.length) return { text: `${s.late.length} overdue`, tone: 'urgent' }
+  const unassigned = s.projectTasks.filter((t) => t.status !== 'Done' && (!t.owner || t.owner === 'Unassigned')).length
+  if (unassigned) return { text: `${unassigned} unassigned`, tone: 'warn' }
+  if (!String(s.project.due || '').trim() || String(s.project.due).toUpperCase() === 'TBD') {
+    return { text: 'No deadline set', tone: 'warn' }
+  }
+  // On track only when there is real evidence: tasks exist, none overdue,
+  // all assigned, and the project has a deadline.
   return { text: 'On track', tone: 'ok' }
 })
 
@@ -127,11 +163,16 @@ const deadlineInfo = computed(() => {
     .sort((a, b) => a.due.localeCompare(b.due))
   const nextTask = s.late[0] || openSorted[0] || null
 
+  // Type chip: an open task due date is a task deadline; otherwise the project deadline.
+  const deadlineType = nextTask
+    ? (s.late.length ? 'Overdue task deadline' : 'Task deadline')
+    : hasDue ? 'Project deadline' : ''
   return {
     hasDue,
     month,
     day,
     fullDate: hasDue ? raw : 'No project deadline set',
+    deadlineType: nextTask ? deadlineType : hasDue ? 'Project deadline' : '',
     nextTask,
     focusTitle: nextTask ? nextTask.title : null,
     focusEmpty: !s.projectTasks.length
@@ -211,6 +252,10 @@ const filteredTasksAll = computed(() => {
   return sortTasks(s.projectTasks.filter((t) => showCompleted.value || t.status !== 'Done'))
 })
 
+const TASK_CAP = 5
+const visibleTasks = computed(() => filteredTasksAll.value.slice(0, TASK_CAP))
+const taskOverflow = computed(() => filteredTasksAll.value.length - visibleTasks.value.length)
+
 const statusFilterLabel = computed(() => {
   const match = statusDist.value.items.find((i) => i.key === statusFilter.value)
   return match ? match.label : statusFilter.value
@@ -261,15 +306,6 @@ function openBudgetDestination() {
   router.push('/budget')
 }
 
-function openSyncyLateTask() {
-  if (!s.late.length) return
-  statusFilter.value = null
-  taskFilter.value = 'overdue'
-  openEditTask(s.late[0])
-  nextTick(() => {
-    taskFormRef.value?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
-  })
-}
 
 const range = computed(
   () => `${format(days.value[0], { month: 'short', day: 'numeric' })} – ${format(days.value[6], { month: 'short', day: 'numeric' })}`
@@ -277,13 +313,35 @@ const range = computed(
 
 const roster = computed(() => (s.teamWithInvites?.length ? s.teamWithInvites : s.members))
 
+// Syncy Insights: strictly derived from real project state, max 3.
+const syncyCards = computed(() => syncyInsights({
+  tasks: s.projectTasks,
+  today: s.today,
+  events: events.value,
+  members: roster.value.length ? roster.value : s.members,
+  hasDue: Boolean(String(s.project.due || '').trim() && String(s.project.due).toUpperCase() !== 'TBD'),
+  rubricReady: rubricReady.value,
+  budget: s.project.budget,
+  spent: s.spent
+}))
+
 const teamLoad = computed(() =>
   roster.value.map((m) => ({
     ...m,
     assigned: s.projectTasks.filter((t) => t.owner === m.name).length,
-    done: s.projectTasks.filter((t) => t.owner === m.name && t.status === 'Done').length
+    done: s.projectTasks.filter((t) => t.owner === m.name && t.status === 'Done').length,
+    linkedCommits: github.memberStats?.find?.((g) => g.memberName === m.name)?.commits ?? 0,
+    linkedDocs: gdocs.memberStats?.find?.((g) => g.memberName === m.name)?.revisionCount ?? 0
   }))
 )
+
+function prettyTime(value) {
+  const [h, m] = String(value || '').split(':').map(Number)
+  if (Number.isNaN(h)) return value
+  const suffix = h >= 12 ? 'PM' : 'AM'
+  const h12 = h % 12 === 0 ? 12 : h % 12
+  return `${h12}:${String(m).padStart(2, '0')} ${suffix}`
+}
 
 function format(date, options) {
   return parseDay(date).toLocaleDateString('en', { ...options, timeZone: 'UTC' })
@@ -603,7 +661,10 @@ const priorityClass = (p) =>
               {{ deadlineInfo.focusTitle }}
             </strong>
             <span v-else class="deadline-focus-empty">{{ deadlineInfo.focusEmpty }}</span>
-            <p class="deadline-date-sub">{{ deadlineInfo.fullDate }}</p>
+            <p class="deadline-date-sub">
+              <em v-if="deadlineInfo.deadlineType" class="deadline-type-chip">{{ deadlineInfo.deadlineType }}</em>
+              {{ deadlineInfo.fullDate }}
+            </p>
           </div>
         </div>
       </div>
@@ -815,7 +876,7 @@ const priorityClass = (p) =>
             aria-label="Visible project tasks"
           >
             <article
-              v-for="task in filteredTasksAll"
+              v-for="task in visibleTasks"
               :key="task.id"
               class="task-row-card"
               :class="[
@@ -869,6 +930,7 @@ const priorityClass = (p) =>
             <span v-if="filteredTasksAll.length" class="task-list-count">
               {{ filteredTasksAll.length }} {{ filteredTasksAll.length === 1 ? 'task' : 'tasks' }}
             </span>
+            <RouterLink to="/distribution" class="text-link task-view-all-link">View all tasks</RouterLink>
             <button type="button" class="quick-add-inline" @click="openCreateTask">
               <Icon name="Plus" :size="13" />Add task
             </button>
@@ -910,7 +972,7 @@ const priorityClass = (p) =>
           >
             {{ item.name }}
           </button>
-          <span>MYT · UTC+8</span>
+          <span>{{ tzLabel }}</span>
         </div>
 
         <template v-if="!weekExpanded">
@@ -943,11 +1005,16 @@ const priorityClass = (p) =>
           </div>
 
           <div class="agenda-list">
-            <p v-if="!dayAgenda.length" class="agenda-empty">
-              No events scheduled for this day.
-            </p>
+            <div v-if="!dayAgenda.length" class="agenda-empty-state">
+              <Icon name="CalendarDays" :size="18" />
+              <strong>No events scheduled</strong>
+              <span>Nothing planned for this day yet.</span>
+              <RouterLink :to="{ path: '/meetings', query: { date: selected } }" class="agenda-empty-add">
+                <Icon name="Plus" :size="12" />Add an event
+              </RouterLink>
+            </div>
             <RouterLink
-              v-for="event in dayAgenda"
+              v-for="event in visibleAgenda"
               :key="event.id"
               :to="{ path: '/meetings', query: { date: event.date, event: event.id } }"
               class="overview-agenda-item"
@@ -960,7 +1027,14 @@ const priorityClass = (p) =>
                 </div>
                 <small v-if="event.location" class="agenda-location">{{ event.location }}</small>
               </div>
-              <span class="agenda-time-pill">{{ event.start }} – {{ event.end }}</span>
+              <span class="agenda-time-pill">{{ prettyTime(event.start) }} – {{ prettyTime(event.end) }}</span>
+            </RouterLink>
+            <RouterLink
+              v-if="agendaOverflow > 0"
+              :to="{ path: '/meetings', query: { date: selected } }"
+              class="agenda-view-all"
+            >
+              View all {{ dayAgenda.length }} events
             </RouterLink>
           </div>
         </template>
@@ -1018,22 +1092,19 @@ const priorityClass = (p) =>
         </div>
       </section>
 
-      <!-- COLUMN 3: Syncy assistant card (minimal, centered) -->
-      <aside class="desk-syncy" aria-label="Syncy assistant">
-        <div class="syncy-avatar"><Otter :state="s.mood" /></div>
+      <!-- COLUMN 3: Syncy insights card -->
+      <aside class="desk-syncy" aria-label="Syncy insights">
+        <header class="syncy-card-head">
+          <div class="syncy-avatar"><Otter :state="s.mood" /></div>
+          <h2>Syncy insights</h2>
+        </header>
 
-        <div class="syncy-insight" :class="{ 'is-alert': s.late.length > 0, 'is-success': s.mood === 'success' }">
-          <strong class="syncy-insight-head">{{ s.late.length ? 'Needs a quick check-in:' : s.mood === 'success' ? 'Everything is wrapped up:' : 'Looking steady:' }}</strong>
-          <p class="syncy-insight-text">
-            {{
-              s.late.length
-                ? `${s.late[0].owner} has a task past its due date.`
-                : s.mood === 'success'
-                  ? 'All project tasks are complete. Great teamwork!'
-                  : 'No overdue tasks — your team has room to focus.'
-            }}
-          </p>
-        </div>
+        <ul class="syncy-insight-list" aria-live="polite">
+          <li v-for="insight in syncyCards" :key="insight.id" class="syncy-insight-item" :class="insight.tone">
+            <strong class="syncy-insight-head">{{ insight.title }}</strong>
+            <p class="syncy-insight-text">{{ insight.text }}</p>
+          </li>
+        </ul>
 
         <RouterLink to="/assistant" class="button primary syncy-open-btn">
           <Icon name="Sparkles" :size="14" />Open Syncy
@@ -1112,10 +1183,18 @@ const priorityClass = (p) =>
         <div v-for="member in teamLoad" :key="member.name" class="overview-member">
           <span class="avatar" :style="{ background: member.color }">{{ member.initials }}</span>
           <span class="member-name" :title="member.name">{{ member.name }}</span>
-          <div class="member-progress">
+          <div class="member-progress" :title="member.assigned ? `${member.done} of ${member.assigned} tasks completed` : 'No tasks assigned yet'">
             <i :style="{ width: (member.assigned ? (member.done / member.assigned) * 100 : 0) + '%', background: member.color }"></i>
           </div>
-          <small>{{ member.done }}/{{ member.assigned }}</small>
+          <small v-if="member.assigned">{{ member.done }}/{{ member.assigned }}</small>
+          <small v-else class="member-no-tasks">No tasks yet</small>
+
+          <span v-if="member.linkedCommits" class="member-verified" :title="member.linkedCommits + ' linked GitHub commit(s)'">
+            <Icon name="GitBranch" :size="11" />{{ member.linkedCommits }}
+          </span>
+          <span v-if="member.linkedDocs" class="member-verified" :title="member.linkedDocs + ' linked Google Docs revision(s)'">
+            <Icon name="FileText" :size="11" />{{ member.linkedDocs }}
+          </span>
         </div>
       </div>
     </section>

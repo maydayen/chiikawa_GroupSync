@@ -121,7 +121,9 @@ export const useProjectStore = defineStore('project', {
   state: () => ({
     displayName: '',
     selected: 'new-project',
-    today: '2026-12-01',
+    // Actual local date in YYYY-MM-DD (en-CA gives YYYY-MM-DD). Previously a
+    // hardcoded '2026-12-01' made overdue logic and schedule highlighting stale.
+    today: new Date().toLocaleDateString('en-CA'),
     // Onboarding stage tracked PER PROJECT: seeded projects open straight on
     // the dashboard; only newly created ones start in setup.
     overviewStages: { 'new-project': 'setup', campus: 'dashboard', studio: 'dashboard' },
