@@ -1,4 +1,5 @@
 <script setup>
+import { formatTimestamp } from '../utils/dateTime.js'
 import { computed } from 'vue'
 
 const props = defineProps({
@@ -24,7 +25,7 @@ const maxWorkloadHours = computed(() => {
 function formatDateTime(iso) {
   if (!iso) return 'Pending confirmation'
   try {
-    return new Date(iso).toLocaleString()
+    return formatTimestamp(iso)
   } catch {
     return iso
   }

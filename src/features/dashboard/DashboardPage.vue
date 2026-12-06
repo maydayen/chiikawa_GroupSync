@@ -1,8 +1,11 @@
 <script setup>
+import { clock } from '../../stores/clock.js'
+import { dateOnly, daysBetween, isDateOnly, formatDate, isPastEvent, eventsOnDay } from '../../utils/dateTime.js'
 import { computed, nextTick, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { ArrowUpRight } from 'lucide-vue-next'
 import { useProjectStore } from '../../stores/project'
+import { isDemoMode } from '../../services/supabase'
 import { useCalendarStore } from '../../stores/calendar'
 import { useAuthStore } from '../../stores/auth'
 import { useGithubStore } from '../../stores/github'
@@ -35,7 +38,6 @@ function localWeekStart(value) {
   return shiftDay(value, -((d.getUTCDay() + 6) % 7))
 }
 const selected = ref(s.today)
-
 const tzLabel = computed(() => {
   const offsetMinutes = -new Date().getTimezoneOffset()
   const sign = offsetMinutes >= 0 ? '+' : '-'
@@ -43,6 +45,9 @@ const tzLabel = computed(() => {
   const hh = String(Math.floor(abs / 60)).padStart(2, '0')
   const mm = String(abs % 60).padStart(2, '0')
   return `UTC${sign}${hh}:${mm}`
+})
+watch(() => s.today, (day, previous) => {
+  if (selected.value === previous) selected.value = day
 })
 const category = ref('all')
 const taskFilter = ref('mine') // 'mine' | 'team' | 'overdue'
@@ -130,8 +135,7 @@ const filteredEvents = computed(() =>
   events.value.filter((e) => category.value === 'all' || e.kind === category.value)
 )
 const dayAgenda = computed(() =>
-  filteredEvents.value
-    .filter((e) => e.date === selected.value)
+  eventsOnDay(filteredEvents.value, selected.value)
     .sort((a, b) => a.start.localeCompare(b.start) || a.end.localeCompare(b.end))
 )
 
@@ -164,13 +168,11 @@ const projectStatus = computed(() => {
 
 // Card 2: Upcoming Deadline (strictly real project data, zero invented milestones)
 const deadlineInfo = computed(() => {
-  const raw = String(s.project.due || '').trim()
-  const hasDue = Boolean(raw && raw.toUpperCase() !== 'TBD')
-  const mainPart = hasDue ? raw.split(',')[0].trim() : ''
-  const parts = mainPart.split(/\s+/)
-  const hasMonthDay = parts.length >= 2 && /^\d{1,2}$/.test(parts[1])
-  const month = hasMonthDay ? parts[0].slice(0, 3).toUpperCase() : hasDue ? 'DUE' : 'TBD'
-  const day = hasMonthDay ? parts[1] : hasDue ? mainPart : '—'
+  const raw = dateOnly(s.project.due)
+  const hasDue = Boolean(raw)
+  const month = hasDue ? formatDate(raw,{month:'short'}).toUpperCase() : 'TBD'
+  const day = hasDue ? String(Number(raw.slice(-2))) : '—'
+  const remaining = daysBetween(s.today,raw)
 
   // Incomplete-task detection unified with the Project progress bar and the
   // Syncy card: same completion check (status !== Done/Complete/complete and
@@ -234,7 +236,7 @@ const deadlineInfo = computed(() => {
     badgeMonth,
     badgeDay,
     badgeTone,
-    fullDate: hasDue ? raw : 'No project deadline set',
+    fullDate: hasDue ? formatDate(raw, { day: 'numeric', month: 'short', year: 'numeric' }) : 'No project deadline set',
     deadlineType: nextTask ? deadlineType : hasDue ? 'Project deadline' : '',
     nextTask,
     urgencyPill,
@@ -326,7 +328,7 @@ const filteredTasksAll = computed(() => {
     )
   }
   if (taskFilter.value === 'overdue') {
-    return sortTasks(s.projectTasks.filter((t) => t.status !== 'Done' && t.due < s.today))
+    return sortTasks(s.projectTasks.filter((t) => t.status !== 'Done' && isDateOnly(t.due) && t.due < s.today))
   }
   return sortTasks(s.projectTasks.filter((t) => showCompleted.value || t.status !== 'Done'))
 })
@@ -417,7 +419,7 @@ function prettyTime(value) {
 }
 
 function format(date, options) {
-  return parseDay(date).toLocaleDateString('en', { ...options, timeZone: 'UTC' })
+  return formatDate(date,options)
 }
 
 
@@ -529,8 +531,26 @@ const priorityClass = (p) =>
       </div>
     </section>
 
+    <!-- Empty state for signed-in users who do not yet own or belong to any project -->
+    <section
+      v-if="!isDemoMode && !s.loadingShared && !s.projects.length"
+      class="panel overview-empty-workspace"
+      aria-label="No projects yet"
+      style="padding: 36px 24px; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 12px; margin-top: 8px;"
+    >
+      <Icon name="FolderOpen" :size="28" />
+      <h2 style="margin: 0; font-size: 18px;">No projects yet</h2>
+      <p class="muted" style="margin: 0; max-width: 440px;">
+        You do not belong to any projects yet. Create your first project workspace or accept an email invitation link from a teammate.
+      </p>
+      <RouterLink to="/setup?create=1" class="button primary" style="margin-top: 4px;">
+        <Icon name="Plus" :size="15" />
+        Create your first project
+      </RouterLink>
+    </section>
+
     <!-- Dashboard rows: uniform 20px vertical rhythm -->
-    <div class="overview-stack">
+    <div v-else class="overview-stack">
     <!-- THREE ASYMMETRIC SUMMARY CARDS (2:1:1 desktop, interactive mesh gradient cards) -->
     <div class="overview-metrics" aria-label="Project summary">
       <!-- Card 1: Project Progress (~50%, sky blue / cyan / periwinkle mesh gradient) -->
@@ -707,7 +727,7 @@ const priorityClass = (p) =>
               cy="32"
               r="23.5"
               fill="none"
-              stroke="#D2CAE5"
+              class="budget-donut-empty-ring"
               stroke-width="6"
               stroke-dasharray="5 4"
             />
@@ -738,10 +758,11 @@ const priorityClass = (p) =>
                 cy="32"
                 r="23.5"
                 fill="none"
+                :class="arc.key === 'remaining' ? 'budget-arc-remaining-stroke' : ''"
                 :stroke="arc.color"
                 stroke-width="9"
               />
-              <path v-else :d="arc.d" :fill="arc.color" />
+              <path v-else :d="arc.d" :class="arc.key === 'remaining' ? 'budget-arc-remaining-fill' : ''" :fill="arc.color" />
             </template>
             <text x="32" y="36" text-anchor="middle" class="budget-donut-value">
               {{
@@ -767,7 +788,7 @@ const priorityClass = (p) =>
             </div>
             <span class="budget-donut-legend">
               <i class="dot" :style="{ background: budgetInfo.overBudget ? '#C86D6D' : '#7FC9A1' }"></i>spent
-              <i class="dot" style="background: #DCE4F5; margin-left: 6px;"></i>left
+              <i class="dot dot-left"></i>left
             </span>
           </div>
         </div>
@@ -879,7 +900,7 @@ const priorityClass = (p) =>
                 statusClass(task),
                 {
                   'is-completed': task.status === 'Done',
-                  'task-late': task.status !== 'Done' && task.due < s.today
+                  'task-late': task.status !== 'Done' && isDateOnly(task.due) && task.due < s.today
                 }
               ]"
             >
@@ -904,13 +925,13 @@ const priorityClass = (p) =>
                 <span class="task-row-meta">
                   <span>{{ task.owner }}</span>
                   <span class="meta-sep">·</span>
-                  <span :class="{ 'late-text': task.status !== 'Done' && task.due < s.today }">
+                  <span :class="{ 'late-text': task.status !== 'Done' && isDateOnly(task.due) && task.due < s.today }">
                     {{ format(task.due, { month: 'short', day: 'numeric' }) }}
                   </span>
                   <span v-if="task.priority" class="prio-tag" :class="priorityClass(task.priority)">
                     {{ task.priority }}
                   </span>
-                  <em v-if="task.status !== 'Done' && task.due < s.today" class="overdue-chip">Overdue</em>
+                  <em v-if="task.status !== 'Done' && isDateOnly(task.due) && task.due < s.today" class="overdue-chip">Overdue</em>
                 </span>
               </div>
 
@@ -1017,7 +1038,7 @@ const priorityClass = (p) =>
               <div class="agenda-item-body">
                 <div class="agenda-item-top">
                   <strong>{{ event.title }}</strong>
-                  <span class="agenda-kind-tag">{{ kindLabels[event.kind] || 'Event' }}</span>
+                  <span class="agenda-kind-tag">{{ isPastEvent(event,clock.instant) ? 'Past' : kindLabels[event.kind] || 'Event' }}</span>
                 </div>
                 <small v-if="event.location" class="agenda-location">{{ event.location }}</small>
               </div>

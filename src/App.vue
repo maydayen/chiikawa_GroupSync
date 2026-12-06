@@ -1,4 +1,5 @@
 <script setup>
+import { formatTimestamp } from './utils/dateTime.js'
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch, watchEffect } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { PanelLeftClose, PanelLeftOpen } from 'lucide-vue-next'
@@ -13,6 +14,7 @@ import { useGdocsStore } from './stores/gdocs'
 import { useAskSyncyStore } from './stores/askSyncy'
 import { useAuthStore } from './stores/auth'
 import { useThemeStore } from './stores/theme'
+import { getWorkspacePermissions, isWorkspacePendingStatus } from './stores/workspacePermissions'
 import { renderMarkdown } from './utils/markdown'
 import Icon from './components/Icon.vue'
 import ConfirmModal from './components/ConfirmModal.vue'
@@ -307,6 +309,9 @@ const workspaceModalOpen = ref(false)
 const selectedWorkspaceId = ref('')
 const workspaceInviteEmail = ref('')
 const workspaceInviting = ref(false)
+const workspaceActionBusy = ref(false)
+const renamingWorkspace = ref(false)
+const renameWorkspaceDraft = ref('')
 const newWorkspaceName = ref('')
 
 const joinedWorkspaces = computed(() => store.joinedWorkspaces)
@@ -329,6 +334,13 @@ const hiddenWorkspaceCount = computed(() => Math.max(0, joinedWorkspaces.value.l
 const activeTeamWorkspace = computed(() => {
   const list = joinedWorkspaces.value
   return list.find((w) => w.id === selectedWorkspaceId.value) || list[0] || null
+})
+const activeWsPerms = computed(() =>
+  getWorkspacePermissions(activeTeamWorkspace.value, auth.user, { isDemoMode })
+)
+const canSwitchActiveTeamProject = computed(() => {
+  const pid = activeTeamWorkspace.value?.linkedProjectId
+  return Boolean(pid && pid !== store.selected && store.projects.some((p) => p.id === pid))
 })
 
 const sidebarWidth = ref(loadSavedWidth())
@@ -482,9 +494,24 @@ async function confirmDelete() {
   await store.deleteProject(store.selected)
 }
 
-async function openWorkspaceManager(targetWorkspaceId = '') {
-  await store.loadTeamWorkspaces()
+function selectWorkspaceInModal(wsId) {
+  selectedWorkspaceId.value = wsId
+  renamingWorkspace.value = false
+  renameWorkspaceDraft.value = ''
+  store.ensureWorkspaceMembersLoaded(wsId)
+}
+
+function openWorkspaceManager(targetWorkspaceId = '') {
   const explicitId = typeof targetWorkspaceId === 'string' ? targetWorkspaceId : ''
+  renamingWorkspace.value = false
+  renameWorkspaceDraft.value = ''
+
+  // Seed immediately from already-loaded store state if teamWorkspaces is not populated yet.
+  if (!joinedWorkspaces.value.length && !isDemoMode) {
+    store.seedWorkspacesFromStore()
+  }
+
+  // Provide immediate visual feedback: open the modal synchronously without waiting on Supabase.
   if (explicitId && joinedWorkspaces.value.some((w) => w.id === explicitId)) {
     selectedWorkspaceId.value = explicitId
   } else {
@@ -496,22 +523,39 @@ async function openWorkspaceManager(targetWorkspaceId = '') {
     }
   }
   workspaceModalOpen.value = true
+
+  // Reuse fresh user-isolated cache with zero DB queries, or refresh asynchronously in the background.
+  store.loadTeamWorkspaces({ activeWorkspaceId: selectedWorkspaceId.value }).then(() => {
+    if (explicitId && joinedWorkspaces.value.some((w) => w.id === explicitId)) {
+      selectedWorkspaceId.value = explicitId
+    } else if (!joinedWorkspaces.value.some((w) => w.id === selectedWorkspaceId.value)) {
+      selectedWorkspaceId.value = joinedWorkspaces.value[0]?.id || ''
+    }
+    if (selectedWorkspaceId.value) {
+      store.ensureWorkspaceMembersLoaded(selectedWorkspaceId.value)
+    }
+  })
 }
 
 async function createNewWorkspace() {
   const clean = newWorkspaceName.value.trim()
-  if (!clean) return
-  const ws = await store.createTeamWorkspace({ name: clean })
-  if (ws) {
-    selectedWorkspaceId.value = ws.id
-    newWorkspaceName.value = ''
+  if (!clean || workspaceActionBusy.value) return
+  workspaceActionBusy.value = true
+  try {
+    const ws = await store.createTeamWorkspace({ name: clean })
+    if (ws) {
+      selectedWorkspaceId.value = ws.id
+      newWorkspaceName.value = ''
+    }
+  } finally {
+    workspaceActionBusy.value = false
   }
 }
 
 async function invitePersonToWorkspace() {
   const ws = activeTeamWorkspace.value
   const email = workspaceInviteEmail.value.trim()
-  if (!ws || !email || workspaceInviting.value) return
+  if (!ws || !email || workspaceInviting.value || !activeWsPerms.value.canInvite) return
   workspaceInviting.value = true
   try {
     const ok = await store.inviteToWorkspace({ workspaceId: ws.id, email })
@@ -521,19 +565,51 @@ async function invitePersonToWorkspace() {
   }
 }
 
-async function confirmDeleteTeam(ws) {
-  if (!ws) return
-  if (!window.confirm(`Delete team "${ws.name}"? All members and pending invitations in this team will be removed.`)) return
-  const ok = await store.deleteTeamWorkspace(ws.id)
-  if (ok) {
-    selectedWorkspaceId.value = joinedWorkspaces.value[0]?.id || ''
+function startRenameWorkspace() {
+  if (!activeTeamWorkspace.value || !activeWsPerms.value.canRenameWorkspace) return
+  renameWorkspaceDraft.value = activeTeamWorkspace.value.name || ''
+  renamingWorkspace.value = true
+}
+
+function cancelRenameWorkspace() {
+  renamingWorkspace.value = false
+  renameWorkspaceDraft.value = ''
+}
+
+async function submitRenameWorkspace() {
+  const ws = activeTeamWorkspace.value
+  const clean = renameWorkspaceDraft.value.trim()
+  if (!ws || !clean || workspaceActionBusy.value || !activeWsPerms.value.canRenameWorkspace) return
+  workspaceActionBusy.value = true
+  try {
+    const ok = await store.renameTeamWorkspace({ workspaceId: ws.id, name: clean })
+    if (ok) {
+      renamingWorkspace.value = false
+      renameWorkspaceDraft.value = ''
+    }
+  } finally {
+    workspaceActionBusy.value = false
   }
 }
 
-// Remove-member confirmation modal state (reusable ConfirmModal)
+async function confirmDeleteTeam(ws) {
+  if (!ws || workspaceActionBusy.value || !activeWsPerms.value.canDeleteWorkspace) return
+  if (!window.confirm(`Delete team "${ws.name}"? All members and pending invitations in this team will be removed.`)) return
+  workspaceActionBusy.value = true
+  try {
+    const ok = await store.deleteTeamWorkspace(ws.id)
+    if (ok) {
+      selectedWorkspaceId.value = joinedWorkspaces.value[0]?.id || ''
+    }
+  } finally {
+    workspaceActionBusy.value = false
+  }
+}
+
+// Remove-member / cancel-invite confirmation modal state (reusable ConfirmModal)
 const removeMemberModal = ref({ open: false, member: null })
 function confirmRemoveMember(member) {
-  if (!activeTeamWorkspace.value || !member) return
+  if (!activeTeamWorkspace.value || !member || workspaceActionBusy.value || !activeWsPerms.value.canRemoveTarget(member)) return
   removeMemberModal.value = { open: true, member }
 }
 function closeRemoveMemberModal() {
@@ -543,20 +619,56 @@ async function executeRemoveMember() {
   const ws = activeTeamWorkspace.value
   const member = removeMemberModal.value.member
   closeRemoveMemberModal()
-  if (!ws || !member) return
-  const ok = await store.removeWorkspaceMember({ workspaceId: ws.id, memberKey: member.email || member.id })
-  if (ok) store.notify(`Removed ${member.name} from "${ws.name}".`)
+  if (!ws || !member || workspaceActionBusy.value || !activeWsPerms.value.canRemoveTarget(member)) return
+  workspaceActionBusy.value = true
+  try {
+    await store.removeWorkspaceMember({ workspaceId: ws.id, memberKey: member.email || member.id || member.rowId })
+  } finally {
+    workspaceActionBusy.value = false
+  }
 }
 
-// Signed-in users load the team's shared content on mount and right after login.
+async function confirmLeaveWorkspace(ws) {
+  if (!ws || workspaceActionBusy.value || !activeWsPerms.value.canLeaveWorkspace) return
+  const okConfirm = window.confirm(
+    `Leave "${ws.name}"? You will lose access to this workspace, while your historical tasks, contributions, and financial records will be preserved.`
+  )
+  if (!okConfirm) return
+  workspaceActionBusy.value = true
+  try {
+    const ok = await store.leaveTeamWorkspace(ws.id)
+    if (ok) {
+      selectedWorkspaceId.value = joinedWorkspaces.value[0]?.id || ''
+      if (!joinedWorkspaces.value.length) workspaceModalOpen.value = false
+    }
+  } finally {
+    workspaceActionBusy.value = false
+  }
+}
+
+function switchToLinkedWorkspaceProject(ws) {
+  if (!ws?.linkedProjectId) return
+  workspaceModalOpen.value = false
+  switchProjectById(ws.linkedProjectId)
+}
+
+// Signed-in users load ONLY their authorized shared workspace on mount, login, or account switch.
 let workspaceLoadedFor = null
 async function syncSharedWorkspace() {
-  if (isDemoMode || !auth.isSignedIn || !auth.user?.id) {
-    if (!auth.isSignedIn) workspaceLoadedFor = null
+  if (isDemoMode) return
+  const uid = auth.user?.id || null
+  if (!auth.isSignedIn || !uid) {
+    if (workspaceLoadedFor !== null) {
+      workspaceLoadedFor = null
+      await store.clearSessionState()
+    }
     return
   }
-  if (store.loadingShared || workspaceLoadedFor === auth.user.id) return
-  workspaceLoadedFor = auth.user.id
+  if (workspaceLoadedFor && workspaceLoadedFor !== uid) {
+    await store.clearSessionState()
+  }
+  if (store.loadingShared || workspaceLoadedFor === uid) return
+  workspaceLoadedFor = uid
   await store.loadWorkspace()
 }
 
@@ -564,10 +676,10 @@ onMounted(async () => {
   window.addEventListener('pointerdown', onDocumentPointerDown)
   if (!auth.ready && !isDemoMode) await auth.init()
   await syncSharedWorkspace()
-  if (!store.workspacesLoaded) await store.loadTeamWorkspaces()
+  if (isDemoMode && !store.workspacesLoaded) await store.loadTeamWorkspaces()
 })
 
-watch(() => auth.isSignedIn, () => {
+watch(() => auth.user?.id || null, () => {
   syncSharedWorkspace()
 })
 
@@ -599,7 +711,12 @@ async function leave() {
   endDemoSession()
   store.leaveDemoWorkspace()
   profile.value = false
-  store.unsubscribeRealtime()
+  workspaceLoadedFor = null
+  if (!isDemoMode) {
+    await store.clearSessionState()
+  } else {
+    store.unsubscribeRealtime()
+  }
   router.push('/')
 }
 </script>
@@ -844,10 +961,11 @@ async function leave() {
             </button>
             <div v-if="notifications" class="popover" @keydown.esc="notifications = false">
               <strong>Project notifications</strong>
+              <p v-for="alert in store.deadlineAlerts.slice(0, 3)" :key="alert.id" class="notif-item">{{alert.message}}</p>
               <div v-if="store.notifications.length" class="notif-list">
                 <p v-for="n in store.notifications.slice(0, 8)" :key="n.id" class="notif-item">{{ n.message }}</p>
               </div>
-              <p v-else>{{ store.late.length ? `${store.late.length} task needs a deadline check.` : 'You are all caught up.' }}</p>
+              <p v-else-if="!store.deadlineAlerts.length">{{ store.late.length ? `${store.late.length} task needs a deadline check.` : 'You are all caught up.' }}</p>
               <RouterLink to="/tasks" @click="notifications = false">Review tasks</RouterLink>
             </div>
           </div>
@@ -880,9 +998,18 @@ async function leave() {
       </header>
 
       <main id="main" tabindex="-1">
-        <RouterView v-slot="{ Component }">
+        <div v-if="store.switchingProject" class="workspace-switch-skeleton" role="status" aria-live="polite" aria-label="Loading workspace">
+          <div class="ws-skel-bar ws-skel-title"></div>
+          <div class="ws-skel-grid">
+            <div class="ws-skel-card"></div>
+            <div class="ws-skel-card"></div>
+            <div class="ws-skel-card"></div>
+          </div>
+          <div class="ws-skel-card ws-skel-wide"></div>
+        </div>
+        <RouterView v-else v-slot="{ Component }">
           <Transition name="page" mode="out-in">
-            <div class="route-surface" :key="route.path + '|' + store.selected">
+            <div class="route-surface" :key="route.path">
               <component :is="Component" />
             </div>
           </Transition>
@@ -921,7 +1048,7 @@ async function leave() {
       ></span>
       <header class="analysis-pane-header syncy-drag-handle" title="Drag to move" @pointerdown="startSyncyDrag">
         <div class="analysis-chat-title">
-          <div class="analysis-mini-otter" style="color: #1d4ed8;"><Icon name="Sparkles" :size="18" /></div>
+          <div class="analysis-mini-otter syncy-spark-badge"><Icon name="Sparkles" :size="18" /></div>
           <div>
             <h2>Ask Syncy</h2>
             <span>{{ isDistributionPage ? 'AI Task Distribution Assistant' : 'Project Intelligence · Live RAG Assistant' }}</span>
@@ -958,7 +1085,7 @@ async function leave() {
             <div v-for="log in syncyAuditLogs.slice(0, 10)" :key="log.id" class="syncy-audit-row">
               <div>
                 <strong>{{ log.summary || log.action_type }}</strong>
-                <small>{{ log.approved_by_name || 'User' }} · {{ new Date(log.executed_at).toLocaleString() }}</small>
+                <small>{{ log.approved_by_name || 'User' }} · {{ formatTimestamp(log.executed_at) }}</small>
               </div>
               <span class="syncy-audit-status" :class="`st-${String(log.action_status || '').toLowerCase()}`">{{ log.action_status }}</span>
             </div>
@@ -1202,18 +1329,22 @@ async function leave() {
         <div class="ws-modal-grid">
           <div class="ws-list-col">
             <form class="ws-create-form" @submit.prevent="createNewWorkspace">
-              <input v-model="newWorkspaceName" type="text" placeholder="New workspace name…" aria-label="New workspace name" maxlength="50" />
-              <button type="submit" class="button secondary" :disabled="!newWorkspaceName.trim()">Create</button>
+              <input v-model="newWorkspaceName" type="text" placeholder="New workspace name…" aria-label="New workspace name" maxlength="50" :disabled="workspaceActionBusy" />
+              <button type="submit" class="button secondary" :disabled="workspaceActionBusy || !newWorkspaceName.trim()">Create</button>
             </form>
 
             <div class="ws-list">
+              <div v-if="store.loadingWorkspaces && !joinedWorkspaces.length" class="ws-list-skeleton" aria-busy="true">
+                <div class="ws-skel-bar"></div>
+                <div class="ws-skel-bar"></div>
+              </div>
               <button
                 v-for="ws in joinedWorkspaces"
                 :key="ws.id"
                 type="button"
                 class="ws-list-item"
                 :class="{ active: activeTeamWorkspace?.id === ws.id }"
-                @click="selectedWorkspaceId = ws.id"
+                @click="selectWorkspaceInModal(ws.id)"
               >
                 <div class="ws-item-top">
                   <strong>{{ ws.name }}</strong>
@@ -1231,15 +1362,49 @@ async function leave() {
           <div v-if="activeTeamWorkspace" class="ws-detail-col">
             <div class="ws-detail-head">
               <div>
-                <h3>{{ activeTeamWorkspace.name }}</h3>
+                <form v-if="renamingWorkspace && activeWsPerms.canRenameWorkspace" class="ws-rename-form" @submit.prevent="submitRenameWorkspace">
+                  <input
+                    v-model="renameWorkspaceDraft"
+                    type="text"
+                    maxlength="50"
+                    required
+                    aria-label="Workspace name"
+                    :disabled="workspaceActionBusy"
+                  />
+                  <button type="submit" class="ws-confirm-btn" :disabled="workspaceActionBusy || !renameWorkspaceDraft.trim()">Save</button>
+                  <button type="button" class="ws-rename-cancel-btn" :disabled="workspaceActionBusy" @click="cancelRenameWorkspace">Cancel</button>
+                </form>
+                <div v-else class="ws-title-row">
+                  <h3>{{ activeTeamWorkspace.name }}</h3>
+                  <button
+                    v-if="activeTeamWorkspace.source === 'workspace' && activeWsPerms.canRenameWorkspace"
+                    type="button"
+                    class="ws-rename-btn"
+                    :disabled="workspaceActionBusy"
+                    aria-label="Rename workspace"
+                    @click="startRenameWorkspace"
+                  >
+                    <Icon name="Pencil" :size="12" />
+                    <span>Rename</span>
+                  </button>
+                </div>
                 <span>{{ activeTeamWorkspace.members.length }} {{ activeTeamWorkspace.members.length === 1 ? 'person' : 'people' }} in this workspace</span>
               </div>
               <div class="ws-detail-actions">
                 <span class="ws-source-tag">{{ activeTeamWorkspace.source === 'project' ? 'Joined Project' : 'Team Workspace' }}</span>
                 <button
-                  v-if="activeTeamWorkspace.source === 'workspace' && (!activeTeamWorkspace.ownerId || activeTeamWorkspace.ownerId === auth.user?.id)"
+                  v-if="canSwitchActiveTeamProject"
+                  type="button"
+                  class="ws-confirm-btn"
+                  @click="switchToLinkedWorkspaceProject(activeTeamWorkspace)"
+                >
+                  Open project
+                </button>
+                <button
+                  v-if="activeTeamWorkspace.source === 'workspace' && activeWsPerms.canDeleteWorkspace"
                   type="button"
                   class="ws-delete-team-btn"
+                  :disabled="workspaceActionBusy"
                   @click="confirmDeleteTeam(activeTeamWorkspace)"
                 >
                   <Icon name="Trash2" :size="13" />
@@ -1248,22 +1413,33 @@ async function leave() {
               </div>
             </div>
 
-            <form class="ws-invite-box" @submit.prevent="invitePersonToWorkspace">
+            <form v-if="activeWsPerms.canInvite" class="ws-invite-box" @submit.prevent="invitePersonToWorkspace">
               <input
                 v-model="workspaceInviteEmail"
                 type="email"
                 required
                 placeholder="Invite person by email (e.g. teammate@gmail.com)"
                 aria-label="Invite email to workspace"
+                :disabled="workspaceInviting || workspaceActionBusy"
               />
-              <button type="submit" class="button primary" :disabled="workspaceInviting || !workspaceInviteEmail.trim()">
+              <button type="submit" class="button primary" :disabled="workspaceInviting || workspaceActionBusy || !workspaceInviteEmail.trim()">
                 <Icon name="UserPlus" :size="14" />
                 <span>{{ workspaceInviting ? 'Inviting…' : 'Invite to workspace' }}</span>
               </button>
             </form>
 
             <div class="ws-member-rows">
-              <div v-for="m in activeTeamWorkspace.members" :key="m.email || m.id || m.name" class="ws-member-row">
+              <div
+                v-if="store.loadingWorkspaceMemberIds[activeTeamWorkspace.id] && !activeTeamWorkspace.membersHydrated"
+                class="ws-members-skeleton"
+                aria-busy="true"
+                aria-label="Loading workspace members"
+              >
+                <div class="ws-skel-bar"></div>
+                <div class="ws-skel-bar"></div>
+                <div class="ws-skel-bar"></div>
+              </div>
+              <div v-else v-for="m in activeTeamWorkspace.members" :key="m.email || m.id || m.name" class="ws-member-row">
                 <span class="avatar" :style="{ background: m.color }">{{ m.initials }}</span>
                 <div class="ws-member-info">
                   <strong>{{ m.name }}</strong>
@@ -1273,6 +1449,7 @@ async function leave() {
                   v-if="['invited', 'pending'].includes(m.status) && auth.user?.email && m.email && m.email.toLowerCase() === auth.user.email.toLowerCase()"
                   type="button"
                   class="ws-confirm-btn"
+                  :disabled="workspaceActionBusy"
                   @click="store.confirmMyWorkspaceInvite({ workspaceId: activeTeamWorkspace.id, member: m })"
                 >
                   Confirm
@@ -1281,14 +1458,26 @@ async function leave() {
                   {{ ['invited', 'pending'].includes(m.status) ? 'Pending' : (m.role === 'owner' ? 'Owner' : 'Member') }}
                 </span>
                 <button
-                  v-if="m.role !== 'owner'"
+                  v-if="activeWsPerms.canRemoveTarget(m)"
                   type="button"
                   class="ws-remove-member-btn"
-                  :aria-label="`Remove ${m.name} from workspace`"
+                  :disabled="workspaceActionBusy"
+                  :aria-label="isWorkspacePendingStatus(m.status) ? `Cancel invitation for ${m.email || m.name}` : `Remove ${m.name} from workspace`"
                   @click="confirmRemoveMember(m)"
                 >
                   <Icon name="Trash2" :size="13" />
-                  <span>Remove</span>
+                  <span>{{ isWorkspacePendingStatus(m.status) ? 'Cancel invite' : 'Remove' }}</span>
+                </button>
+                <button
+                  v-else-if="activeWsPerms.canLeaveWorkspace && activeWsPerms.isSelfMember(m)"
+                  type="button"
+                  class="ws-leave-btn"
+                  :disabled="workspaceActionBusy"
+                  :aria-label="`Leave ${activeTeamWorkspace.name}`"
+                  @click="confirmLeaveWorkspace(activeTeamWorkspace)"
+                >
+                  <Icon name="LogOut" :size="13" />
+                  <span>{{ workspaceActionBusy ? 'Leaving…' : 'Leave workspace' }}</span>
                 </button>
               </div>
             </div>
@@ -1371,7 +1560,7 @@ async function leave() {
   font-size: 18px;
   font-weight: 800;
   letter-spacing: -0.04em;
-  color: #223457;
+  color: var(--theme-sidebar-brand, #223457);
 }
 
 .workspace-shell .brand-dot {
@@ -1382,14 +1571,14 @@ async function leave() {
   width: 28px;
   height: 28px;
   border-radius: 8px;
-  color: #4d5f84;
+  color: var(--theme-sidebar-link, #4d5f84);
   flex-shrink: 0;
   transition: background 150ms ease, color 150ms ease;
 }
 
 .sidebar-collapse-btn:hover {
-  background: rgba(255, 255, 255, 0.72);
-  color: #223457;
+  background: var(--theme-sidebar-hover-bg, rgba(255, 255, 255, 0.72));
+  color: var(--theme-sidebar-active-ink, #223457);
 }
 
 .sidebar-project-block {
@@ -1401,7 +1590,7 @@ async function leave() {
   font-weight: 650;
   letter-spacing: 0.07em;
   text-transform: uppercase;
-  color: #68789b;
+  color: var(--theme-sidebar-section, #68789b);
   margin: 2px 12px 8px;
 }
 
@@ -1421,23 +1610,23 @@ async function leave() {
   border: 1px solid transparent;
   font-size: 13.5px;
   font-weight: 500;
-  color: #3f4f74;
+  color: var(--theme-sidebar-link, #3f4f74);
   white-space: nowrap;
   overflow: hidden;
   transition: background 150ms ease, color 150ms ease, border-color 150ms ease, box-shadow 150ms ease;
 }
 
 .workspace-shell .sidebar nav a:hover {
-  background: rgba(255, 255, 255, 0.56);
-  color: #172650;
+  background: var(--theme-sidebar-hover-bg, rgba(255, 255, 255, 0.56));
+  color: var(--theme-sidebar-active-ink, #172650);
 }
 
 .workspace-shell .sidebar nav a.router-link-exact-active {
-  background: rgba(255, 255, 255, 0.9);
-  border-color: rgba(255, 255, 255, 0.98);
-  color: #172650;
+  background: var(--theme-sidebar-active-bg, rgba(255, 255, 255, 0.9));
+  border-color: var(--theme-sidebar-active-border, rgba(255, 255, 255, 0.98));
+  color: var(--theme-sidebar-active-ink, #172650);
   font-weight: 600;
-  box-shadow: 0 3px 12px rgba(34, 52, 87, 0.08), inset 0 1px 0 #ffffff;
+  box-shadow: var(--theme-sidebar-active-shadow, 0 3px 12px rgba(34, 52, 87, 0.08), inset 0 1px 0 #ffffff);
 }
 
 .workspace-shell .sidebar nav a.router-link-exact-active svg {
@@ -1448,8 +1637,8 @@ async function leave() {
   margin-left: auto;
   padding: 1px 6px;
   border-radius: 999px;
-  background: #fef3c7;
-  color: #92400e;
+  background: var(--theme-nav-count-bg, #fef3c7);
+  color: var(--theme-nav-count-ink, #92400e);
   font-size: 11px;
   font-weight: 650;
   flex-shrink: 0;
@@ -1473,7 +1662,7 @@ async function leave() {
   height: 26px;
   font-size: 9px;
   font-weight: 600;
-  border: 2px solid #eaf0fb;
+  border: 2px solid var(--theme-avatar-ring, #eaf0fb);
   margin-left: -4px;
 }
 
@@ -1481,7 +1670,7 @@ async function leave() {
   display: block;
   margin: 0 10px 6px;
   font-size: 11px;
-  color: #6b7d9d;
+  color: var(--theme-sidebar-section, #6b7d9d);
 }
 
 .workspace-shell .sidebar-help {
@@ -1494,7 +1683,7 @@ async function leave() {
   border: 0;
   border-radius: 999px;
   background: transparent;
-  color: #46577b;
+  color: var(--theme-sidebar-link, #46577b);
   font-size: 12.5px;
   font-weight: 500;
   text-align: left;
@@ -1504,8 +1693,8 @@ async function leave() {
 }
 
 .workspace-shell .sidebar-help:hover {
-  background: rgba(255, 255, 255, 0.58);
-  color: #172650;
+  background: var(--theme-sidebar-hover-bg, rgba(255, 255, 255, 0.58));
+  color: var(--theme-sidebar-active-ink, #172650);
 }
 
 .workspace-shell .sidebar-bottom {
@@ -1545,12 +1734,12 @@ async function leave() {
 .workspace-shell .sidebar.collapsed .sidebar-collapse-btn {
   width: 36px;
   height: 30px;
-  background: rgba(255, 255, 255, 0.62);
-  border: 1px solid rgba(206, 219, 241, 0.85);
+  background: var(--theme-sidebar-collapsed-btn-bg, rgba(255, 255, 255, 0.62));
+  border: 1px solid var(--theme-sidebar-collapsed-btn-border, rgba(206, 219, 241, 0.85));
 }
 
 .workspace-shell .sidebar.collapsed .sidebar-collapse-btn:hover {
-  background: #ffffff;
+  background: var(--theme-sidebar-collapsed-btn-hover, #ffffff);
 }
 
 .workspace-shell .sidebar.collapsed .sidebar-project-block {
@@ -1666,8 +1855,9 @@ async function leave() {
   pointer-events: none;
   padding: 5px 10px;
   border-radius: 7px;
-  background: #172650;
-  color: #ffffff;
+  background: var(--theme-tooltip-bg, #172650);
+  color: var(--theme-tooltip-ink, #ffffff);
+  border: 1px solid var(--theme-tooltip-border, transparent);
   font-size: 12px;
   font-weight: 500;
   white-space: nowrap;
@@ -1678,8 +1868,8 @@ async function leave() {
 .workspace-shell .app-main {
   border-radius: 20px;
   border: 1px solid var(--theme-border, #dce5f3);
-  background: #ffffff;
-  box-shadow: 0 6px 28px rgba(23, 38, 80, 0.055);
+  background: var(--theme-surface-canvas, #ffffff);
+  box-shadow: var(--theme-main-shadow, 0 6px 28px rgba(23, 38, 80, 0.055));
   overflow-y: auto;
   overflow-x: hidden;
   scrollbar-width: thin;
@@ -1690,8 +1880,8 @@ async function leave() {
 .workspace-shell .topbar {
   height: 52px;
   padding: 0 var(--page-gutter);
-  border-bottom: 1px solid #eef2f8;
-  background: rgba(255, 255, 255, 0.94);
+  border-bottom: 1px solid var(--theme-topbar-border, #eef2f8);
+  background: var(--theme-topbar-bg, rgba(255, 255, 255, 0.94));
   backdrop-filter: blur(10px);
   display: flex;
   align-items: center;
@@ -1704,7 +1894,7 @@ async function leave() {
   align-items: center;
   gap: 8px;
   font-size: 12.5px;
-  color: #6c7c9a;
+  color: var(--theme-ink-muted, #6c7c9a);
   min-width: 0;
 }
 
@@ -1716,7 +1906,7 @@ async function leave() {
 
 .workspace-shell .breadcrumb strong {
   font-weight: 600;
-  color: #172650;
+  color: var(--theme-ink, #172650);
   white-space: nowrap;
 }
 
@@ -1733,9 +1923,9 @@ async function leave() {
   gap: 6px;
   padding: 4px 10px;
   border-radius: 999px;
-  background: var(--theme-accent-soft, #f2f5fc);
+  background: var(--theme-pill-bg, var(--theme-accent-soft, #f2f5fc));
   border: 1px solid var(--theme-border, #e2e9f6);
-  color: #4c6084;
+  color: var(--theme-pill-ink, #4c6084);
   font-size: 11.5px;
   font-weight: 500;
   white-space: nowrap;
@@ -1756,12 +1946,12 @@ async function leave() {
   width: 34px;
   height: 34px;
   border-radius: 9px;
-  color: #4c6084;
+  color: var(--theme-ink-muted, #4c6084);
 }
 
 .top-icon-btn:hover {
-  background: #f1f5fc;
-  color: #172650;
+  background: var(--theme-surface-raised, #f1f5fc);
+  color: var(--theme-ink, #172650);
 }
 
 .topbar-account-btn {
@@ -1771,7 +1961,7 @@ async function leave() {
   padding: 3px 10px 3px 4px;
   border: 1px solid var(--theme-border, #e2e9f6);
   border-radius: 999px;
-  background: var(--theme-accent-soft, #f8fafe);
+  background: var(--theme-pill-bg, var(--theme-accent-soft, #f8fafe));
   color: var(--theme-ink, #1b2d58);
   font-size: 12.5px;
   font-weight: 600;
@@ -1779,7 +1969,7 @@ async function leave() {
 }
 
 .topbar-account-btn:hover {
-  background: var(--theme-accent-soft-hover, #eef3fc);
+  background: var(--theme-surface-raised, var(--theme-accent-soft-hover, #eef3fc));
   border-color: var(--theme-border-strong, #cfdcf2);
 }
 
@@ -1789,7 +1979,7 @@ async function leave() {
   border-radius: 50%;
   border: 0;
   background: var(--theme-avatar-bg, linear-gradient(135deg, #d7e4fc, #e6ddfc));
-  color: var(--theme-primary, #213770);
+  color: var(--theme-avatar-ink, var(--theme-primary, #213770));
   font-size: 10.5px;
   font-weight: 700;
   display: grid;
@@ -1804,9 +1994,10 @@ async function leave() {
 }
 
 .workspace-shell .popover {
-  background: #ffffff;
-  border: 1px solid #dce5f4;
-  box-shadow: 0 14px 36px rgba(23, 38, 80, 0.14);
+  background: var(--theme-surface-overlay, #ffffff);
+  border: 1px solid var(--theme-border, #dce5f4);
+  box-shadow: var(--theme-overlay-shadow, 0 14px 36px rgba(23, 38, 80, 0.14));
+  color: var(--theme-ink, #172650);
 }
 
 .topbar-profile-popover {
@@ -1816,7 +2007,7 @@ async function leave() {
 .profile-sub {
   display: block;
   font-size: 11.5px;
-  color: #6b7d9d;
+  color: var(--theme-ink-muted, #6b7d9d);
   margin-top: 2px;
 }
 
@@ -1826,13 +2017,13 @@ async function leave() {
   gap: 8px;
   margin-top: 12px;
   padding-top: 10px;
-  border-top: 1px solid #edf1f8;
+  border-top: 1px solid var(--theme-border, #edf1f8);
 }
 
 .profile-popover-links a {
   font-size: 13px;
   font-weight: 600;
-  color: var(--theme-accent, #2f55c7);
+  color: var(--theme-accent-text, var(--theme-accent, #2f55c7));
 }
 
 .workspace-shell main {
@@ -1841,8 +2032,8 @@ async function leave() {
 
 .workspace-shell .page-footer {
   padding: 16px var(--page-gutter) 22px;
-  border-top: 1px solid #f1f4fa;
-  color: #8b99b2;
+  border-top: 1px solid var(--theme-topbar-border, #f1f4fa);
+  color: var(--theme-ink-soft, #8b99b2);
 }
 
 @media (max-width: 760px) {
@@ -1965,9 +2156,9 @@ async function leave() {
   bottom: calc(100% + 6px);
   right: 2px;
   white-space: nowrap;
-  background: #ffffff;
-  color: #172d50;
-  border: 1px solid #dbe4f0;
+  background: var(--theme-surface-overlay, #ffffff);
+  color: var(--theme-ink, #172d50);
+  border: 1px solid var(--theme-border, #dbe4f0);
   border-radius: 14px 14px 4px 14px;
   padding: 6px 11px;
   font-size: 11.5px;
@@ -1986,9 +2177,9 @@ async function leave() {
   right: 16px;
   width: 10px;
   height: 10px;
-  background: #ffffff;
-  border-right: 1px solid #dbe4f0;
-  border-bottom: 1px solid #dbe4f0;
+  background: var(--theme-surface-overlay, #ffffff);
+  border-right: 1px solid var(--theme-border, #dbe4f0);
+  border-bottom: 1px solid var(--theme-border, #dbe4f0);
   transform: rotate(45deg);
 }
 
@@ -2070,7 +2261,7 @@ async function leave() {
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.06em;
-  color: #475569;
+  color: var(--theme-ink-muted, #475569);
   margin-bottom: 7px;
 }
 
@@ -2082,7 +2273,7 @@ async function leave() {
 }
 
 .starter-dot.rag {
-  background: #2563EB;
+  background: var(--theme-accent, #2563EB);
 }
 
 .starter-dot.dist {
@@ -2102,10 +2293,10 @@ async function leave() {
   gap: 10px;
   width: 100%;
   padding: 8px 12px;
-  border: 1px solid #DCE5F2;
+  border: 1px solid var(--theme-border, #DCE5F2);
   border-radius: 10px;
-  background: linear-gradient(180deg, #FFFFFF 0%, #F8FAFF 100%);
-  color: #1E293B;
+  background: var(--theme-starter-bg, linear-gradient(180deg, #FFFFFF 0%, #F8FAFF 100%));
+  color: var(--theme-ink, #1E293B);
   font-family: inherit;
   font-size: 12px;
   font-weight: 600;
@@ -2118,15 +2309,15 @@ async function leave() {
 
 .syncy-starter-btn svg {
   flex-shrink: 0;
-  color: #2563EB;
-  opacity: 0.65;
+  color: var(--theme-accent, #2563EB);
+  opacity: 0.8;
   transition: transform 0.15s ease, opacity 0.15s ease;
 }
 
 .syncy-starter-btn:hover {
-  background: #EFF6FF;
-  border-color: #93C5FD;
-  color: #1D4ED8;
+  background: var(--theme-surface-raised, #EFF6FF);
+  border-color: var(--theme-accent, #93C5FD);
+  color: var(--theme-ink, #1D4ED8);
   transform: translateY(-1px);
   box-shadow: 0 4px 10px rgba(37, 99, 235, 0.1);
 }
@@ -2137,18 +2328,158 @@ async function leave() {
 }
 
 .syncy-starter-btn.dist {
-  border-color: #E9D5FF;
-  background: linear-gradient(180deg, #FFFFFF 0%, #FAF7FF 100%);
+  border-color: var(--theme-border, #E9D5FF);
+  background: var(--theme-starter-dist-bg, linear-gradient(180deg, #FFFFFF 0%, #FAF7FF 100%));
 }
 
 .syncy-starter-btn.dist svg {
-  color: #7C3AED;
+  color: var(--theme-accent, #7C3AED);
 }
 
 .syncy-starter-btn.dist:hover {
-  background: #F5F3FF;
-  border-color: #C4B5FD;
-  color: #6D28D9;
+  background: var(--theme-surface-raised, #F5F3FF);
+  border-color: var(--theme-accent, #C4B5FD);
+  color: var(--theme-ink, #6D28D9);
   box-shadow: 0 4px 10px rgba(124, 58, 237, 0.1);
+}
+
+/* Lightweight workspace switching skeleton & owner/member action pills (matches active theme tokens) */
+.workspace-switch-skeleton {
+  display: grid;
+  gap: 16px;
+  padding: 6px 0 18px;
+}
+
+.ws-skel-grid {
+  display: grid;
+  grid-template-columns: 2fr 1fr 1fr;
+  gap: 12px;
+}
+
+.ws-skel-bar,
+.ws-skel-card {
+  border-radius: 14px;
+  background: var(--theme-surface-subtle, rgba(148, 163, 184, 0.14));
+  border: 1px solid var(--theme-border, rgba(148, 163, 184, 0.18));
+  animation: ws-skel-pulse 1.2s ease-in-out infinite;
+}
+
+.ws-skel-title {
+  width: 220px;
+  height: 28px;
+  border-radius: 8px;
+}
+
+.ws-skel-card {
+  height: 118px;
+}
+
+.ws-skel-wide {
+  height: 240px;
+}
+
+.ws-list-skeleton {
+  display: grid;
+  gap: 8px;
+  padding: 6px 0;
+}
+
+.ws-list-skeleton .ws-skel-bar {
+  height: 52px;
+  border-radius: 10px;
+}
+
+.ws-members-skeleton {
+  display: grid;
+  gap: 8px;
+}
+
+.ws-members-skeleton .ws-skel-bar {
+  height: 48px;
+  border-radius: 10px;
+}
+
+@keyframes ws-skel-pulse {
+  0%, 100% { opacity: 0.55; }
+  50% { opacity: 0.92; }
+}
+
+.ws-title-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.ws-rename-btn,
+.ws-rename-cancel-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--theme-border, #d8e1ee);
+  background: var(--theme-surface-raised, #f8fafc);
+  color: var(--theme-ink-muted, #475569);
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.ws-rename-btn:hover,
+.ws-rename-cancel-btn:hover {
+  color: var(--theme-ink, #1e293b);
+  border-color: var(--theme-accent, #7fa7f0);
+}
+
+.ws-rename-form {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-bottom: 4px;
+}
+
+.ws-rename-form input {
+  padding: 5px 9px;
+  border-radius: 8px;
+  border: 1px solid var(--theme-border, #cbd5e1);
+  background: var(--theme-surface-input, #ffffff);
+  color: var(--theme-ink, #0f172a);
+  font-size: 13px;
+}
+
+.ws-leave-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(220, 38, 38, 0.28);
+  background: rgba(220, 38, 38, 0.08);
+  color: #dc2626;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.ws-leave-btn:hover:not(:disabled) {
+  background: rgba(220, 38, 38, 0.14);
+  border-color: rgba(220, 38, 38, 0.48);
+}
+
+.ws-leave-btn:disabled,
+.ws-remove-member-btn:disabled,
+.ws-delete-team-btn:disabled {
+  opacity: 0.52;
+  cursor: not-allowed;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ws-skel-bar,
+  .ws-skel-card {
+    animation: none;
+  }
 }
 </style>

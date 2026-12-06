@@ -643,6 +643,10 @@
   box-sizing: border-box;
 }
 
+.donut-empty-ring { fill: #F3F4F6; }
+.donut-empty-hole { fill: #FFFFFF; }
+.bar-gridline { stroke: #EEF1F5; }
+
 .donut-slice-label {
   font-family: var(--font-budget);
   font-size: 12px;

@@ -1,3 +1,4 @@
+import { futureSlots, preferredTimeZone } from '../utils/dateTime.js'
 import { supabase, isDemoMode } from './supabase.js'
 
 const API_BASE = String(import.meta.env?.VITE_API_BASE_URL || '').replace(/\/$/, '')
@@ -89,11 +90,13 @@ export async function requestProgressSummary(params) {
 }
 
 export async function extractScheduleFromImage(params) {
-  return postAnalysis({ action: 'extract-schedule', ...params })
+  return postAnalysis({ action: 'extract-schedule', ...params, timeZone:preferredTimeZone() })
 }
 
 export async function suggestMeetingSlots(params) {
-  return postAnalysis({ action: 'suggest-slots', ...params })
+  const timeZone=preferredTimeZone()
+  const result=await postAnalysis({ action: 'suggest-slots', ...params, timeZone })
+  return {...result,slots:futureSlots(result.slots||[],Date.now(),timeZone)}
 }
 
 export async function requestGithubInsights(params) {

@@ -1,3 +1,4 @@
+import { todayKey } from '../src/utils/dateTime.js'
 import { createChatCompletionWithFallback, HttpError, parseJsonResponse } from './ilmu.js'
 import { fetchLiveProjectSnapshot } from './rag.js'
 
@@ -88,7 +89,7 @@ export function buildMemberSummary(allocations = [], members = []) {
   }))
 }
 
-export function normalizeAllocationProposal(raw, { members = [], today = '2026-12-01', existingTasks = [] } = {}) {
+export function normalizeAllocationProposal(raw, { members = [], today = todayKey(), existingTasks = [] } = {}) {
   const safeMembers = (Array.isArray(members) ? members : [])
     .map(m => String(m?.name || '').trim())
     .filter(Boolean)

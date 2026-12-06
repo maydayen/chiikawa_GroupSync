@@ -30,7 +30,7 @@ defineProps({
   width: auto;
   aspect-ratio: 94 / 76;
   flex-shrink: 0;
-  color: #223457;
+  color: var(--theme-sidebar-brand, #223457);
   background: transparent;
 }
 </style>

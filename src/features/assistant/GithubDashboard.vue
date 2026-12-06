@@ -1,4 +1,5 @@
 <script setup>
+import { formatTimestamp } from '../../utils/dateTime.js'
 import { computed, onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { useGithubStore } from '../../stores/github'
@@ -53,7 +54,7 @@ function formatDate(iso) {
   if (!iso) return '—'
   const d = new Date(iso)
   if (Number.isNaN(d.getTime())) return String(iso).slice(0, 10)
-  return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })
+  return formatTimestamp(iso, { day: 'numeric', month: 'short', year: 'numeric' })
 }
 
 const statusBadgeClass = computed(() => {
@@ -567,21 +568,21 @@ onMounted(() => {
             <header class="panel-heading"><h2>Development activity over time</h2></header>
             <div v-if="lineChartPoints.points.length" class="gh-line-chart-wrap">
               <svg viewBox="0 0 488 150" class="gh-line-svg" role="img" aria-label="Team development activity line chart">
-                <line x1="24" y1="128" x2="464" y2="128" stroke="#e2e8f0" stroke-width="1" />
-                <line x1="24" y1="73" x2="464" y2="73" stroke="#f1f5f9" stroke-width="1" stroke-dasharray="4 4" />
+                <line x1="24" y1="128" x2="464" y2="128" class="gh-chart-axis" stroke-width="1" />
+                <line x1="24" y1="73" x2="464" y2="73" class="gh-chart-grid" stroke-width="1" stroke-dasharray="4 4" />
                 <polyline
                   fill="none"
-                  stroke="#172d50"
+                  class="gh-chart-line"
                   stroke-width="2.5"
                   stroke-linecap="round"
                   stroke-linejoin="round"
                   :points="lineChartPoints.polyline"
                 />
                 <g v-for="pt in lineChartPoints.points" :key="pt.date">
-                  <circle :cx="pt.x" :cy="pt.y" r="4.5" fill="#1d4ed8" stroke="#fff" stroke-width="1.5">
+                  <circle :cx="pt.x" :cy="pt.y" r="4.5" class="gh-chart-dot" stroke-width="1.5">
                     <title>{{ pt.date }}: {{ pt.commits }} commits, {{ pt.pullRequests }} PRs, {{ pt.reviews }} reviews</title>
                   </circle>
-                  <text :x="pt.x" y="144" text-anchor="middle" font-size="9" fill="#64748b">{{ pt.date.slice(5) }}</text>
+                  <text :x="pt.x" y="144" text-anchor="middle" font-size="9" class="gh-chart-label">{{ pt.date.slice(5) }}</text>
                 </g>
               </svg>
             </div>

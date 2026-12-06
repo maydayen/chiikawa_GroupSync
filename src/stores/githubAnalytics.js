@@ -1,3 +1,4 @@
+import { todayKey } from '../utils/dateTime.js'
 /**
  * Pure GitHub contribution aggregation, member matching, and task-linking helpers.
  * Never fabricates activity; operates strictly on provided commits, files, PRs, reviews, and tasks.
@@ -422,7 +423,7 @@ export function buildActivityFeed(commits = [], pullRequests = [], reviews = [],
   return events.sort((a, b) => String(b.date).localeCompare(String(a.date)))
 }
 
-export function detectWorkloadImbalances(memberStats = [], tasks = [], taskLinks = [], today = '2026-12-01') {
+export function detectWorkloadImbalances(memberStats = [], tasks = [], taskLinks = [], today = todayKey()) {
   const suggestions = []
   const linkByTaskId = new Map(taskLinks.map(l => [l.taskId, l]))
 

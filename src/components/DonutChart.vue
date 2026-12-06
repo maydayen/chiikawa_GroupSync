@@ -53,8 +53,8 @@ function pick(label){emit('select',label)}
    <div class="donut-chart-wrap">
     <svg :width="SIZE" :height="SIZE" viewBox="0 0 220 220" role="img" aria-label="Donut chart of team budget by category">
      <g v-if="!slices.length">
-      <circle :cx="CX" :cy="CY" :r="R" fill="#F3F4F6"/>
-      <circle :cx="CX" :cy="CY" :r="INNER" fill="#FFFFFF"/>
+      <circle :cx="CX" :cy="CY" :r="R" class="donut-empty-ring"/>
+      <circle :cx="CX" :cy="CY" :r="INNER" class="donut-empty-hole"/>
       <text :x="CX" :y="CY" text-anchor="middle" class="donut-center-label">No data yet</text>
      </g>
      <g v-else>

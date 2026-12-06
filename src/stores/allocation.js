@@ -1,3 +1,4 @@
+import { zonedParts, preferredTimeZone } from '../utils/dateTime.js'
 import { effortHours } from '../stores/planner.js'
 
 // ===== Allocated time-slot helpers for the AI task distribution stage =====
@@ -52,7 +53,7 @@ export function clashesWithEvents(task, events = []) {
 
 // Suggest a free work block on the task's due date using the same free-gap
 // logic as planner.js: no overlap with `events` (busy times) on that day.
-export function suggestSlot({ due, effort, events = [], defaultStart = 540 }) {
+export function suggestSlot({ due, effort, events = [], defaultStart = 540, now=Date.now(), timeZone=preferredTimeZone() }) {
   const duration = Math.max(30, Math.min(240, Math.round(effortHours(effort) * 60)))
   const WORK_END = 20 * 60
   const busy = events
@@ -61,7 +62,9 @@ export function suggestSlot({ due, effort, events = [], defaultStart = 540 }) {
     .filter(([s, e]) => s !== null && e !== null)
     .sort((a, b) => a[0] - b[0])
 
-  let cursor = defaultStart
+  const current=zonedParts(now,timeZone)
+  if(due<current.date)return null
+  let cursor = Math.max(defaultStart,due===current.date?Math.ceil((parseTime(current.time)+1)/15)*15:0)
   for (const [bStart, bEnd] of busy) {
     if (cursor + duration <= bStart) break
     cursor = Math.max(cursor, bEnd)
