@@ -47,6 +47,16 @@ export function normalizeLoginEnvironment(value) {
 }
 
 /**
+ * Resolve development-only `?scene=` Vue Router query preview override.
+ * Always returns null outside development mode so production ignores preview params.
+ */
+export function resolveDevScenePreview(query, isDev = false) {
+  if (!isDev || !query || typeof query !== 'object') return null
+  const raw = Array.isArray(query.scene) ? query.scene[0] : query.scene
+  return normalizeLoginEnvironment(typeof raw === 'string' ? raw : '')
+}
+
+/**
  * Return greeting copy for the given environment phase.
  */
 export function getLoginEnvironmentCopy(phase) {

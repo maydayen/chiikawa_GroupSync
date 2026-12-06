@@ -5,6 +5,7 @@ import {
   LOGIN_ENV_CHECK_INTERVAL_MS,
   resolveLoginEnvironment,
   normalizeLoginEnvironment,
+  resolveDevScenePreview,
   getLoginEnvironmentCopy
 } from '../src/features/welcome/loginEnvironment.js'
 
@@ -89,4 +90,19 @@ test('getLoginEnvironmentCopy returns required greetings and calm nighttime copy
 
   const nightSubtitle = getLoginEnvironmentCopy('night').subtitle.toLowerCase()
   assert.doesNotMatch(nightSubtitle, /stay up|stay awake|all-nighter|late night grind/)
+})
+
+test('resolveDevScenePreview works only in development mode and ignores invalid values', () => {
+  assert.equal(resolveDevScenePreview({ scene: 'morning' }, true), 'morning')
+  assert.equal(resolveDevScenePreview({ scene: 'daytime' }, true), 'daytime')
+  assert.equal(resolveDevScenePreview({ scene: 'evening' }, true), 'evening')
+  assert.equal(resolveDevScenePreview({ scene: 'night' }, true), 'night')
+  assert.equal(resolveDevScenePreview({ scene: ['Evening'] }, true), 'evening')
+  assert.equal(resolveDevScenePreview({ scene: 'invalid' }, true), null)
+  assert.equal(resolveDevScenePreview({}, true), null)
+
+  // Always ignored in production
+  assert.equal(resolveDevScenePreview({ scene: 'morning' }, false), null)
+  assert.equal(resolveDevScenePreview({ scene: 'evening' }, false), null)
+  assert.equal(resolveDevScenePreview({ scene: 'night' }), null)
 })

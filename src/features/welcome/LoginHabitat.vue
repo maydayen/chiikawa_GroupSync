@@ -200,6 +200,11 @@ defineProps({
             <stop offset="0.55" stop-color="#6F89C9" stop-opacity="0.1" />
             <stop offset="1" stop-color="#6F89C9" stop-opacity="0" />
           </radialGradient>
+          <radialGradient id="habitat-evening-lantern-ground" cx="214" cy="322" r="64" gradientUnits="userSpaceOnUse">
+            <stop offset="0" stop-color="#FFE6A3" stop-opacity="0.46" />
+            <stop offset="0.52" stop-color="#FFC278" stop-opacity="0.2" />
+            <stop offset="1" stop-color="#FFC278" stop-opacity="0" />
+          </radialGradient>
           <linearGradient id="habitat-stone-top" x1="240" y1="294" x2="240" y2="366" gradientUnits="userSpaceOnUse">
             <stop class="hab-stop" offset="0" style="stop-color: var(--hab-stone-0)" />
             <stop class="hab-stop" offset="0.55" style="stop-color: var(--hab-stone-1)" />
@@ -326,6 +331,8 @@ defineProps({
         />
         <!-- Grounded contact shadow directly beneath Syncy -->
         <ellipse class="hab-fill" cx="240" cy="328" rx="64" ry="11" style="fill: var(--hab-contact-shadow)" opacity="0.26" />
+        <!-- Subtle warm lantern reflection on the stone beside Syncy in Evening mode -->
+        <ellipse class="evening-lantern-ground" cx="214" cy="322" rx="54" ry="13" fill="url(#habitat-evening-lantern-ground)" />
 
         <!-- Flanking midground river stones -->
         <path d="M62 322 Q68 304 92 303 Q116 303 122 320 Q116 333 90 333 Q65 333 62 322 Z" fill="url(#habitat-pebble-cool)" />
@@ -738,12 +745,17 @@ defineProps({
   opacity: 1;
 }
 
-.night-syncy-halo {
+.night-syncy-halo,
+.evening-lantern-ground {
   opacity: 0;
   transition: opacity 0.9s ease;
 }
 
 .habitat.env-night .night-syncy-halo {
+  opacity: 1;
+}
+
+.habitat.env-evening .evening-lantern-ground {
   opacity: 1;
 }
 
@@ -934,6 +946,7 @@ defineProps({
   .habitat-clouds,
   .celestial-group,
   .night-syncy-halo,
+  .evening-lantern-ground,
   .night-fireflies,
   .habitat-host {
     transition: none;

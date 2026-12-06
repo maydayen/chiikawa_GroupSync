@@ -13,6 +13,7 @@ import {
   LOGIN_ENV_CHECK_INTERVAL_MS,
   getLoginEnvironmentCopy,
   normalizeLoginEnvironment,
+  resolveDevScenePreview,
   resolveLoginEnvironment
 } from './loginEnvironment'
 
@@ -51,7 +52,7 @@ const redirectTo = () => window.location.origin + window.location.pathname + '#/
 // Automatic local device time-of-day environment (synchronous initial value prevents daytime flash)
 const liveEnvironment = ref(resolveLoginEnvironment(new Date()))
 const devPreviewOverride = ref(
-  import.meta.env.DEV ? normalizeLoginEnvironment(String(route.query.habitat || '')) : null
+  import.meta.env.DEV ? resolveDevScenePreview(route.query, import.meta.env.DEV) : null
 )
 const environment = computed(() => devPreviewOverride.value || liveEnvironment.value)
 const envCopy = computed(() => getLoginEnvironmentCopy(environment.value))
@@ -69,9 +70,9 @@ function onVisibilityChange() {
 
 if (import.meta.env.DEV) {
   watch(
-    () => route.query.habitat,
-    (value) => {
-      devPreviewOverride.value = normalizeLoginEnvironment(typeof value === 'string' ? value : '')
+    () => route.query.scene,
+    () => {
+      devPreviewOverride.value = resolveDevScenePreview(route.query, import.meta.env.DEV)
     }
   )
 }
