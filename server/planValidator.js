@@ -1,4 +1,5 @@
 import { daysBetween, isDateOnly, preferredTimeZone, shiftDay, todayKey } from '../src/utils/dateTime.js'
+import { extractDeadlineFromText, parseFlexibleDate } from './pdfExtract.js'
 import {
   DEFAULT_PRODUCTIVITY_PREFS,
   computeRecommendedTargetDate,
@@ -313,7 +314,7 @@ export function validateAndRepairPlan({
   const adjustments = []
   const assumptions = []
 
-  const cleanProjectDeadline = isDateOnly(projectDeadline) ? projectDeadline : ''
+  const cleanProjectDeadline = parseFlexibleDate(projectDeadline) || extractDeadlineFromText(rubricText)
   if (!cleanProjectDeadline) {
     assumptions.push('Project official deadline was not provided; individual task deadlines or a 7-day planning horizon were assumed.')
   }
@@ -369,7 +370,7 @@ export function validateAndRepairPlan({
       (plannedHoursByMember.get(assignedMember.name) || 0) + estimatedHours
     )
 
-    const rawOfficial = String(item?.officialDeadline || item?.due || '').trim()
+    const rawOfficial = parseFlexibleDate(item?.officialDeadline || item?.due)
     const officialDeadline = isDateOnly(rawOfficial)
       ? (cleanProjectDeadline && rawOfficial > cleanProjectDeadline ? cleanProjectDeadline : rawOfficial)
       : (cleanProjectDeadline || shiftDay(today, 7))
@@ -790,7 +791,7 @@ export function buildDeterministicFallbackPlan({
   fallbackReason = 'ILMU AI is temporarily unavailable; generated a deterministic baseline plan.'
 } = {}) {
   const memberProfiles = resolveMemberProfiles(members, memberPreferences)
-  const officialDeadline = isDateOnly(projectDeadline) ? projectDeadline : shiftDay(today, 7)
+  const officialDeadline = parseFlexibleDate(projectDeadline) || extractDeadlineFromText(documentText) || shiftDay(today, 7)
 
   // Seed candidate tasks from existing open tasks, extracted rubric items, or standard academic phases
   let seedTasks = []
@@ -903,9 +904,14 @@ export function buildDeterministicFallbackPlan({
   return {
     usedFallback: true,
     fallbackReason,
+    detectedDeadline: officialDeadline,
     reply: `${fallbackReason} Please review and adjust the proposed tasks, targets, and working sessions before saving.`,
     summary: `Generated ${validation.tasks.length} validated task(s) across ${memberProfiles.length} member(s) using deterministic effort-balanced planning.`,
     tasks: validation.tasks,
-    validation
+    validation: {
+      ...validation,
+      usedFallback: true,
+      fallbackReason
+    }
   }
 }

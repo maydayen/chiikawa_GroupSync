@@ -1,10 +1,16 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { deflateSync } from 'node:zlib'
 import {
   buildDeterministicFallbackPlan,
   extractMandatoryRequirements,
   validateAndRepairPlan
 } from '../server/planValidator.js'
+import {
+  extractDeadlineFromText,
+  extractPdfTextFromBase64,
+  parseFlexibleDate
+} from '../server/pdfExtract.js'
 import { analyzeDocumentForTasks } from '../server/ilmu.js'
 
 const MEMBERS = [
@@ -268,4 +274,91 @@ test('buildDeterministicFallbackPlan balances assignments by effort capacity rat
   assert.equal(aina.plannedHours, 6)
   assert.equal(wei.taskCount, 3)
   assert.equal(wei.plannedHours, 3)
+})
+
+function buildSampleCompressedPdfBase64(lines) {
+  const contentStream = [
+    'BT',
+    '/F1 12 Tf',
+    ...lines.map((l) => `(${l.replace(/([()\\])/g, '\\$1')}) Tj T*`),
+    'ET'
+  ].join('\n')
+  const compressed = deflateSync(Buffer.from(contentStream, 'latin1'))
+  const header = Buffer.from(
+    `%PDF-1.4\n1 0 obj\n<< /Length ${compressed.length} /Filter /FlateDecode >>\nstream\n`,
+    'latin1'
+  )
+  const footer = Buffer.from('\nendstream\nendobj\n%%EOF', 'latin1')
+  return Buffer.concat([header, compressed, footer]).toString('base64')
+}
+
+test('extractPdfTextFromBase64 extracts FlateDecode PDF content and detects Final Deadline for CampusPulse-style briefs', async () => {
+  const pdfBase64 = buildSampleCompressedPdfBase64([
+    'Group Assignment: Smart Campus Food and Study Hub (CampusPulse)',
+    'Team Size: 4 Members | Start Date: December 14, 2026 | Final Deadline: December 31, 2026 (11:59 PM MYT)',
+    'Architecture and UI/UX Wireframe Freeze - Friday, December 18, 2026',
+    'Core Backend API and AI Prototype - Wednesday, December 23, 2026',
+    'System Integration and Quality Assurance - Sunday, December 27, 2026',
+    'Final Demo, Docs and Submission - Thursday, December 31, 2026',
+    'Must include responsive mobile and desktop layout, atomic reservation locking, and context-aware ranking.'
+  ])
+
+  const text = extractPdfTextFromBase64(pdfBase64)
+  assert.match(text, /CampusPulse/)
+  assert.match(text, /December 31, 2026/)
+  assert.equal(parseFlexibleDate('December 31, 2026'), '2026-12-31')
+  assert.equal(parseFlexibleDate('31 Dec 2026'), '2026-12-31')
+  assert.equal(extractDeadlineFromText(text), '2026-12-31')
+
+  // Verify analyzeDocumentForTasks sends extracted PDF text directly (not raw type:file blob)
+  // and resolves 2026-12-31 as the official deadline even when projectDue is empty.
+  let seenBody = null
+  const res = await analyzeDocumentForTasks({
+    documentText: '',
+    fileName: 'CampusPulse Group Assignment (1).pdf',
+    fileMimeType: 'application/pdf',
+    fileBase64: pdfBase64,
+    members: MEMBERS,
+    memberPreferences: MEMBER_PREFS,
+    projectName: 'CampusPulse',
+    projectDue: '',
+    today: '2026-12-07',
+    apiKey: 'test-key',
+    fetchImpl: async (_url, init) => {
+      seenBody = JSON.parse(init.body)
+      return {
+        ok: true,
+        status: 200,
+        async text() {
+          return JSON.stringify({
+            id: 'cmpl-pdf',
+            choices: [{
+              message: {
+                content: JSON.stringify({
+                  reply: 'Distributed CampusPulse milestones across the team.',
+                  summary: 'Balanced plan aligned with Dec 18, Dec 23, Dec 27, and Dec 31 milestones.',
+                  tasks: [
+                    { id: 'cp1', title: 'UI/UX Wireframes & Responsive Layout', owner: 'Wei', ownerUserId: 'u-bal', priority: 'High', due: '2026-12-18', targetDate: '2026-12-17', estimatedHours: 4, rubricRequirement: 'UI/UX Design & Frontend', explanation: 'Balanced 24h buffer before Dec 18 freeze.' },
+                    { id: 'cp2', title: 'Backend API & Atomic Reservations', owner: 'Aina', ownerUserId: 'u-early', priority: 'High', due: '2026-12-23', targetDate: '2026-12-21', estimatedHours: 5, rubricRequirement: 'Backend Logic & Data Integrity', dependsOn: ['cp1'], explanation: 'Early planner 48h buffer before Dec 23 prototype.' },
+                    { id: 'cp3', title: 'QA Testing, Docs & 5-Min Demo Video', owner: 'Farah', ownerUserId: 'u-df', priority: 'Medium', due: '2026-12-31', targetDate: '2026-12-31', estimatedHours: 3, rubricRequirement: 'QA, Deployment & Documentation', dependsOn: ['cp2'], explanation: 'Deadline-focused targeting Dec 31 final submission.' }
+                  ]
+                })
+              }
+            }]
+          })
+        }
+      }
+    }
+  })
+
+  // Confirm clean text string was sent to ILMU (no raw PDF file block)
+  const userMsg = seenBody.messages.find((m) => m.role === 'user')
+  assert.equal(typeof userMsg.content, 'string')
+  assert.match(userMsg.content, /Official project deadline: 2026-12-31/)
+  assert.match(userMsg.content, /CampusPulse/)
+  assert.equal(res.detectedDeadline, '2026-12-31')
+  assert.equal(res.validation.usedFallback, false)
+  assert.equal(res.tasks[0].due, '2026-12-18')
+  assert.equal(res.tasks[1].targetDate, '2026-12-21')
+  assert.equal(res.tasks[2].due, '2026-12-31')
 })

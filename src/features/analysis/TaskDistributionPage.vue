@@ -137,7 +137,11 @@ function taskClashes(task) {
 }
 function slotLabel(task) {
   if (!hasValidAllocation(task)) return ''
-  return prettyTime(task.allocatedStart) + ' - ' + prettyTime(task.allocatedEnd)
+  const slotDate = task.allocatedDate || task.suggestedSessions?.[0]?.date || ''
+  const prefix = isDateOnly(slotDate)
+    ? `${formatDate(slotDate, { weekday: 'short', day: 'numeric', month: 'short' })} · `
+    : ''
+  return `${prefix}${prettyTime(task.allocatedStart)} - ${prettyTime(task.allocatedEnd)}`
 }
 
 function workloadSnapshot() {
@@ -196,6 +200,12 @@ async function runInitialAnalysis() {
     })
     if (s.selected !== requestProject) return
     if (!Array.isArray(result?.tasks) || !result.tasks.length) throw new Error('No tasks were generated. Please retry or add more project details.')
+    if (result.detectedDeadline && (!s.project?.due || s.project.due === 'TBD')) {
+      s.project.due = result.detectedDeadline
+    }
+    if (result.extractedDocumentText && !s.contributionDoc.content) {
+      s.contributionDoc.content = result.extractedDocumentText
+    }
     planValidation.value = result.validation || null
     suggestMissingAllocations(result.tasks, calendar.events.filter((e) => e.project === s.selected))
     applyFairness(result)
@@ -1218,16 +1228,19 @@ function deleteTaskById(id) {
               </div>
 
               <div
-                v-if="planValidation && (planValidation.warnings?.length || planValidation.assumptions?.length || planValidation.adjustments?.length)"
+                v-if="planValidation && (planValidation.usedFallback || planValidation.warnings?.length || planValidation.assumptions?.length || planValidation.adjustments?.length)"
                 class="dist-validation-banner"
                 role="status"
               >
                 <div class="dist-validation-head">
                   <Icon name="ShieldCheck" :size="14" />
                   <strong>
-                    {{ planValidation.valid ? 'Validated adaptive plan' : 'Plan validated with adjustments' }}
+                    {{ planValidation.usedFallback ? 'Deterministic fallback plan (ILMU AI unavailable)' : (planValidation.valid ? 'Validated adaptive plan' : 'Plan validated with adjustments') }}
                   </strong>
                 </div>
+                <p v-if="planValidation.usedFallback && planValidation.fallbackReason" class="dist-plan-risk" style="margin: 0 0 6px;">
+                  {{ planValidation.fallbackReason }}
+                </p>
                 <ul v-if="planValidation.warnings?.length" class="dist-validation-list">
                   <li v-for="(w, i) in planValidation.warnings.slice(0, 4)" :key="'w-' + i">{{ w.message }}</li>
                 </ul>

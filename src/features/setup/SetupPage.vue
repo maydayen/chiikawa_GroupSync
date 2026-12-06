@@ -60,6 +60,7 @@ const fileSize = ref(0)
 const fileMimeType = ref('')
 const fileBase64 = ref('')
 const pastedText = ref('')
+const detectedDueDate = ref('')
 const teamSize = ref(Math.max(1, Math.min(12, Number(s.teamSize) || 4)))
 const dragging = ref(false)
 const saving = ref(false)
@@ -189,6 +190,10 @@ async function runMetadataDetection(force = false) {
     const fallback = inferProjectMetadataFallback({ text: textToInspect, fileName: fileName.value })
     projectName.value = String(res?.projectName || fallback.projectName || '').trim().slice(0, 60)
     projectCourse.value = String(res?.course ?? fallback.course ?? '').trim().slice(0, 60)
+    if (res?.dueDate) detectedDueDate.value = String(res.dueDate).trim()
+    if (res?.extractedText && !extractedFileText.value) {
+      extractedFileText.value = String(res.extractedText).slice(0, 18000)
+    }
   } catch {
     if (seq !== detectSeq) return
     const fallback = inferProjectMetadataFallback({ text: textToInspect, fileName: fileName.value })
@@ -255,6 +260,7 @@ function clearFile() {
   fileMimeType.value = ''
   fileBase64.value = ''
   extractedFileText.value = ''
+  detectedDueDate.value = ''
   if (!pastedText.value.trim() && !metadataEditedByUser.value) {
     projectName.value = mode.value === 'edit' ? (s.project?.name || '') : ''
     projectCourse.value = mode.value === 'edit' ? (s.project?.course || '') : ''
@@ -296,6 +302,7 @@ async function continueToAnalysis() {
       const id = await s.addProject({
         name: resolvedName,
         course: resolvedCourse,
+        ...(detectedDueDate.value ? { due: detectedDueDate.value } : {}),
         budget: 0
       })
       if (!id) {

@@ -42,8 +42,9 @@ export function clashesWithEvents(task, events = []) {
   if (!hasValidAllocation(task)) return false
   const start = parseTime(task.allocatedStart)
   const end = parseTime(task.allocatedEnd)
+  const slotDate = task.allocatedDate || task.suggestedSessions?.[0]?.date || task.targetDate || task.due
   return events.some((e) => {
-    if (e.date !== task.due) return false
+    if (e.date !== slotDate) return false
     const eStart = parseTime(e.start)
     const eEnd = parseTime(e.end)
     if (eStart === null || eEnd === null) return false
@@ -78,12 +79,17 @@ export function suggestSlot({ due, effort, events = [], defaultStart = 540, now=
 export function suggestMissingAllocations(tasks = [], events = []) {
   const virtualEvents = [...events]
   for (const task of tasks) {
-    if (hasValidAllocation(task) && !clashesWithEvents(task, virtualEvents)) continue
-    const slot = suggestSlot({ due: task.due, effort: task.effort, events: virtualEvents })
+    const slotDate = task.allocatedDate || task.suggestedSessions?.[0]?.date || task.targetDate || task.due
+    if (hasValidAllocation(task) && !clashesWithEvents(task, virtualEvents)) {
+      virtualEvents.push({ date: slotDate, start: task.allocatedStart, end: task.allocatedEnd, title: task.title })
+      continue
+    }
+    const slot = suggestSlot({ due: slotDate, effort: task.effort, events: virtualEvents })
     if (slot) {
+      task.allocatedDate = slotDate
       task.allocatedStart = slot.start
       task.allocatedEnd = slot.end
-      virtualEvents.push({ date: task.due, start: slot.start, end: slot.end, title: task.title })
+      virtualEvents.push({ date: slotDate, start: slot.start, end: slot.end, title: task.title })
     } else {
       task.allocatedStart = ''
       task.allocatedEnd = ''
@@ -114,7 +120,8 @@ export function dailyTimeBlocks(tasks = []) {
   const byDate = new Map()
   for (const t of tasks) {
     if (!hasValidAllocation(t)) continue
-    const date = t.due
+    const date = t.allocatedDate || t.suggestedSessions?.[0]?.date || t.targetDate || t.due
+    if (!date) continue
     if (!byDate.has(date)) byDate.set(date, [])
     byDate.get(date).push({
       title: t.title,

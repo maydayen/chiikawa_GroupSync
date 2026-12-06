@@ -6,6 +6,11 @@ import {
   resolveMemberProfiles,
   validateAndRepairPlan
 } from './planValidator.js'
+import {
+  extractDeadlineFromText,
+  extractPdfTextFromBase64,
+  parseFlexibleDate
+} from './pdfExtract.js'
 
 export const ILMU_BASE_URL = String(process.env.ILMU_BASE_URL || 'https://api.ilmu.ai/v1').replace(/\/$/, '')
 export const ILMU_CHAT_MODELS = [
@@ -215,6 +220,10 @@ const PROJECT_METADATA_FORMAT = {
       course: {
         type: 'string',
         description: 'Course code, subject name, or short label found in the document (e.g. ENV302, SECV3032), or empty string if none.'
+      },
+      dueDate: {
+        type: 'string',
+        description: 'Final assignment/project submission deadline in YYYY-MM-DD format if mentioned in the document, or empty string if none.'
       }
     },
     required: ['projectName', 'course']
@@ -353,8 +362,18 @@ function resolveAttachmentPayload({ fileBase64 = '', fileMimeType = '', fileName
     }
   }
 
-  // 2. PDF -> ILMU file content block supported by ilmu-glm-5.3-flash / ilmu-glm-5.3
+  // 2. PDF -> extract readable text directly when possible (reliable across all ILMU models & faster);
+  // fall back to ILMU file content block for scanned/image-only PDFs.
   if (mime === 'application/pdf' || /\.pdf$/i.test(lowerName)) {
+    const pdfText = extractPdfTextFromBase64(cleanedBase64)
+    if (pdfText && pdfText.length >= 80) {
+      return {
+        mode: 'text',
+        requiresVision: false,
+        extractedText: pdfText,
+        userContent: `${prompt}\n\nExtracted PDF content (${fileName || 'document.pdf'}):\n"""\n${pdfText.slice(0, 18000)}\n"""`
+      }
+    }
     return {
       mode: 'pdf',
       requiresVision: false,
@@ -743,9 +762,14 @@ export async function detectProjectMetadata({
   apiKey
 }) {
   const cleanedBase64 = cleanBase64(fileBase64)
-  const hasBinaryDoc = Boolean(cleanedBase64 && fileMimeType)
-  const docSection = String(documentText || '').trim()
-    ? `Document content:\n"""\n${String(documentText).trim().slice(0, 12000)}\n"""`
+  const isPdf = String(fileMimeType || '').toLowerCase() === 'application/pdf' || /\.pdf$/i.test(String(fileName || ''))
+  const extractedPdfText = (!String(documentText || '').trim() && cleanedBase64 && isPdf)
+    ? extractPdfTextFromBase64(cleanedBase64)
+    : ''
+  const effectiveText = String(documentText || '').trim() || extractedPdfText
+  const hasBinaryDoc = Boolean(cleanedBase64 && fileMimeType && !extractedPdfText)
+  const docSection = effectiveText
+    ? `Document content:\n"""\n${effectiveText.slice(0, 12000)}\n"""`
     : hasBinaryDoc
       ? `The uploaded document (${fileName || 'project brief'}) is attached. Read it carefully.`
       : ''
@@ -757,15 +781,15 @@ export async function detectProjectMetadata({
   const prompt = [
     fileName ? `Uploaded file name: ${fileName}` : null,
     docSection,
-    'Extract the project name (or assignment title) and the course code/label mentioned in this document.'
+    'Extract the project name (or assignment title), the course code/label, and the final submission deadline (YYYY-MM-DD) mentioned in this document.'
   ].filter(Boolean).join('\n\n')
 
   const completion = await createChatCompletionWithFallback({
     apiKey,
     systemInstruction: [
       'You extract project setup metadata from an uploaded assignment brief or project document.',
-      'Return projectName (concise, accurate title <= 60 chars, derived from the document title/topic or file name if needed) and course (course code such as ENV302 / SECV3032 or subject label, or empty string if absent).',
-      'Never invent unrelated course codes.'
+      'Return projectName (concise, accurate title <= 60 chars, derived from the document title/topic or file name if needed), course (course code such as ENV302 / SECV3032 or subject label, or empty string if absent), and dueDate (final submission deadline in YYYY-MM-DD format, or empty string if absent).',
+      'Never invent unrelated course codes or dates.'
     ].join('\n'),
     prompt,
     attachment: hasBinaryDoc ? { fileBase64: cleanedBase64, fileMimeType, fileName } : null,
@@ -774,9 +798,12 @@ export async function detectProjectMetadata({
   })
 
   const parsed = parseJsonResponse(completion.outputText)
+  const detectedDue = parseFlexibleDate(parsed.dueDate) || extractDeadlineFromText(effectiveText)
   return {
     projectName: String(parsed.projectName || '').trim().slice(0, 60),
-    course: String(parsed.course || '').trim().slice(0, 60)
+    course: String(parsed.course || '').trim().slice(0, 60),
+    dueDate: detectedDue,
+    ...(extractedPdfText ? { extractedText: extractedPdfText.slice(0, 18000) } : {})
   }
 }
 
@@ -801,9 +828,17 @@ export async function analyzeDocumentForTasks({
 }) {
   const safeMembers = Array.isArray(members) ? members : []
   const cleanedBase64 = cleanBase64(fileBase64)
-  const hasBinaryDoc = Boolean(cleanedBase64 && fileMimeType)
-  const docSection = String(documentText || '').trim()
-    ? `Document content:\n"""\n${String(documentText).trim().slice(0, 18000)}\n"""`
+  const isPdf = String(fileMimeType || '').toLowerCase() === 'application/pdf' || /\.pdf$/i.test(String(fileName || ''))
+  const isDocx = String(fileMimeType || '').toLowerCase().includes('wordprocessingml') || /\.docx$/i.test(String(fileName || ''))
+  const extractedAttachmentText = !String(documentText || '').trim() && cleanedBase64
+    ? (isPdf ? extractPdfTextFromBase64(cleanedBase64) : (isDocx ? extractDocxTextFromBase64(cleanedBase64) : ''))
+    : ''
+  const effectiveDocumentText = String(documentText || '').trim() || extractedAttachmentText
+  const resolvedProjectDue = parseFlexibleDate(projectDue) || extractDeadlineFromText(effectiveDocumentText)
+  // If we extracted readable text from the PDF/DOCX, send clean text directly (faster & avoids file-block rejections)
+  const hasBinaryDoc = Boolean(cleanedBase64 && fileMimeType && !extractedAttachmentText)
+  const docSection = effectiveDocumentText
+    ? `Document content:\n"""\n${effectiveDocumentText.slice(0, 18000)}\n"""`
     : hasBinaryDoc
       ? `The uploaded document (${fileName || 'project document'}) is attached. Read its contents carefully.`
       : 'No raw text was extracted from the file; infer a practical project plan from the project name and file name and note your assumptions.'
@@ -823,11 +858,11 @@ export async function analyzeDocumentForTasks({
   const prompt = [
     `Project: ${projectName}`,
     fileName ? `Uploaded file name: ${fileName}` : null,
-    `Official project deadline: ${projectDue || 'Not specified (state assumption clearly)'}`,
+    `Official project deadline: ${resolvedProjectDue || 'Not specified (extract any final deadline from the document or state assumption clearly)'}`,
     teamContextSection,
     docSection,
     calendarEventsSection,
-    'Analyze this assignment brief and produce a realistic, effort-balanced task distribution plan with separate official deadlines (`due`), personalized AI completion targets (`targetDate`), dependencies, rubric requirement mappings, feasible working sessions, and concise explanations.'
+    'Analyze this assignment brief and produce a realistic, effort-balanced task distribution plan covering EVERY milestone and technical/rubric requirement in the brief, with separate official deadlines (`due` matching brief milestones/final deadline), personalized AI completion targets (`targetDate`), dependencies, rubric requirement mappings, feasible working sessions, and concise explanations.'
   ].filter(Boolean).join('\n\n')
 
   const systemInstruction = buildSystemInstruction(safeMembers, projectName, today, { timeZone })
@@ -854,14 +889,14 @@ export async function analyzeDocumentForTasks({
       throw err
     }
     return buildDeterministicFallbackPlan({
-      documentText,
+      documentText: effectiveDocumentText,
       existingTasks,
       members: safeMembers,
       memberPreferences,
       availability,
       calendarEvents,
       projectName,
-      projectDeadline: projectDue,
+      projectDeadline: resolvedProjectDue,
       rubricRequirements,
       today,
       timeZone,
@@ -878,8 +913,8 @@ export async function analyzeDocumentForTasks({
     existingTasks,
     availability,
     calendarEvents,
-    projectDeadline: projectDue,
-    rubricText: documentText,
+    projectDeadline: resolvedProjectDue,
+    rubricText: effectiveDocumentText,
     rubricRequirements,
     today,
     timeZone
@@ -910,8 +945,8 @@ export async function analyzeDocumentForTasks({
         existingTasks,
         availability,
         calendarEvents,
-        projectDeadline: projectDue,
-        rubricText: documentText,
+        projectDeadline: resolvedProjectDue,
+        rubricText: effectiveDocumentText,
         rubricRequirements,
         today,
         timeZone
@@ -928,14 +963,14 @@ export async function analyzeDocumentForTasks({
 
   if (!validation.tasks.length) {
     return buildDeterministicFallbackPlan({
-      documentText,
+      documentText: effectiveDocumentText,
       existingTasks,
       members: safeMembers,
       memberPreferences,
       availability,
       calendarEvents,
       projectName,
-      projectDeadline: projectDue,
+      projectDeadline: resolvedProjectDue,
       rubricRequirements,
       today,
       timeZone,
@@ -950,6 +985,8 @@ export async function analyzeDocumentForTasks({
 
   return {
     interactionId: completion?.id || null,
+    detectedDeadline: resolvedProjectDue || '',
+    extractedDocumentText: extractedAttachmentText ? extractedAttachmentText.slice(0, 18000) : '',
     reply: String(parsed?.reply || 'Here is the adaptive task distribution based on your document and team preferences.').trim(),
     summary: String(parsed?.summary || '').trim(),
     assumptions: [...new Set(assumptions)],
@@ -957,6 +994,7 @@ export async function analyzeDocumentForTasks({
     tasks: validation.tasks,
     validation: {
       valid: validation.valid,
+      usedFallback: false,
       errors: validation.errors,
       warnings: validation.warnings,
       adjustments: validation.adjustments,
