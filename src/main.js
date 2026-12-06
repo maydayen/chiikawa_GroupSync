@@ -5,6 +5,7 @@ import App from './App.vue'
 import './styles.css'
 import './experience.css'
 import './workspace.css'
+import './themes.css'
 import { isDemoMode } from './services/supabase'
 import { hasDemoSession } from './stores/demoSession'
 import { installWorkspacePersistence } from './stores/workspacePersistence'
@@ -23,6 +24,7 @@ const routes = [
   {path:'/meetings',component:()=>import('./features/meetings/MeetingsPage.vue'),meta:{title:'Meetings & schedule'}},
   {path:'/budget',component:()=>import('./features/budget/BudgetPage.vue'),meta:{title:'Budget & resources'}},
   {path:'/assistant',component:()=>import('./features/assistant/AssistantPage.vue'),meta:{title:'AI project assistant'}},
+  {path:'/profile',component:()=>import('./features/profile/ProfilePage.vue'),meta:{title:'Profile'}},
   {path:'/:pathMatch(.*)*',redirect:'/'}
 ]
 const router=createRouter({history:createWebHashHistory(),routes,scrollBehavior:()=>({top:0})})

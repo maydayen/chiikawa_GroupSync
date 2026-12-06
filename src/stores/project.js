@@ -140,7 +140,9 @@ export const useProjectStore = defineStore('project', {
   state: () => ({
     displayName: '',
     selected: 'new-project',
-    today: '2026-12-01',
+    // Actual local date in YYYY-MM-DD (en-CA gives YYYY-MM-DD). Previously a
+    // hardcoded '2026-12-01' made overdue logic and schedule highlighting stale.
+    today: new Date().toLocaleDateString('en-CA'),
     // Onboarding stage tracked PER PROJECT: seeded projects open straight on
     // the dashboard; only newly created ones start in setup.
     overviewStages: { 'new-project': 'setup', campus: 'dashboard', studio: 'dashboard' },
@@ -497,6 +499,26 @@ export const useProjectStore = defineStore('project', {
         if (error) { this.notify(dbError('update project status', error)); return false }
       }
       this.notify(`Project status updated to ${status}.`)
+      return true
+    },
+
+    async updateProjectDetails({ name, course = '' }) {
+      const cleanName = String(name || '').trim()
+      const cleanCourse = String(course || '').trim()
+      if (!cleanName || !this.project) return false
+      this.project.name = cleanName
+      this.project.course = cleanCourse
+      if (!isDemoMode) {
+        const { error } = await supabase
+          .from('projects')
+          .update({ name: cleanName, course: cleanCourse || 'Custom project' })
+          .eq('id', this.selected)
+        if (error) {
+          this.notify(dbError('update project details', error))
+          return false
+        }
+      }
+      this.notify(`Updated "${cleanName}".`)
       return true
     },
 
@@ -1304,7 +1326,7 @@ export const useProjectStore = defineStore('project', {
       this.teamSize = n
       if (isDemoMode) this.members = buildMembers(n)
     },
-    saveContributionSetup({ fileName = '', fileSize = 0, fileMimeType = '', fileBase64 = '', content = '', teamSize = 4, assignedMembers = [] }) {
+    saveContributionSetup({ fileName = '', fileSize = 0, fileMimeType = '', fileBase64 = '', content = '', teamSize = 4, assignedMembers = [], enterSpace = false }) {
       if (!String(content).trim() && !fileBase64) return false
       this.contributionDoc = { fileName, fileSize, fileMimeType, fileBase64, content }
       this.setTeamSize(teamSize)
@@ -1322,9 +1344,15 @@ export const useProjectStore = defineStore('project', {
       this.distributedTasks = []
       this.analysisSummary = ''
       this.analysisInteractionId = null
-      this.overviewStage = 'analysis'
-      this.overviewStages[this.selected] = 'analysis'
-      this.notify(`Starting AI analysis for ${this.teamSize} ${this.teamSize === 1 ? 'person' : 'people'}.`)
+      if (enterSpace) {
+        if (this.project) this.project.onboarded = true
+        this.overviewStage = 'dashboard'
+        this.overviewStages[this.selected] = 'dashboard'
+      } else {
+        this.overviewStage = 'analysis'
+        this.overviewStages[this.selected] = 'analysis'
+        this.notify(`Starting AI analysis for ${this.teamSize} ${this.teamSize === 1 ? 'person' : 'people'}.`)
+      }
       return true
     },
     addDistributedTask() {
