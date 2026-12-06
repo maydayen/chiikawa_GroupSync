@@ -512,37 +512,41 @@ html[data-workspace-theme="midnight-aurora"] *:focus-visible {
   --theme-starter-bg: #171D30;
   --theme-starter-dist-bg: #1D223C;
 
-  /* Reference 2 — Illuminated Overview Summary Cards (directional lower-edge glow) */
+  /* Reference 2 — Illuminated Overview Summary Cards (directional lower-edge glow + soft hover wake-up) */
   --theme-card-primary-mesh:
     radial-gradient(90% 62% at 62% 112%, rgba(146, 221, 235, 0.34) 0%, rgba(146, 221, 235, 0) 64%),
     radial-gradient(84% 72% at 24% 106%, rgba(65, 107, 198, 0.48) 0%, rgba(65, 107, 198, 0) 68%),
     radial-gradient(64% 56% at 92% 96%, rgba(110, 146, 228, 0.26) 0%, rgba(110, 146, 228, 0) 68%),
     linear-gradient(180deg, #111728 0%, #141B2F 54%, #1A2746 100%);
   --theme-card-primary-mesh-hover:
-    radial-gradient(92% 66% at 60% 108%, rgba(146, 221, 235, 0.32) 0%, rgba(146, 221, 235, 0) 66%),
-    radial-gradient(84% 74% at 22% 104%, rgba(65, 107, 198, 0.34) 0%, rgba(65, 107, 198, 0) 70%);
-  --theme-card-primary-border: rgba(112, 164, 230, 0.30);
-  --theme-card-primary-border-hover: rgba(146, 221, 235, 0.62);
+    linear-gradient(180deg, rgba(182, 224, 255, 0.08) 0%, rgba(182, 224, 255, 0) 40%),
+    radial-gradient(94% 68% at 60% 108%, rgba(146, 221, 235, 0.26) 0%, rgba(146, 221, 235, 0) 66%),
+    radial-gradient(84% 74% at 22% 104%, rgba(78, 128, 224, 0.28) 0%, rgba(78, 128, 224, 0) 70%);
+  --theme-card-primary-border: rgba(116, 168, 238, 0.30);
+  --theme-card-primary-border-hover: rgba(146, 221, 235, 0.58);
   --theme-card-primary-shadow:
-    0 16px 34px -12px rgba(4, 7, 16, 0.78),
-    0 6px 22px -8px rgba(65, 107, 198, 0.44),
-    inset 0 1px 0 rgba(255, 255, 255, 0.09),
-    inset 0 -1px 0 rgba(146, 221, 235, 0.44);
+    0 14px 32px -12px rgba(4, 7, 16, 0.80),
+    0 0 28px -6px rgba(78, 140, 232, 0.38),
+    0 0 0 1px rgba(146, 221, 235, 0.20),
+    inset 0 1px 0 rgba(214, 238, 255, 0.16),
+    inset 0 -1px 0 rgba(146, 221, 235, 0.48);
 
   --theme-card-accent-mesh:
     radial-gradient(86% 64% at 68% 112%, rgba(165, 138, 224, 0.44) 0%, rgba(165, 138, 224, 0) 66%),
     radial-gradient(76% 66% at 20% 108%, rgba(92, 118, 212, 0.34) 0%, rgba(92, 118, 212, 0) 68%),
     linear-gradient(180deg, #121628 0%, #161B31 54%, #201E42 100%);
   --theme-card-accent-mesh-hover:
-    radial-gradient(88% 66% at 66% 108%, rgba(180, 152, 238, 0.32) 0%, rgba(180, 152, 238, 0) 68%),
-    radial-gradient(74% 64% at 22% 104%, rgba(112, 138, 228, 0.26) 0%, rgba(112, 138, 228, 0) 70%);
+    linear-gradient(180deg, rgba(216, 198, 255, 0.08) 0%, rgba(216, 198, 255, 0) 40%),
+    radial-gradient(88% 68% at 66% 108%, rgba(186, 158, 244, 0.28) 0%, rgba(186, 158, 244, 0) 68%),
+    radial-gradient(74% 64% at 22% 104%, rgba(118, 142, 232, 0.24) 0%, rgba(118, 142, 232, 0) 70%);
   --theme-card-accent-border: rgba(165, 138, 224, 0.30);
-  --theme-card-accent-border-hover: rgba(186, 162, 240, 0.60);
+  --theme-card-accent-border-hover: rgba(196, 172, 248, 0.58);
   --theme-card-accent-shadow:
-    0 16px 34px -12px rgba(4, 7, 16, 0.78),
-    0 6px 22px -8px rgba(138, 108, 210, 0.42),
-    inset 0 1px 0 rgba(255, 255, 255, 0.09),
-    inset 0 -1px 0 rgba(165, 138, 224, 0.44);
+    0 14px 32px -12px rgba(4, 7, 16, 0.80),
+    0 0 28px -6px rgba(165, 138, 224, 0.38),
+    0 0 0 1px rgba(196, 172, 248, 0.20),
+    inset 0 1px 0 rgba(226, 214, 255, 0.16),
+    inset 0 -1px 0 rgba(186, 162, 240, 0.48);
 
   /* Task Distribution semantic pill tokens */
   --td-prio-high: var(--dm-high-ink);
@@ -1396,21 +1400,36 @@ html[data-workspace-theme="midnight-aurora"] select option {
   color: var(--dm-text);
 }
 
-/* Overview Summary Illuminated Cards (Reference 2 directional lighting + Reference 3 hover glow) */
+/* Overview Summary Illuminated Cards (semantic base glow + gentle luminous wake-up on hover) */
 .workspace-shell[data-theme="midnight-aurora"] .overview-page .metric-card {
   background-color: #111728;
   box-shadow:
     0 10px 28px -12px rgba(4, 7, 16, 0.72),
-    inset 0 1px 0 rgba(255, 255, 255, 0.08),
-    inset 0 -1px 0 rgba(146, 221, 235, 0.24);
-  transition: transform 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
+    0 0 18px -6px rgba(65, 107, 198, 0.22),
+    inset 0 1px 0 rgba(196, 224, 255, 0.09),
+    inset 0 -1px 0 rgba(146, 221, 235, 0.28);
+  transition:
+    transform 220ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 220ms ease,
+    box-shadow 220ms cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 220ms ease;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .overview-page .metric-card::before {
+  transition: opacity 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .overview-page .metric-card.is-interactive:hover,
+.workspace-shell[data-theme="midnight-aurora"] .overview-page .metric-card.is-interactive:focus-visible {
+  transform: translateY(-2px);
 }
 
 .workspace-shell[data-theme="midnight-aurora"] .overview-page .metric-budget {
   box-shadow:
     0 10px 28px -12px rgba(4, 7, 16, 0.72),
-    inset 0 1px 0 rgba(255, 255, 255, 0.08),
-    inset 0 -1px 0 rgba(165, 138, 224, 0.26);
+    0 0 18px -6px rgba(154, 126, 224, 0.22),
+    inset 0 1px 0 rgba(214, 202, 255, 0.09),
+    inset 0 -1px 0 rgba(165, 138, 224, 0.28);
 }
 
 .workspace-shell[data-theme="midnight-aurora"] .overview-page .metric-label {
@@ -1444,57 +1463,65 @@ html[data-workspace-theme="midnight-aurora"] select option {
   color: var(--dm-done-ink);
 }
 
+/* Card 2: Upcoming Deadline — refined soft coral / rose glow */
 .workspace-shell[data-theme="midnight-aurora"] .overview-page .metric-deadline {
-  background-color: #131826;
+  background-color: #151726;
   background-image:
-    radial-gradient(84% 62% at 68% 114%, rgba(232, 184, 98, 0.30) 0%, rgba(232, 184, 98, 0) 64%),
-    radial-gradient(72% 58% at 18% 108%, rgba(214, 152, 92, 0.20) 0%, rgba(214, 152, 92, 0) 68%),
-    linear-gradient(180deg, #131826 0%, #171D2E 56%, #242130 100%);
-  border-color: rgba(226, 184, 110, 0.26);
+    radial-gradient(84% 62% at 68% 114%, rgba(226, 108, 124, 0.28) 0%, rgba(226, 108, 124, 0) 66%),
+    radial-gradient(72% 58% at 18% 108%, rgba(196, 92, 114, 0.18) 0%, rgba(196, 92, 114, 0) 68%),
+    linear-gradient(180deg, #141726 0%, #191B2C 56%, #281E2D 100%);
+  border-color: rgba(244, 148, 160, 0.30);
   box-shadow:
     0 10px 28px -12px rgba(4, 7, 16, 0.72),
-    inset 0 1px 0 rgba(255, 255, 255, 0.07),
-    inset 0 -1px 0 rgba(244, 213, 131, 0.28);
+    0 0 18px -6px rgba(226, 104, 122, 0.20),
+    inset 0 1px 0 rgba(255, 214, 220, 0.08),
+    inset 0 -1px 0 rgba(244, 152, 164, 0.30);
 }
 
 .workspace-shell[data-theme="midnight-aurora"] .overview-page .metric-deadline::before {
   background-image:
-    radial-gradient(88% 66% at 68% 108%, rgba(242, 198, 118, 0.26) 0%, rgba(242, 198, 118, 0) 66%),
-    radial-gradient(74% 60% at 20% 104%, rgba(224, 162, 102, 0.18) 0%, rgba(224, 162, 102, 0) 68%);
+    linear-gradient(180deg, rgba(255, 212, 218, 0.08) 0%, rgba(255, 212, 218, 0) 40%),
+    radial-gradient(88% 66% at 68% 108%, rgba(240, 122, 138, 0.26) 0%, rgba(240, 122, 138, 0) 66%),
+    radial-gradient(74% 60% at 20% 104%, rgba(214, 102, 124, 0.18) 0%, rgba(214, 102, 124, 0) 68%);
 }
 
 .workspace-shell[data-theme="midnight-aurora"] .overview-page .metric-deadline.is-interactive:hover,
 .workspace-shell[data-theme="midnight-aurora"] .overview-page .metric-deadline.is-interactive:focus-visible {
-  border-color: rgba(244, 213, 131, 0.54);
+  border-color: rgba(252, 165, 165, 0.56);
   box-shadow:
-    0 16px 34px -12px rgba(4, 7, 16, 0.78),
-    0 6px 22px -10px rgba(224, 174, 92, 0.34),
-    inset 0 1px 0 rgba(255, 255, 255, 0.09),
-    inset 0 -1px 0 rgba(244, 213, 131, 0.44);
+    0 14px 32px -12px rgba(4, 7, 16, 0.80),
+    0 0 28px -6px rgba(232, 106, 122, 0.36),
+    0 0 0 1px rgba(252, 165, 165, 0.18),
+    inset 0 1px 0 rgba(255, 222, 226, 0.15),
+    inset 0 -1px 0 rgba(252, 165, 165, 0.48);
 }
 
-/* Overdue deadline card clearly switches to coral directional illumination */
+/* Overdue deadline card deepens the coral directional illumination cleanly */
 .workspace-shell[data-theme="midnight-aurora"] .overview-page .metric-deadline:has(.deadline-urgency.urgent),
 .workspace-shell[data-theme="midnight-aurora"] .overview-page .metric-deadline:has(.deadline-cal-badge.urgent) {
   background-image:
-    radial-gradient(86% 64% at 66% 114%, rgba(232, 106, 122, 0.36) 0%, rgba(232, 106, 122, 0) 66%),
-    radial-gradient(72% 58% at 18% 108%, rgba(196, 86, 104, 0.24) 0%, rgba(196, 86, 104, 0) 68%),
+    radial-gradient(86% 64% at 66% 114%, rgba(234, 104, 122, 0.36) 0%, rgba(234, 104, 122, 0) 66%),
+    radial-gradient(72% 58% at 18% 108%, rgba(202, 86, 106, 0.24) 0%, rgba(202, 86, 106, 0) 68%),
     linear-gradient(180deg, #161726 0%, #1C1B2D 54%, #2E1F2E 100%);
   border-color: rgba(252, 165, 165, 0.38);
   box-shadow:
     0 10px 28px -12px rgba(4, 7, 16, 0.74),
-    inset 0 1px 0 rgba(255, 255, 255, 0.07),
+    0 0 20px -6px rgba(232, 102, 120, 0.26),
+    inset 0 1px 0 rgba(255, 214, 220, 0.09),
     inset 0 -1px 0 rgba(252, 165, 165, 0.38);
 }
 
 .workspace-shell[data-theme="midnight-aurora"] .overview-page .metric-deadline:has(.deadline-urgency.urgent).is-interactive:hover,
-.workspace-shell[data-theme="midnight-aurora"] .overview-page .metric-deadline:has(.deadline-cal-badge.urgent).is-interactive:hover {
-  border-color: rgba(252, 165, 165, 0.62);
+.workspace-shell[data-theme="midnight-aurora"] .overview-page .metric-deadline:has(.deadline-urgency.urgent).is-interactive:focus-visible,
+.workspace-shell[data-theme="midnight-aurora"] .overview-page .metric-deadline:has(.deadline-cal-badge.urgent).is-interactive:hover,
+.workspace-shell[data-theme="midnight-aurora"] .overview-page .metric-deadline:has(.deadline-cal-badge.urgent).is-interactive:focus-visible {
+  border-color: rgba(252, 174, 174, 0.66);
   box-shadow:
-    0 16px 34px -12px rgba(4, 7, 16, 0.80),
-    0 6px 22px -10px rgba(224, 96, 112, 0.40),
-    inset 0 1px 0 rgba(255, 255, 255, 0.09),
-    inset 0 -1px 0 rgba(252, 165, 165, 0.50);
+    0 14px 34px -12px rgba(4, 7, 16, 0.82),
+    0 0 30px -6px rgba(234, 102, 120, 0.42),
+    0 0 0 1px rgba(252, 165, 165, 0.22),
+    inset 0 1px 0 rgba(255, 224, 228, 0.16),
+    inset 0 -1px 0 rgba(252, 165, 165, 0.54);
 }
 
 .workspace-shell[data-theme="midnight-aurora"] .overview-page .deadline-cal-badge {
@@ -1543,11 +1570,29 @@ html[data-workspace-theme="midnight-aurora"] select option {
   background-image:
     radial-gradient(84% 64% at 64% 114%, rgba(232, 106, 122, 0.38) 0%, rgba(232, 106, 122, 0) 66%),
     linear-gradient(180deg, #161726 0%, #1C1B2D 54%, #2F1F2E 100%);
-  border-color: rgba(252, 165, 165, 0.42);
+  border-color: rgba(252, 165, 165, 0.40);
   box-shadow:
     0 10px 28px -12px rgba(4, 7, 16, 0.74),
-    inset 0 1px 0 rgba(255, 255, 255, 0.07),
+    0 0 20px -6px rgba(232, 106, 122, 0.24),
+    inset 0 1px 0 rgba(255, 214, 220, 0.08),
     inset 0 -1px 0 rgba(252, 165, 165, 0.38);
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .overview-page .metric-budget.is-over::before {
+  background-image:
+    linear-gradient(180deg, rgba(255, 212, 218, 0.08) 0%, rgba(255, 212, 218, 0) 40%),
+    radial-gradient(86% 66% at 64% 108%, rgba(240, 122, 138, 0.26) 0%, rgba(240, 122, 138, 0) 66%);
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .overview-page .metric-budget.is-over.is-interactive:hover,
+.workspace-shell[data-theme="midnight-aurora"] .overview-page .metric-budget.is-over.is-interactive:focus-visible {
+  border-color: rgba(252, 174, 174, 0.64);
+  box-shadow:
+    0 14px 34px -12px rgba(4, 7, 16, 0.82),
+    0 0 30px -6px rgba(232, 106, 122, 0.40),
+    0 0 0 1px rgba(252, 165, 165, 0.22),
+    inset 0 1px 0 rgba(255, 224, 228, 0.16),
+    inset 0 -1px 0 rgba(252, 165, 165, 0.52);
 }
 
 .workspace-shell[data-theme="midnight-aurora"] .overview-page .status-dist-bar {
@@ -1600,45 +1645,260 @@ html[data-workspace-theme="midnight-aurora"] select option {
   border-color: var(--dm-border);
 }
 
+/* Shared luminous hover infrastructure for all major Overview cards & drawers */
+.workspace-shell[data-theme="midnight-aurora"] .overview-page .desk-tasks,
+.workspace-shell[data-theme="midnight-aurora"] .overview-page .desk-schedule,
+.workspace-shell[data-theme="midnight-aurora"] .overview-page .desk-syncy,
+.workspace-shell[data-theme="midnight-aurora"] .overview-page .desk-contributions,
+.workspace-shell[data-theme="midnight-aurora"] .overview-page .desk-resources,
+.workspace-shell[data-theme="midnight-aurora"] .overview-page .rubric-drawer {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+  transition:
+    transform 220ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 220ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 220ms ease,
+    background-color 220ms ease;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .overview-page .desk-tasks > *,
+.workspace-shell[data-theme="midnight-aurora"] .overview-page .desk-schedule > *,
+.workspace-shell[data-theme="midnight-aurora"] .overview-page .desk-syncy > *,
+.workspace-shell[data-theme="midnight-aurora"] .overview-page .desk-contributions > *,
+.workspace-shell[data-theme="midnight-aurora"] .overview-page .desk-resources > *,
+.workspace-shell[data-theme="midnight-aurora"] .overview-page .rubric-drawer > * {
+  position: relative;
+  z-index: 1;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .overview-page .desk-tasks::before,
+.workspace-shell[data-theme="midnight-aurora"] .overview-page .desk-schedule::before,
+.workspace-shell[data-theme="midnight-aurora"] .overview-page .desk-syncy::before,
+.workspace-shell[data-theme="midnight-aurora"] .overview-page .desk-contributions::before,
+.workspace-shell[data-theme="midnight-aurora"] .overview-page .desk-resources::before,
+.workspace-shell[data-theme="midnight-aurora"] .overview-page .rubric-drawer::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  z-index: 0;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .overview-page .desk-tasks:hover::before,
+.workspace-shell[data-theme="midnight-aurora"] .overview-page .desk-schedule:hover::before,
+.workspace-shell[data-theme="midnight-aurora"] .overview-page .desk-syncy:hover::before,
+.workspace-shell[data-theme="midnight-aurora"] .overview-page .desk-contributions:hover::before,
+.workspace-shell[data-theme="midnight-aurora"] .overview-page .desk-resources:hover::before,
+.workspace-shell[data-theme="midnight-aurora"] .overview-page .rubric-drawer:hover::before {
+  opacity: 1;
+}
+
+/* Project tasks — neutral card with soft blue-violet glow */
 .workspace-shell[data-theme="midnight-aurora"] .overview-page .desk-tasks {
-  background: linear-gradient(180deg, rgba(28, 37, 60, 0.92) 0%, var(--dm-card) 58%);
-  border-color: var(--dm-border-subtle);
-  box-shadow: var(--dm-card-inset), 0 8px 24px -12px rgba(4, 7, 16, 0.56);
+  background: linear-gradient(180deg, rgba(28, 37, 62, 0.94) 0%, #161C2F 58%, #181F36 100%);
+  border-color: rgba(128, 150, 226, 0.22);
+  box-shadow:
+    0 10px 26px -12px rgba(4, 7, 16, 0.64),
+    0 0 16px -6px rgba(102, 126, 224, 0.15),
+    inset 0 1px 0 rgba(206, 218, 255, 0.08);
 }
 
+.workspace-shell[data-theme="midnight-aurora"] .overview-page .desk-tasks::before {
+  background-image:
+    linear-gradient(180deg, rgba(206, 220, 255, 0.065) 0%, rgba(206, 220, 255, 0) 38%),
+    radial-gradient(84% 52% at 16% 0%, rgba(124, 152, 242, 0.13) 0%, rgba(124, 152, 242, 0) 70%),
+    radial-gradient(76% 48% at 88% 102%, rgba(165, 138, 224, 0.12) 0%, rgba(165, 138, 224, 0) 72%);
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .overview-page .desk-tasks:hover {
+  transform: translateY(-2px);
+  border-color: rgba(154, 174, 246, 0.46);
+  box-shadow:
+    0 14px 32px -12px rgba(4, 7, 16, 0.78),
+    0 0 26px -6px rgba(114, 138, 234, 0.30),
+    0 0 0 1px rgba(154, 174, 246, 0.16),
+    inset 0 1px 0 rgba(214, 224, 255, 0.15),
+    inset 0 -1px 0 rgba(165, 138, 224, 0.24);
+}
+
+/* Weekly schedule — cool cyan / blue glow */
 .workspace-shell[data-theme="midnight-aurora"] .overview-page .desk-schedule {
-  background: linear-gradient(180deg, rgba(22, 39, 48, 0.88) 0%, var(--dm-card) 58%);
-  border-color: var(--dm-border-subtle);
-  box-shadow: var(--dm-card-inset), 0 8px 24px -12px rgba(4, 7, 16, 0.56);
+  background: linear-gradient(180deg, rgba(21, 39, 52, 0.94) 0%, #151D30 56%, #162238 100%);
+  border-color: rgba(116, 194, 224, 0.22);
+  box-shadow:
+    0 10px 26px -12px rgba(4, 7, 16, 0.64),
+    0 0 16px -6px rgba(96, 188, 224, 0.15),
+    inset 0 1px 0 rgba(196, 238, 252, 0.08);
 }
 
-/* Reference 4 — Controlled organic aurora mesh on Syncy insight card */
+.workspace-shell[data-theme="midnight-aurora"] .overview-page .desk-schedule::before {
+  background-image:
+    linear-gradient(180deg, rgba(206, 244, 255, 0.065) 0%, rgba(206, 244, 255, 0) 38%),
+    radial-gradient(84% 50% at 22% 0%, rgba(146, 221, 235, 0.13) 0%, rgba(146, 221, 235, 0) 70%),
+    radial-gradient(78% 50% at 84% 104%, rgba(65, 107, 198, 0.16) 0%, rgba(65, 107, 198, 0) 72%);
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .overview-page .desk-schedule:hover {
+  transform: translateY(-2px);
+  border-color: rgba(146, 221, 235, 0.48);
+  box-shadow:
+    0 14px 32px -12px rgba(4, 7, 16, 0.78),
+    0 0 26px -6px rgba(108, 200, 232, 0.32),
+    0 0 0 1px rgba(146, 221, 235, 0.18),
+    inset 0 1px 0 rgba(210, 244, 255, 0.16),
+    inset 0 -1px 0 rgba(146, 221, 235, 0.28);
+}
+
+/* Reference 4 — Controlled organic aurora mesh on Syncy suggestion / alert box */
 .workspace-shell[data-theme="midnight-aurora"] .overview-page .desk-syncy {
   background:
     radial-gradient(86% 62% at 50% 108%, rgba(165, 138, 224, 0.30) 0%, rgba(165, 138, 224, 0) 68%),
     radial-gradient(76% 56% at 18% 12%, rgba(65, 107, 198, 0.24) 0%, rgba(65, 107, 198, 0) 68%),
     radial-gradient(64% 48% at 88% 82%, rgba(146, 221, 235, 0.16) 0%, rgba(146, 221, 235, 0) 68%),
     linear-gradient(180deg, #161B32 0%, #191E37 56%, #1D213D 100%);
-  border-color: rgba(165, 138, 224, 0.26);
+  border-color: rgba(165, 138, 224, 0.28);
   box-shadow:
-    var(--dm-card-inset),
-    inset 0 -1px 0 rgba(165, 138, 224, 0.24),
-    0 10px 28px -12px rgba(4, 7, 16, 0.66);
+    0 10px 28px -12px rgba(4, 7, 16, 0.66),
+    0 0 18px -6px rgba(146, 124, 226, 0.20),
+    inset 0 1px 0 rgba(216, 210, 255, 0.09),
+    inset 0 -1px 0 rgba(165, 138, 224, 0.28);
 }
 
-.workspace-shell[data-theme="midnight-aurora"] .overview-page .desk-contributions {
-  background: linear-gradient(180deg, rgba(26, 34, 56, 0.90) 0%, var(--dm-card) 100%);
-  border-color: var(--dm-border-subtle);
-  box-shadow: var(--dm-card-inset), 0 8px 24px -12px rgba(4, 7, 16, 0.56);
+.workspace-shell[data-theme="midnight-aurora"] .overview-page .desk-syncy::before {
+  background-image:
+    linear-gradient(180deg, rgba(220, 214, 255, 0.08) 0%, rgba(220, 214, 255, 0) 40%),
+    radial-gradient(88% 60% at 50% 106%, rgba(180, 154, 240, 0.22) 0%, rgba(180, 154, 240, 0) 70%),
+    radial-gradient(70% 52% at 18% 10%, rgba(114, 150, 238, 0.16) 0%, rgba(114, 150, 238, 0) 70%);
 }
 
-.workspace-shell[data-theme="midnight-aurora"] .overview-page .desk-tasks:hover,
-.workspace-shell[data-theme="midnight-aurora"] .overview-page .desk-schedule:hover,
-.workspace-shell[data-theme="midnight-aurora"] .overview-page .desk-syncy:hover,
-.workspace-shell[data-theme="midnight-aurora"] .overview-page .desk-contributions:hover {
-  border-color: rgba(146, 221, 235, 0.36);
-  box-shadow: var(--dm-card-hover-shadow);
+.workspace-shell[data-theme="midnight-aurora"] .overview-page .desk-syncy:hover {
   transform: translateY(-2px);
+  border-color: rgba(186, 164, 244, 0.54);
+  box-shadow:
+    0 14px 34px -12px rgba(4, 7, 16, 0.80),
+    0 0 28px -6px rgba(154, 130, 232, 0.36),
+    0 0 0 1px rgba(186, 164, 244, 0.20),
+    inset 0 1px 0 rgba(226, 218, 255, 0.16),
+    inset 0 -1px 0 rgba(165, 138, 224, 0.44);
+}
+
+/* When Syncy surfaces an overdue alert, blend a subtle coral-violet aura on hover */
+.workspace-shell[data-theme="midnight-aurora"] .overview-page .desk-syncy:has(.syncy-status-summary.is-alert) {
+  border-color: rgba(206, 146, 198, 0.32);
+  box-shadow:
+    0 10px 28px -12px rgba(4, 7, 16, 0.68),
+    0 0 18px -6px rgba(196, 118, 168, 0.20),
+    inset 0 1px 0 rgba(240, 212, 232, 0.09),
+    inset 0 -1px 0 rgba(212, 138, 178, 0.28);
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .overview-page .desk-syncy:has(.syncy-status-summary.is-alert)::before {
+  background-image:
+    linear-gradient(180deg, rgba(244, 214, 232, 0.08) 0%, rgba(244, 214, 232, 0) 40%),
+    radial-gradient(86% 58% at 50% 106%, rgba(214, 128, 172, 0.22) 0%, rgba(214, 128, 172, 0) 70%),
+    radial-gradient(70% 52% at 18% 10%, rgba(126, 148, 236, 0.16) 0%, rgba(126, 148, 236, 0) 70%);
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .overview-page .desk-syncy:has(.syncy-status-summary.is-alert):hover {
+  border-color: rgba(236, 156, 186, 0.54);
+  box-shadow:
+    0 14px 34px -12px rgba(4, 7, 16, 0.80),
+    0 0 28px -6px rgba(208, 120, 168, 0.36),
+    0 0 0 1px rgba(236, 156, 186, 0.20),
+    inset 0 1px 0 rgba(248, 220, 236, 0.16),
+    inset 0 -1px 0 rgba(226, 142, 176, 0.44);
+}
+
+/* Team contributions — neutral card with soft blue-violet glow */
+.workspace-shell[data-theme="midnight-aurora"] .overview-page .desk-contributions {
+  background: linear-gradient(180deg, rgba(26, 35, 58, 0.92) 0%, #161C2E 100%);
+  border-color: rgba(132, 152, 228, 0.22);
+  box-shadow:
+    0 10px 26px -12px rgba(4, 7, 16, 0.64),
+    0 0 16px -6px rgba(108, 132, 226, 0.14),
+    inset 0 1px 0 rgba(206, 218, 255, 0.08);
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .overview-page .desk-contributions::before {
+  background-image:
+    linear-gradient(180deg, rgba(206, 220, 255, 0.065) 0%, rgba(206, 220, 255, 0) 42%),
+    radial-gradient(60% 72% at 14% 0%, rgba(124, 150, 240, 0.12) 0%, rgba(124, 150, 240, 0) 70%),
+    radial-gradient(60% 72% at 88% 100%, rgba(165, 138, 224, 0.12) 0%, rgba(165, 138, 224, 0) 72%);
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .overview-page .desk-contributions:hover {
+  transform: translateY(-2px);
+  border-color: rgba(158, 176, 246, 0.46);
+  box-shadow:
+    0 14px 32px -12px rgba(4, 7, 16, 0.78),
+    0 0 26px -6px rgba(118, 140, 234, 0.30),
+    0 0 0 1px rgba(158, 176, 246, 0.16),
+    inset 0 1px 0 rgba(214, 224, 255, 0.15),
+    inset 0 -1px 0 rgba(165, 138, 224, 0.24);
+}
+
+/* Project resources & Rubric check drawer — consistent soft blue-violet card polish */
+.workspace-shell[data-theme="midnight-aurora"] .overview-page .desk-resources {
+  padding: 14px 18px;
+  border-radius: 14px;
+  border: 1px solid rgba(132, 152, 228, 0.20);
+  background: linear-gradient(180deg, rgba(24, 32, 54, 0.88) 0%, #151B2D 100%);
+  box-shadow:
+    0 8px 22px -12px rgba(4, 7, 16, 0.60),
+    0 0 14px -6px rgba(108, 132, 226, 0.12),
+    inset 0 1px 0 rgba(206, 218, 255, 0.07);
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .overview-page .desk-resources::before,
+.workspace-shell[data-theme="midnight-aurora"] .overview-page .rubric-drawer::before {
+  background-image:
+    linear-gradient(180deg, rgba(206, 220, 255, 0.06) 0%, rgba(206, 220, 255, 0) 48%),
+    radial-gradient(64% 90% at 18% 0%, rgba(124, 150, 240, 0.11) 0%, rgba(124, 150, 240, 0) 70%),
+    radial-gradient(64% 90% at 86% 100%, rgba(165, 138, 224, 0.11) 0%, rgba(165, 138, 224, 0) 72%);
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .overview-page .desk-resources:hover,
+.workspace-shell[data-theme="midnight-aurora"] .overview-page .rubric-drawer:hover {
+  transform: translateY(-1px);
+  border-color: rgba(154, 174, 246, 0.42);
+  box-shadow:
+    0 12px 26px -12px rgba(4, 7, 16, 0.74),
+    0 0 22px -6px rgba(118, 140, 234, 0.26),
+    0 0 0 1px rgba(154, 174, 246, 0.14),
+    inset 0 1px 0 rgba(214, 224, 255, 0.14);
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .overview-page .rubric-drawer {
+  background: linear-gradient(180deg, rgba(26, 35, 58, 0.92) 0%, #161C2E 100%);
+  border-color: rgba(132, 152, 228, 0.22);
+  box-shadow:
+    0 8px 22px -12px rgba(4, 7, 16, 0.60),
+    0 0 14px -6px rgba(108, 132, 226, 0.12),
+    inset 0 1px 0 rgba(206, 218, 255, 0.08);
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .overview-page .overview-member {
+  background: rgba(20, 27, 45, 0.82);
+  border-color: rgba(128, 150, 226, 0.18);
+  transition:
+    transform 180ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 180ms ease,
+    box-shadow 180ms ease,
+    background-color 180ms ease;
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .overview-page .overview-member:hover {
+  transform: translateY(-1px);
+  background: rgba(27, 36, 58, 0.92);
+  border-color: rgba(154, 174, 246, 0.42);
+  box-shadow:
+    0 6px 16px -8px rgba(4, 7, 16, 0.64),
+    0 0 14px -6px rgba(124, 146, 234, 0.24),
+    inset 0 1px 0 rgba(214, 224, 255, 0.10);
 }
 
 .workspace-shell[data-theme="midnight-aurora"] .overview-page .syncy-status-summary {
@@ -1880,6 +2140,16 @@ html[data-workspace-theme="midnight-aurora"] select option {
   border-color: var(--dm-done-border);
 }
 
+.workspace-shell[data-theme="midnight-aurora"] .overview-page .task-row-card:hover {
+  transform: translateY(-1px);
+  filter: none;
+  border-color: rgba(164, 186, 248, 0.52);
+  box-shadow:
+    0 6px 16px -8px rgba(4, 7, 16, 0.66),
+    0 0 14px -6px rgba(124, 148, 236, 0.24),
+    inset 0 1px 0 rgba(224, 234, 255, 0.10);
+}
+
 .workspace-shell[data-theme="midnight-aurora"] .overview-page .task-title-btn {
   color: var(--dm-text);
 }
@@ -1942,10 +2212,7 @@ html[data-workspace-theme="midnight-aurora"] select option {
   color: var(--dm-todo-ink);
 }
 
-/* Overview weekly schedule & team contributions */
-.workspace-shell[data-theme="midnight-aurora"] .overview-page .desk-schedule,
-.workspace-shell[data-theme="midnight-aurora"] .overview-page .desk-resources,
-.workspace-shell[data-theme="midnight-aurora"] .overview-page .desk-contributions,
+/* Overview weekly schedule footer divider */
 .workspace-shell[data-theme="midnight-aurora"] .overview-page .schedule-footer {
   border-color: var(--dm-border-subtle);
 }
@@ -4312,10 +4579,21 @@ html[data-workspace-theme="midnight-aurora"] .slot-details-dialog .slot-badge.no
   .workspace-shell[data-theme="midnight-aurora"] .button.primary,
   .workspace-shell[data-theme="midnight-aurora"] .button.secondary,
   .workspace-shell[data-theme="midnight-aurora"] .overview-page .metric-card,
+  .workspace-shell[data-theme="midnight-aurora"] .overview-page .metric-card::before,
   .workspace-shell[data-theme="midnight-aurora"] .overview-page .desk-tasks,
+  .workspace-shell[data-theme="midnight-aurora"] .overview-page .desk-tasks::before,
   .workspace-shell[data-theme="midnight-aurora"] .overview-page .desk-schedule,
+  .workspace-shell[data-theme="midnight-aurora"] .overview-page .desk-schedule::before,
   .workspace-shell[data-theme="midnight-aurora"] .overview-page .desk-syncy,
+  .workspace-shell[data-theme="midnight-aurora"] .overview-page .desk-syncy::before,
   .workspace-shell[data-theme="midnight-aurora"] .overview-page .desk-contributions,
+  .workspace-shell[data-theme="midnight-aurora"] .overview-page .desk-contributions::before,
+  .workspace-shell[data-theme="midnight-aurora"] .overview-page .desk-resources,
+  .workspace-shell[data-theme="midnight-aurora"] .overview-page .desk-resources::before,
+  .workspace-shell[data-theme="midnight-aurora"] .overview-page .rubric-drawer,
+  .workspace-shell[data-theme="midnight-aurora"] .overview-page .rubric-drawer::before,
+  .workspace-shell[data-theme="midnight-aurora"] .overview-page .overview-member,
+  .workspace-shell[data-theme="midnight-aurora"] .overview-page .task-row-card,
   .workspace-shell[data-theme="midnight-aurora"] .cu-card,
   .workspace-shell[data-theme="midnight-aurora"] .theme-card,
   .workspace-shell[data-theme="midnight-aurora"] .setup-ws-card {
@@ -4324,10 +4602,16 @@ html[data-workspace-theme="midnight-aurora"] .slot-details-dialog .slot-badge.no
 
   .workspace-shell[data-theme="midnight-aurora"] .button.primary:hover,
   .workspace-shell[data-theme="midnight-aurora"] .button.secondary:hover,
+  .workspace-shell[data-theme="midnight-aurora"] .overview-page .metric-card.is-interactive:hover,
+  .workspace-shell[data-theme="midnight-aurora"] .overview-page .metric-card.is-interactive:focus-visible,
   .workspace-shell[data-theme="midnight-aurora"] .overview-page .desk-tasks:hover,
   .workspace-shell[data-theme="midnight-aurora"] .overview-page .desk-schedule:hover,
   .workspace-shell[data-theme="midnight-aurora"] .overview-page .desk-syncy:hover,
   .workspace-shell[data-theme="midnight-aurora"] .overview-page .desk-contributions:hover,
+  .workspace-shell[data-theme="midnight-aurora"] .overview-page .desk-resources:hover,
+  .workspace-shell[data-theme="midnight-aurora"] .overview-page .rubric-drawer:hover,
+  .workspace-shell[data-theme="midnight-aurora"] .overview-page .overview-member:hover,
+  .workspace-shell[data-theme="midnight-aurora"] .overview-page .task-row-card:hover,
   .workspace-shell[data-theme="midnight-aurora"] .cu-card:hover,
   .workspace-shell[data-theme="midnight-aurora"] .theme-card:hover {
     transform: none;
