@@ -1,5 +1,5 @@
 <script setup>
-import { computed, ref, watch } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useProjectStore } from '../../stores/project'
 import { useAuthStore } from '../../stores/auth'
@@ -33,9 +33,6 @@ if (mode.value !== 'create' && planned()) {
 
 const projectName = ref('')
 const projectCourse = ref('')
-const pendingEmails = ref([])
-const emailInput = ref('')
-const emailError = ref('')
 
 const EXTRA_COLORS = ['#7c8ea6', '#947e9e', '#6a8f7b', '#b58863', '#5f8596', '#8f7b72', '#7185a8', '#a68378']
 // Real signed-in user + invited Gmail addresses; no hardcoded demo teammates.
@@ -64,16 +61,72 @@ const error = ref('')
 
 const MAX_FILE_BYTES = 6 * 1024 * 1024
 
+const selectedWorkspaceId = ref('')
+const assignedWorkspaceMembers = ref([])
+
+onMounted(async () => {
+  if (!s.workspacesLoaded) {
+    await s.loadTeamWorkspaces()
+  }
+})
+
+const matchingWorkspaces = computed(() => s.matchingWorkspacesForSize(teamSize.value))
+
+watch(teamSize, (nextSize) => {
+  const stillMatches = matchingWorkspaces.value.some((w) => w.id === selectedWorkspaceId.value)
+  if (!stillMatches) {
+    selectedWorkspaceId.value = ''
+    assignedWorkspaceMembers.value = []
+  }
+  return nextSize
+})
+
+function assignWorkspace(ws) {
+  if (selectedWorkspaceId.value === ws.id) {
+    selectedWorkspaceId.value = ''
+    assignedWorkspaceMembers.value = []
+    return
+  }
+  selectedWorkspaceId.value = ws.id
+  assignedWorkspaceMembers.value = ws.members.map((m) => ({ ...m }))
+}
+
+function toggleAssignedMember(member) {
+  const key = member.email || member.id || member.name
+  const exists = assignedWorkspaceMembers.value.some((m) => (m.email || m.id || m.name) === key)
+  if (exists) {
+    if (assignedWorkspaceMembers.value.length <= 1) return
+    assignedWorkspaceMembers.value = assignedWorkspaceMembers.value.filter((m) => (m.email || m.id || m.name) !== key)
+  } else {
+    assignedWorkspaceMembers.value.push({ ...member })
+  }
+}
+
+function isMemberAssigned(member) {
+  const key = member.email || member.id || member.name
+  return assignedWorkspaceMembers.value.some((m) => (m.email || m.id || m.name) === key)
+}
+
 const hasDocument = computed(() => Boolean(fileName.value || pastedText.value.trim()))
 const canContinue = computed(() => (mode.value === 'edit' || projectName.value.trim()) && hasDocument.value)
 const previewMembers = computed(() => {
-  const invited = pendingEmails.value.map((email) => ({
-    name: email,
-    initials: initialsForEmail(email),
-    color: EXTRA_COLORS[(email.length + 2) % EXTRA_COLORS.length],
-    invited: true
-  }))
-  const known = [...realMembers.value, ...invited]
+  if (assignedWorkspaceMembers.value.length) {
+    const base = assignedWorkspaceMembers.value.map((m, idx) => ({
+      name: m.name || m.email || `Member ${idx + 1}`,
+      initials: m.initials || initialsForEmail(m.email || m.name),
+      color: m.color || EXTRA_COLORS[idx % EXTRA_COLORS.length],
+      invited: m.status === 'invited'
+    }))
+    const n = Math.max(teamSize.value, base.length)
+    const rest = Array.from({ length: Math.max(0, n - base.length) }, (_, i) => ({
+      name: `Member ${base.length + i + 1}`,
+      initials: `M${base.length + i + 1}`,
+      color: EXTRA_COLORS[i % EXTRA_COLORS.length]
+    }))
+    return [...base, ...rest]
+  }
+
+  const known = [...realMembers.value]
   const n = Math.max(teamSize.value, known.length)
   const rest = Array.from({ length: Math.max(0, n - known.length) }, (_, i) => ({
     name: `Member ${known.length + i + 1}`,
@@ -82,25 +135,6 @@ const previewMembers = computed(() => {
   }))
   return [...known, ...rest]
 })
-
-function addEmail() {
-  const normalized = normalizeEmail(emailInput.value)
-  if (!normalized) {
-    emailError.value = 'Enter a valid email address, e.g. teammate@gmail.com.'
-    return
-  }
-  if (pendingEmails.value.some((e) => e === normalized)) {
-    emailError.value = `${normalized} is already on the list.`
-    return
-  }
-  pendingEmails.value.push(normalized)
-  emailInput.value = ''
-  emailError.value = ''
-}
-
-function removeEmail(email) {
-  pendingEmails.value = pendingEmails.value.filter((e) => e !== email)
-}
 
 function bump(delta) {
   teamSize.value = Math.max(1, Math.min(12, teamSize.value + delta))
@@ -166,6 +200,12 @@ async function continueToAnalysis() {
   saving.value = true
   error.value = ''
   try {
+    const selfEmail = String(auth.user?.email || '').toLowerCase()
+    const workspaceInviteEmails = assignedWorkspaceMembers.value
+      .map((m) => normalizeEmail(m.email))
+      .filter((e) => e && e !== selfEmail)
+    const allInviteEmails = [...new Set(workspaceInviteEmails)]
+
     if (mode.value === 'create') {
       const id = await s.addProject({
         name: projectName.value.trim(),
@@ -176,31 +216,36 @@ async function continueToAnalysis() {
         error.value = 'Could not create the project. Try again in a moment.'
         return
       }
-      for (const email of pendingEmails.value) {
+      for (const email of allInviteEmails) {
         await s.inviteMember(email)
       }
-      const invited = pendingEmails.value.length
+      const invited = allInviteEmails.length
       const ok = s.saveContributionSetup({
         fileName: fileName.value,
         fileSize: fileSize.value,
         fileMimeType: fileMimeType.value,
         fileBase64: fileBase64.value,
         content: pastedText.value.trim(),
-        teamSize: teamSize.value
+        teamSize: teamSize.value,
+        assignedMembers: assignedWorkspaceMembers.value
       })
       if (!ok) {
         error.value = 'Add a document first: drop a file or paste your brief below.'
         return
       }
-      s.notify(`Created ${projectName.value.trim()}${invited ? ` and invited ${invited} ${invited === 1 ? 'teammate' : 'teammates'}` : ''}. Syncy is analyzing your brief.`)
+      s.notify(`Created ${projectName.value.trim()}${invited ? ` and assigned ${invited} ${invited === 1 ? 'teammate' : 'teammates'}` : ''}. Syncy is analyzing your brief.`)
     } else {
+      for (const email of workspaceInviteEmails) {
+        await s.inviteMember(email)
+      }
       const ok = s.saveContributionSetup({
         fileName: fileName.value,
         fileSize: fileSize.value,
         fileMimeType: fileMimeType.value,
         fileBase64: fileBase64.value,
         content: pastedText.value.trim(),
-        teamSize: teamSize.value
+        teamSize: teamSize.value,
+        assignedMembers: assignedWorkspaceMembers.value
       })
       if (!ok) {
         error.value = 'Add a document first: drop a file or paste your brief below.'
@@ -319,21 +364,61 @@ function skipSetup() {
               :title="member.name"
             >{{ member.initials }}</span>
           </div>
-          <span class="setup-preview-text">{{ teamSize }} {{ teamSize === 1 ? 'person' : 'people' }} in this team</span>
+          <span class="setup-preview-text">
+            {{ teamSize }} {{ teamSize === 1 ? 'person' : 'people' }} in this team
+            <template v-if="assignedWorkspaceMembers.length">
+              · Assigned from workspace ({{ assignedWorkspaceMembers.map(m => m.name).join(', ') }})
+            </template>
+          </span>
         </div>
-      </div>
 
-      <div class="setup-section">
-        <h2 class="setup-team-title">Invite teammates</h2>
-        <p class="setup-team-sub">{{ auth.isSignedIn ? 'They join this project as soon as they sign in with this email.' : 'Demo mode: invites are remembered for this session only.' }}</p>
-        <div class="setup-invite-row">
-          <input v-model="emailInput" type="email" placeholder="teammate@gmail.com" aria-label="Teammate email" @keydown.enter.prevent="addEmail">
-          <button type="button" class="setup-invite-add" @click="addEmail"><Icon name="UserPlus" :size="14" />Add</button>
+        <!-- Matching Workspaces for chosen teamSize -->
+        <div v-if="matchingWorkspaces.length" class="setup-ws-match-box">
+          <div class="setup-ws-match-head">
+            <strong>Workspaces with {{ teamSize }} {{ teamSize === 1 ? 'person' : 'people' }}</strong>
+            <small>Select a joined workspace below to assign its members to this team.</small>
+          </div>
+          <div class="setup-ws-cards">
+            <div
+              v-for="ws in matchingWorkspaces"
+              :key="ws.id"
+              class="setup-ws-card"
+              :class="{ selected: selectedWorkspaceId === ws.id }"
+            >
+              <div class="setup-ws-card-top">
+                <div>
+                  <strong>{{ ws.name }}</strong>
+                  <span>{{ ws.members.length }} {{ ws.members.length === 1 ? 'person' : 'people' }}</span>
+                </div>
+                <button
+                  type="button"
+                  class="setup-ws-select-btn"
+                  :class="{ active: selectedWorkspaceId === ws.id }"
+                  @click="assignWorkspace(ws)"
+                >
+                  {{ selectedWorkspaceId === ws.id ? 'Assigned' : 'Assign team' }}
+                </button>
+              </div>
+              <div class="setup-ws-members">
+                <button
+                  v-for="m in ws.members"
+                  :key="m.email || m.id || m.name"
+                  type="button"
+                  class="setup-ws-member-chip"
+                  :class="{ picked: selectedWorkspaceId === ws.id && isMemberAssigned(m) }"
+                  :disabled="selectedWorkspaceId !== ws.id"
+                  @click="toggleAssignedMember(m)"
+                >
+                  <span class="setup-ws-chip-dot" :style="{ background: m.color }">{{ m.initials }}</span>
+                  <span>{{ m.name }}</span>
+                </button>
+              </div>
+            </div>
+          </div>
         </div>
-        <p v-if="emailError" class="setup-error" role="alert">{{ emailError }}</p>
-        <div v-if="pendingEmails.length" class="setup-invite-chips">
-          <span v-for="email in pendingEmails" :key="email" class="setup-invite-chip">{{ email }}<button type="button" class="setup-invite-remove" :aria-label="`Remove ${email}`" @click="removeEmail(email)"><Icon name="X" :size="12" /></button></span>
-        </div>
+        <p v-else class="setup-ws-empty-hint">
+          No joined workspace currently has {{ teamSize }} {{ teamSize === 1 ? 'person' : 'people' }}. You can invite members to any workspace under <strong>Your team</strong> in the sidebar.
+        </p>
       </div>
 
       <p v-if="error" class="setup-error" role="alert">{{ error }}</p>

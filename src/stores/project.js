@@ -34,6 +34,88 @@ function dbError(action) {
   return `Could not ${action} in the shared workspace. Check your connection and try again.`
 }
 
+const TEAM_WORKSPACES_KEY = 'synkita:team-workspaces'
+
+function workspaceStorageKey(scope = '') {
+  return scope ? `${TEAM_WORKSPACES_KEY}:${scope}` : TEAM_WORKSPACES_KEY
+}
+
+function loadStoredWorkspaces(scope = '') {
+  if (typeof window === 'undefined') return null
+  try {
+    const raw = window.localStorage.getItem(workspaceStorageKey(scope))
+    const parsed = raw ? JSON.parse(raw) : null
+    return Array.isArray(parsed) && parsed.length ? parsed : null
+  } catch {
+    return null
+  }
+}
+
+function saveStoredWorkspaces(list, scope = '') {
+  if (typeof window === 'undefined') return
+  try {
+    window.localStorage.setItem(workspaceStorageKey(scope), JSON.stringify(list || []))
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+function isMissingTableError(err) {
+  if (!err) return false
+  const msg = String(err.message || err.details || err.hint || '')
+  return err.code === 'PGRST205' || err.code === '42P01' || err.status === 404 || /could not find the table|does not exist|schema cache/i.test(msg)
+}
+
+function createDefaultDemoWorkspaces() {
+  return [
+    {
+      id: 'ws-campus',
+      name: 'Sustainable Campus Team',
+      linkedProjectId: 'campus',
+      source: 'workspace',
+      members: BASE_MEMBERS.map((m, i) => ({
+        id: `demo-m-${i + 1}`,
+        name: m.name,
+        email: m.name === 'You' ? 'you@student.utm.my' : `${m.name.toLowerCase()}@student.utm.my`,
+        initials: m.initials,
+        color: m.color,
+        role: i === 0 ? 'owner' : 'member',
+        status: 'active'
+      }))
+    },
+    {
+      id: 'ws-studio',
+      name: 'Design Studio Squad',
+      linkedProjectId: 'studio',
+      source: 'workspace',
+      members: BASE_MEMBERS.slice(0, 3).map((m, i) => ({
+        id: `demo-s-${i + 1}`,
+        name: m.name,
+        email: m.name === 'You' ? 'you@student.utm.my' : `${m.name.toLowerCase()}@student.utm.my`,
+        initials: m.initials,
+        color: m.color,
+        role: i === 0 ? 'owner' : 'member',
+        status: 'active'
+      }))
+    },
+    {
+      id: 'ws-pair',
+      name: 'Lab Partner Pair',
+      linkedProjectId: null,
+      source: 'workspace',
+      members: [BASE_MEMBERS[0], BASE_MEMBERS[3]].map((m, i) => ({
+        id: `demo-p-${i + 1}`,
+        name: m.name,
+        email: m.name === 'You' ? 'you@student.utm.my' : `${m.name.toLowerCase()}@student.utm.my`,
+        initials: m.initials,
+        color: m.color,
+        role: i === 0 ? 'owner' : 'member',
+        status: 'active'
+      }))
+    }
+  ]
+}
+
 export const useProjectStore = defineStore('project', {
   state: () => ({
     displayName: '',
@@ -53,9 +135,9 @@ export const useProjectStore = defineStore('project', {
     invites: [],
     contexts: {},
     projects: [
-      { id: 'new-project', name: 'My project', course: 'Custom project', due: 'TBD', budget: 0, onboarded: false },
-      { id: 'campus', demo: true, onboarded: true, name: 'Sustainable Campus', course: 'ENV302 · Group assignment', due: 'Dec 08, 2026', budget: 500 },
-      { id: 'studio', demo: true, onboarded: true, name: 'Design Studio', course: 'DES201 · Team project', due: 'Dec 15, 2026', budget: 200 }
+      { id: 'new-project', name: 'My project', course: 'Custom project', due: 'TBD', budget: 0, status: 'To do', onboarded: false },
+      { id: 'campus', demo: true, onboarded: true, name: 'Sustainable Campus', course: 'ENV302 · Group assignment', due: 'Dec 08, 2026', budget: 500, status: 'To do' },
+      { id: 'studio', demo: true, onboarded: true, name: 'Design Studio', course: 'DES201 · Team project', due: 'Dec 15, 2026', budget: 200, status: 'In progress' }
     ],    tasks: [
       { id: 1, project: 'campus', title: 'Complete student survey analysis', owner: 'Amelia', due: '2026-11-30', status: 'In progress', priority: 'High' },
       { id: 2, project: 'campus', title: 'Design the final presentation', owner: 'You', due: '2026-12-03', status: 'In progress', priority: 'High' },
@@ -77,6 +159,9 @@ export const useProjectStore = defineStore('project', {
       { id: 3, project: 'campus', name: 'Prototype supplies', owner: 'Sarah', amount: 105, date: '2026-11-30' }
     ],
     meetings: [],
+    teamWorkspaces: [],
+    workspacesLoaded: false,
+    teamWorkspacesTableMissing: false,
     loadingShared: false,
     realtimeChannel: null,
     notice: '',
@@ -117,6 +202,12 @@ export const useProjectStore = defineStore('project', {
     },
     spent() {
       return this.projectExpenses.reduce((sum, e) => sum + e.amount, 0)
+    },
+    joinedWorkspaces: (s) => s.teamWorkspaces,
+    matchingWorkspacesForSize: (s) => (size) => {
+      const target = Number(size) || 0
+      if (target < 1) return []
+      return (s.teamWorkspaces || []).filter((w) => Array.isArray(w.members) && w.members.length === target)
     }
   },
   actions: {
@@ -154,7 +245,10 @@ export const useProjectStore = defineStore('project', {
 
     // ===== Shared-workspace loading =====
     async loadWorkspace() {
-      if (isDemoMode) return
+      if (isDemoMode) {
+        await this.loadTeamWorkspaces()
+        return
+      }
       const auth = useAuthStore()
       if (!auth.user) return
       this.loadingShared = true
@@ -166,6 +260,7 @@ export const useProjectStore = defineStore('project', {
           }
           await this.loadProjectData(this.selected)
         }
+        await this.loadTeamWorkspaces()
       } finally {
         this.loadingShared = false
       }
@@ -174,16 +269,24 @@ export const useProjectStore = defineStore('project', {
 
     async loadProjects() {
       // Projects the user belongs to, plus ones they were invited to.
-      const { data, error } = await supabase
+      let res = await supabase
         .from('projects')
-        .select('id,name,course,due_date,budget,project_members(user_id)')
+        .select('id,name,course,due_date,budget,status,project_members(user_id)')
+      if (res.error && /status/i.test(res.error.message || '')) {
+        res = await supabase
+          .from('projects')
+          .select('id,name,course,due_date,budget,project_members(user_id)')
+      }
+      const { data, error } = res
       if (error) { this.notify(dbError('load projects', error)); return }
+      const statusMap = { todo: 'To do', in_progress: 'In progress', review: 'Review', done: 'Done' }
       this.projects = data.map((p) => ({
         id: p.id,
         name: p.name,
         course: p.course || 'Custom project',
         due: p.due_date || 'TBD',
         budget: Number(p.budget) || 0,
+        status: statusMap[p.status] || 'To do',
         onboarded: true
       }))
       // Shared projects are always fully onboarded: dashboard stage per project.
@@ -198,7 +301,7 @@ export const useProjectStore = defineStore('project', {
         supabase.from('project_members').select('user_id,role').eq('project_id', projectId),
         supabase.from('tasks').select('*').eq('project_id', projectId).order('created_at', { ascending: true }),
         supabase.from('expenses').select('*').eq('project_id', projectId).order('spent_on'),
-        supabase.from('project_invites').select('id,email').eq('project_id', projectId)
+        supabase.from('project_invites').select('id,email,status').eq('project_id', projectId)
       ])
       if (membersRes.error) { this.notify(dbError('load the team', membersRes.error)); return }
       // Fetch profile details separately and enrich by user_id; fall back to email/placeholder when no profile row exists.
@@ -221,7 +324,9 @@ export const useProjectStore = defineStore('project', {
           role: m.role
         }
       })
-      this.invites = (invitesRes.data || []).map((i) => ({ id: i.id, email: i.email }))
+      this.invites = (invitesRes.data || [])
+        .filter((i) => !i.status || i.status === 'pending')
+        .map((i) => ({ id: i.id, email: i.email }))
       const byId = this.memberById
       this.tasks = (tasksRes.data || []).map((row) => taskFromDb(row, byId))
       this.expenses = (expensesRes.data || []).map((row) => expenseFromDb(row, byId))
@@ -356,6 +461,18 @@ export const useProjectStore = defineStore('project', {
       return true
     },
 
+    async updateProjectStatus(status) {
+      if (!['To do', 'In progress', 'Review', 'Done'].includes(status)) return false
+      if (this.project) this.project.status = status
+      if (!isDemoMode) {
+        const dbStatus = { 'To do': 'todo', 'In progress': 'in_progress', Review: 'review', Done: 'done' }[status]
+        const { error } = await supabase.from('projects').update({ status: dbStatus }).eq('id', this.selected)
+        if (error) { this.notify(dbError('update project status', error)); return false }
+      }
+      this.notify(`Project status updated to ${status}.`)
+      return true
+    },
+
     async deleteProject(id) {
       const target = this.projects.find((p) => p.id === id)
       if (!target) return false
@@ -464,71 +581,114 @@ export const useProjectStore = defineStore('project', {
       this.notify(error ? dbError('remove the expense') : 'Expense removed for everyone.')
     },
 
-    // ===== Invites (add teammates by Gmail) =====
-    async inviteMember(email) {
+    async sendInviteNotificationEmail({ toEmail, projectName, token }) {
+      const auth = useAuthStore()
+      const appUrl = typeof window !== 'undefined'
+        ? (window.location.origin + window.location.pathname).replace(/\/+$/, '')
+        : ''
+      if (!appUrl) return { ok: true, skipped: true }
+      const { data: fnData, error: fnError } = await supabase.functions.invoke('send-project-invite', {
+        body: {
+          toEmail,
+          projectName: projectName || 'a shared workspace',
+          inviterName: auth.displayName || auth.user?.email || 'A teammate',
+          token: token || `ws-${crypto.randomUUID ? crypto.randomUUID() : Date.now()}`,
+          appUrl
+        }
+      })
+      if (fnError || fnData?.error) {
+        return { ok: false, reason: fnData?.error || fnError?.message || 'unknown error' }
+      }
+      return { ok: true }
+    },
+
+    async inviteToSpecificProject({ projectId, projectName, email }) {
       const normalized = normalizeEmail(email)
       if (!normalized) {
         this.notify('Enter a valid email address to invite a teammate.')
         return false
       }
       if (isDemoMode) {
-        if (!this.invites.some((i) => i.email === normalized)) {
+        if (projectId === this.selected && !this.invites.some((i) => i.email === normalized)) {
           this.invites.push({ id: `invite-${Date.now()}`, email: normalized })
         }
         this.notify(`Demo: ${normalized} would be invited to this project.`)
         return true
       }
       const auth = useAuthStore()
-      // If the invitee already has a profile (signed up before), add them as an
-      // active member right away instead of leaving the invite pending.
       const { data: existing } = await supabase
         .from('profiles')
         .select('id,display_name,email')
         .eq('email', normalized)
         .maybeSingle()
       if (existing?.id) {
-        const { error: memberError } = await supabase
+        const { data: alreadyMember } = await supabase
           .from('project_members')
-          .insert({ project_id: this.selected, user_id: existing.id, role: 'member' })
-        if (memberError) {
-          if (memberError.code !== '23505') {
-            this.notify(dbError('add the teammate', memberError))
-            return false
-          }
-          // 23505 = already a member; keep going so the roster reloads below.
+          .select('user_id')
+          .eq('project_id', projectId)
+          .eq('user_id', existing.id)
+          .maybeSingle()
+        if (alreadyMember?.user_id) {
+          this.notify(`${normalized} is already a member of ${projectName || 'this workspace'}.`)
+          return false
         }
-        await this.loadProjectData(this.selected)
-        this.notify(`Added ${existing.display_name || normalized} to the team.`)
-        return true
       }
+      let inviteRow = null
       const { data: inserted, error } = await supabase
         .from('project_invites')
-        .insert({ project_id: this.selected, email: normalized, invited_by: auth.user.id })
+        .insert({ project_id: projectId, email: normalized, invited_by: auth.user.id, status: 'pending' })
         .select('id,token')
         .single()
       if (error) {
-        this.notify(error.code === '23505' ? `${normalized} is already invited.` : dbError('send the invite', error))
-        return false
-      }
-      this.invites.push({ id: inserted.id, email: normalized })
-      // Deliver the real email via the Resend-backed edge function; a delivery
-      // failure surfaces in the toast but the pending invite stays valid.
-      const { data: fnData, error: fnError } = await supabase.functions.invoke('send-project-invite', {
-        body: {
-          toEmail: normalized,
-          projectName: this.project?.name || 'a shared project',
-          inviterName: auth.displayName || auth.user.email,
-          token: inserted.token,
-          appUrl: window.location.origin + window.location.pathname
+        if (error.code === '23505') {
+          const { data: prev } = await supabase
+            .from('project_invites')
+            .select('id,token,status')
+            .eq('project_id', projectId)
+            .eq('email', normalized)
+            .maybeSingle()
+          if (prev && prev.status === 'accepted') {
+            const { data: refreshed } = await supabase
+              .from('project_invites')
+              .update({ status: 'pending', invited_by: auth.user.id })
+              .eq('id', prev.id)
+              .select('id,token')
+              .single()
+            inviteRow = refreshed || prev
+          } else {
+            this.notify(`${normalized} is already pending confirmation.`)
+            return false
+          }
+        } else {
+          this.notify(dbError('send the invite', error))
+          return false
         }
-      })
-      if (fnError || fnData?.error) {
-        const reason = fnData?.error || fnError?.message || 'unknown error'
-        this.notify(`Saved the invite for ${normalized}, but the email could not be delivered: ${reason}`)
-        return false
+      } else {
+        inviteRow = inserted
       }
-      this.notify(`Invited ${normalized}. They'll receive an email with an Accept Invitation link.`)
+      if (projectId === this.selected && !this.invites.some((i) => i.email === normalized)) {
+        this.invites.push({ id: inviteRow.id, email: normalized })
+      }
+      const mail = await this.sendInviteNotificationEmail({
+        toEmail: normalized,
+        projectName: projectName || 'a shared workspace',
+        token: inviteRow.token
+      })
+      if (!mail.ok) {
+        this.notify(`Saved pending invite for ${normalized}, but the email could not be delivered: ${mail.reason}`)
+        return true
+      }
+      this.notify(`Invited ${normalized} (pending confirmation). Email sent for them to confirm.`)
       return true
+    },
+
+    // ===== Invites (add teammates by Gmail) =====
+    async inviteMember(email) {
+      return this.inviteToSpecificProject({
+        projectId: this.selected,
+        projectName: this.project?.name || 'a shared project',
+        email
+      })
     },
 
     async removeInvite(id) {
@@ -537,15 +697,571 @@ export const useProjectStore = defineStore('project', {
       await supabase.from('project_invites').delete().eq('id', id)
     },
 
+    // ===== Reusable Team Workspaces (joined workspaces + invitations) =====
+    async loadTeamWorkspaces() {
+      if (isDemoMode) {
+        const stored = loadStoredWorkspaces()
+        this.teamWorkspaces = stored || createDefaultDemoWorkspaces()
+        if (!stored) saveStoredWorkspaces(this.teamWorkspaces)
+        this.workspacesLoaded = true
+        return this.teamWorkspaces
+      }
+
+      const auth = useAuthStore()
+      if (!auth.user) return []
+
+      const workspaces = []
+      const seenNames = new Set()
+
+      // 1. Load standalone team workspaces if migration-workspaces.sql is applied
+      if (!this.teamWorkspacesTableMissing) {
+        try {
+          const { data: wsRows, error: wsErr } = await supabase
+            .from('team_workspaces')
+            .select('id,name,owner_id,linked_project_id,created_at')
+            .order('created_at', { ascending: false })
+          if (wsErr && isMissingTableError(wsErr)) {
+            this.teamWorkspacesTableMissing = true
+          } else if (!wsErr && Array.isArray(wsRows) && wsRows.length) {
+            const wsIds = wsRows.map((w) => w.id)
+            const { data: memRows } = await supabase
+              .from('team_workspace_members')
+              .select('*')
+              .in('workspace_id', wsIds)
+            for (const w of wsRows) {
+              const members = (memRows || [])
+                .filter((m) => m.workspace_id === w.id)
+                .map((m) => ({
+                  id: m.user_id || m.id,
+                  rowId: m.id,
+                  name: m.display_name || m.email,
+                  email: m.email,
+                  initials: m.display_name ? initialsFor(m.display_name) : initialsForEmail(m.email),
+                  color: m.color || colorForUser(m.email),
+                  role: m.role || 'member',
+                  status: m.status || 'active'
+                }))
+              workspaces.push({
+                id: w.id,
+                name: w.name,
+                ownerId: w.owner_id || null,
+                linkedProjectId: w.linked_project_id || null,
+                source: 'workspace',
+                members
+              })
+              seenNames.add(String(w.name).toLowerCase())
+            }
+          }
+        } catch {
+          this.teamWorkspacesTableMissing = true
+        }
+      }
+
+      // 1b. Merge locally persisted standalone workspaces for this signed-in user if table isn't migrated yet
+      const localUserWorkspaces = loadStoredWorkspaces(auth.user.id) || []
+      for (const lw of localUserWorkspaces) {
+        if (lw?.id && !workspaces.some((w) => w.id === lw.id)) {
+          workspaces.push({ ...lw, localFallback: true })
+          seenNames.add(String(lw.name || '').toLowerCase())
+        }
+      }
+
+      // 2. Include all projects the user joined previously as team workspaces
+      for (const p of this.projects || []) {
+        try {
+          const [{ data: pmRows }, { data: invRows }] = await Promise.all([
+            supabase.from('project_members').select('user_id,role').eq('project_id', p.id),
+            supabase.from('project_invites').select('id,email,status').eq('project_id', p.id)
+          ])
+          const uids = (pmRows || []).map((m) => m.user_id).filter(Boolean)
+          let profMap = {}
+          if (uids.length) {
+            const { data: profs } = await supabase.from('profiles').select('id,display_name,email,color').in('id', uids)
+            for (const pr of profs || []) profMap[pr.id] = pr
+          }
+          const activeMembers = (pmRows || []).map((m, i) => {
+            const prof = profMap[m.user_id] || {}
+            const name = prof.display_name || prof.email || `Member ${i + 1}`
+            return {
+              id: m.user_id,
+              name,
+              email: prof.email || '',
+              initials: initialsFor(name),
+              color: prof.color || colorForUser(m.user_id),
+              role: m.role || 'member',
+              status: 'active'
+            }
+          })
+          const pending = (invRows || [])
+            .filter((inv) => inv.email && (!inv.status || inv.status === 'pending') && !activeMembers.some((m) => m.email.toLowerCase() === inv.email.toLowerCase()))
+            .map((inv) => ({
+              id: null,
+              rowId: inv.id,
+              name: inv.email,
+              email: inv.email,
+              initials: initialsForEmail(inv.email),
+              color: colorForUser(inv.email),
+              role: 'member',
+              status: 'invited'
+            }))
+          const allMembers = [...activeMembers, ...pending]
+          if (!allMembers.length) continue
+          const existingLinked = workspaces.find((w) => w.linkedProjectId === p.id)
+          if (!existingLinked && !seenNames.has(String(p.name).toLowerCase())) {
+            workspaces.push({
+              id: `proj-${p.id}`,
+              name: p.name,
+              linkedProjectId: p.id,
+              source: 'project',
+              members: allMembers
+            })
+            seenNames.add(String(p.name).toLowerCase())
+          }
+        } catch {
+          // Skip inaccessible project cleanly
+        }
+      }
+
+      this.teamWorkspaces = workspaces
+      this.workspacesLoaded = true
+      return this.teamWorkspaces
+    },
+
+    async createTeamWorkspace({ name }) {
+      const cleanName = String(name || '').trim()
+      if (!cleanName) return null
+      const auth = useAuthStore()
+      const selfEmail = auth.user?.email || 'you@student.utm.my'
+      const selfName = auth.displayName || (auth.user?.email ? auth.user.email.split('@')[0] : 'You')
+      const selfMember = {
+        id: auth.user?.id || 'demo-self',
+        name: selfName,
+        email: selfEmail,
+        initials: initialsFor(selfName),
+        color: '#25316D',
+        role: 'owner',
+        status: 'active'
+      }
+
+      if (isDemoMode || this.teamWorkspacesTableMissing) {
+        if (!this.workspacesLoaded) await this.loadTeamWorkspaces()
+        const ws = {
+          id: `ws-${Date.now()}`,
+          name: cleanName,
+          linkedProjectId: null,
+          source: 'workspace',
+          localFallback: !isDemoMode,
+          members: [selfMember]
+        }
+        this.teamWorkspaces.unshift(ws)
+        const scope = isDemoMode ? '' : auth.user?.id
+        saveStoredWorkspaces(
+          isDemoMode ? this.teamWorkspaces : this.teamWorkspaces.filter((w) => w.localFallback),
+          scope
+        )
+        this.notify(`Created workspace "${cleanName}".`)
+        return ws
+      }
+
+      try {
+        const { data: inserted, error } = await supabase
+          .from('team_workspaces')
+          .insert({ name: cleanName, owner_id: auth.user.id })
+          .select('id,name')
+          .single()
+        if (error || !inserted) {
+          if (isMissingTableError(error)) {
+            this.teamWorkspacesTableMissing = true
+            const ws = {
+              id: `ws-${Date.now()}`,
+              name: cleanName,
+              linkedProjectId: null,
+              source: 'workspace',
+              localFallback: true,
+              members: [selfMember]
+            }
+            this.teamWorkspaces.unshift(ws)
+            saveStoredWorkspaces(this.teamWorkspaces.filter((w) => w.localFallback), auth.user?.id)
+            this.notify(`Created workspace "${cleanName}" (saved in browser — run migration-workspaces.sql in Supabase to sync across devices).`)
+            return ws
+          }
+          this.notify(dbError('create the workspace'))
+          return null
+        }
+        await supabase.from('team_workspace_members').insert({
+          workspace_id: inserted.id,
+          user_id: auth.user.id,
+          email: selfEmail.toLowerCase(),
+          display_name: selfName,
+          color: '#25316D',
+          role: 'owner',
+          status: 'active',
+          invited_by: auth.user.id
+        })
+        const ws = {
+          id: inserted.id,
+          name: inserted.name,
+          ownerId: auth.user.id,
+          linkedProjectId: null,
+          source: 'workspace',
+          members: [selfMember]
+        }
+        this.teamWorkspaces.unshift(ws)
+        this.notify(`Created workspace "${cleanName}".`)
+        return ws
+      } catch {
+        this.notify(dbError('create the workspace'))
+        return null
+      }
+    },
+
+    async inviteToWorkspace({ workspaceId, email, name = '' }) {
+      const normalized = normalizeEmail(email)
+      if (!normalized) {
+        this.notify('Enter a valid email address to invite someone to this workspace.')
+        return false
+      }
+      if (!this.workspacesLoaded) await this.loadTeamWorkspaces()
+      const ws = this.teamWorkspaces.find((w) => w.id === workspaceId)
+      if (!ws) return false
+
+      if (ws.members.some((m) => String(m.email || '').toLowerCase() === normalized)) {
+        this.notify(`${normalized} is already in ${ws.name}.`)
+        return false
+      }
+
+      const auth = useAuthStore()
+      const fallbackName = String(name || '').trim() || normalized.split('@')[0]
+      const newMember = {
+        id: null,
+        name: fallbackName,
+        email: normalized,
+        initials: initialsFor(fallbackName),
+        color: colorForUser(normalized),
+        role: 'member',
+        status: 'invited'
+      }
+
+      if (isDemoMode) {
+        ws.members.push(newMember)
+        saveStoredWorkspaces(this.teamWorkspaces)
+        if (ws.linkedProjectId && ws.linkedProjectId === this.selected) {
+          if (!this.invites.some((i) => i.email === normalized)) {
+            this.invites.push({ id: `invite-${Date.now()}`, email: normalized })
+          }
+        }
+        this.notify(`Invited ${normalized} to ${ws.name} (${ws.members.length} people).`)
+        return true
+      }
+
+      // If backed by a joined project row without a team_workspaces row, use project invite flow directly (sends notification email!)
+      if (ws.source === 'project' && ws.linkedProjectId) {
+        const ok = await this.inviteToSpecificProject({
+          projectId: ws.linkedProjectId,
+          projectName: ws.name,
+          email: normalized
+        })
+        await this.loadTeamWorkspaces()
+        return ok
+      }
+
+      try {
+        const { data: existingProf } = await supabase
+          .from('profiles')
+          .select('id,display_name,email,color')
+          .eq('email', normalized)
+          .maybeSingle()
+
+        // Always start as pending ('invited') until the invited user confirms via email or in-app.
+        const status = 'invited'
+        const displayName = existingProf?.display_name || fallbackName
+        const color = existingProf?.color || newMember.color
+        const localToken = `ws-local-${ws.id}::${encodeURIComponent(normalized)}`
+
+        if (ws.localFallback || this.teamWorkspacesTableMissing) {
+          ws.members.push({
+            id: existingProf?.id || `local-${Date.now()}`,
+            rowId: `local-${Date.now()}`,
+            name: displayName,
+            email: normalized,
+            initials: initialsFor(displayName),
+            color,
+            role: 'member',
+            status
+          })
+          saveStoredWorkspaces(this.teamWorkspaces.filter((w) => w.localFallback), auth.user?.id)
+          const mail = await this.sendInviteNotificationEmail({
+            toEmail: normalized,
+            projectName: ws.name,
+            token: localToken
+          })
+          this.notify(
+            mail.ok
+              ? `Invited ${displayName} to ${ws.name} (pending confirmation). Email sent for them to confirm.`
+              : `Saved pending invite for ${displayName} in ${ws.name}, but email delivery failed: ${mail.reason}`
+          )
+          return true
+        }
+
+        const { data: row, error } = await supabase
+          .from('team_workspace_members')
+          .insert({
+            workspace_id: ws.id,
+            user_id: existingProf?.id || null,
+            email: normalized,
+            display_name: displayName,
+            color,
+            role: 'member',
+            status,
+            invited_by: auth.user.id
+          })
+          .select('id')
+          .single()
+        if (error) {
+          if (isMissingTableError(error)) {
+            this.teamWorkspacesTableMissing = true
+            ws.localFallback = true
+            ws.members.push({
+              id: existingProf?.id || `local-${Date.now()}`,
+              rowId: `local-${Date.now()}`,
+              name: displayName,
+              email: normalized,
+              initials: initialsFor(displayName),
+              color,
+              role: 'member',
+              status
+            })
+            saveStoredWorkspaces(this.teamWorkspaces.filter((w) => w.localFallback), auth.user?.id)
+            const mail = await this.sendInviteNotificationEmail({
+              toEmail: normalized,
+              projectName: ws.name,
+              token: localToken
+            })
+            this.notify(
+              mail.ok
+                ? `Invited ${displayName} to ${ws.name} (pending confirmation). Email sent for them to confirm.`
+                : `Saved pending invite for ${displayName} in ${ws.name}, but email delivery failed: ${mail.reason}`
+            )
+            return true
+          }
+          this.notify(dbError('invite person to workspace'))
+          return false
+        }
+        ws.members.push({
+          id: existingProf?.id || row.id,
+          rowId: row.id,
+          name: displayName,
+          email: normalized,
+          initials: initialsFor(displayName),
+          color,
+          role: 'member',
+          status
+        })
+        const mail = await this.sendInviteNotificationEmail({
+          toEmail: normalized,
+          projectName: ws.name,
+          token: `ws-member-${row.id}`
+        })
+        this.notify(
+          mail.ok
+            ? `Invited ${displayName} to ${ws.name} (pending confirmation). Email sent for them to confirm.`
+            : `Saved pending invite for ${displayName} in ${ws.name}, but email delivery failed: ${mail.reason}`
+        )
+        return true
+      } catch {
+        this.notify(dbError('invite person to workspace'))
+        return false
+      }
+    },
+
+    async acceptWorkspaceInvite(token) {
+      const raw = String(token || '').trim()
+      const auth = useAuthStore()
+      const myEmail = String(auth.user?.email || '').trim().toLowerCase()
+
+      if (raw.startsWith('ws-member-')) {
+        const memberRowId = raw.slice('ws-member-'.length)
+        const { error: rpcErr } = await supabase.rpc('accept_workspace_invite', { invite_member_id: memberRowId })
+        if (rpcErr) {
+          // Fallback if migration-workspaces.sql RPC isn't deployed yet
+          const { data: row, error: fetchErr } = await supabase
+            .from('team_workspace_members')
+            .select('id,workspace_id,email,display_name,status')
+            .eq('id', memberRowId)
+            .maybeSingle()
+          if (fetchErr || !row) {
+            throw new Error(rpcErr.message || 'This workspace invitation is invalid or has already been removed.')
+          }
+          if (myEmail && String(row.email || '').toLowerCase() !== myEmail) {
+            throw new Error(`This invitation was sent to ${row.email} — sign in with that email to confirm it.`)
+          }
+          const { error: updErr } = await supabase
+            .from('team_workspace_members')
+            .update({
+              status: 'active',
+              user_id: auth.user?.id || null,
+              display_name: auth.displayName || row.display_name || row.email
+            })
+            .eq('id', memberRowId)
+          if (updErr) throw new Error(updErr.message || 'Could not confirm workspace membership.')
+        }
+        await this.loadTeamWorkspaces()
+        this.notify('Confirmed workspace membership!')
+        return true
+      }
+
+      if (raw.startsWith('ws-local-')) {
+        const rest = raw.slice('ws-local-'.length)
+        const sepIdx = rest.indexOf('::')
+        const wsId = sepIdx > -1 ? rest.slice(0, sepIdx) : ''
+        const invitedEmail = sepIdx > -1 ? decodeURIComponent(rest.slice(sepIdx + 2)).toLowerCase() : ''
+        if (!isDemoMode && myEmail && invitedEmail && invitedEmail !== myEmail) {
+          throw new Error(`This invitation was sent to ${invitedEmail} — sign in with that email to confirm it.`)
+        }
+        if (!this.workspacesLoaded) await this.loadTeamWorkspaces()
+        const ws = this.teamWorkspaces.find((w) => w.id === wsId)
+        if (ws) {
+          const target = ws.members.find((m) => String(m.email || '').toLowerCase() === invitedEmail)
+          if (target) {
+            target.status = 'active'
+            if (auth.user?.id) target.id = auth.user.id
+            if (auth.displayName) {
+              target.name = auth.displayName
+              target.initials = initialsFor(auth.displayName)
+            }
+          }
+          saveStoredWorkspaces(
+            isDemoMode ? this.teamWorkspaces : this.teamWorkspaces.filter((w) => w.localFallback),
+            isDemoMode ? '' : auth.user?.id
+          )
+          this.notify(`Confirmed! You joined ${ws.name}.`)
+        }
+        return true
+      }
+
+      await this.loadWorkspace()
+      return true
+    },
+
+    async confirmMyWorkspaceInvite({ workspaceId, member }) {
+      const auth = useAuthStore()
+      const myEmail = String(auth.user?.email || '').trim().toLowerCase()
+      const targetEmail = String(member?.email || '').trim().toLowerCase()
+      if (!isDemoMode && (!myEmail || myEmail !== targetEmail)) {
+        this.notify('Only the invited user can confirm this invitation.')
+        return false
+      }
+      const ws = this.teamWorkspaces.find((w) => w.id === workspaceId)
+      if (!ws) return false
+      try {
+        if (ws.source === 'project' && ws.linkedProjectId && !isDemoMode) {
+          const { data: inv } = await supabase
+            .from('project_invites')
+            .select('token')
+            .eq('project_id', ws.linkedProjectId)
+            .eq('email', targetEmail)
+            .maybeSingle()
+          if (inv?.token) {
+            const { error } = await supabase.rpc('accept_invite_by_token', { invite_token: inv.token })
+            if (error) throw error
+            await this.loadWorkspace()
+            this.notify(`Confirmed! You joined ${ws.name}.`)
+            return true
+          }
+        }
+        const token = ws.localFallback || isDemoMode || !member?.rowId || this.teamWorkspacesTableMissing
+          ? `ws-local-${ws.id}::${encodeURIComponent(targetEmail)}`
+          : `ws-member-${member.rowId}`
+        return await this.acceptWorkspaceInvite(token)
+      } catch (err) {
+        this.notify(err?.message || 'Could not confirm your invitation.')
+        return false
+      }
+    },
+
+    async removeWorkspaceMember({ workspaceId, memberKey }) {
+      const ws = this.teamWorkspaces.find((w) => w.id === workspaceId)
+      if (!ws) return false
+      const target = ws.members.find((m) => m.email === memberKey || m.id === memberKey || m.rowId === memberKey)
+      if (!target || target.role === 'owner') return false
+      ws.members = ws.members.filter((m) => m !== target)
+      if (isDemoMode) {
+        saveStoredWorkspaces(this.teamWorkspaces)
+        return true
+      }
+      if (ws.localFallback || this.teamWorkspacesTableMissing) {
+        const auth = useAuthStore()
+        saveStoredWorkspaces(this.teamWorkspaces.filter((w) => w.localFallback), auth.user?.id)
+        return true
+      }
+      if (ws.source === 'workspace' && target.rowId) {
+        await supabase.from('team_workspace_members').delete().eq('id', target.rowId)
+      } else if (ws.source === 'project' && target.status === 'invited' && target.rowId) {
+        await supabase.from('project_invites').delete().eq('id', target.rowId)
+      }
+      return true
+    },
+
+    async deleteTeamWorkspace(workspaceId) {
+      const ws = this.teamWorkspaces.find((w) => w.id === workspaceId)
+      if (!ws) return false
+      if (ws.source === 'project') {
+        this.notify('Project-linked teams can be deleted from the project menu.')
+        return false
+      }
+      const auth = useAuthStore()
+      if (isDemoMode) {
+        this.teamWorkspaces = this.teamWorkspaces.filter((w) => w.id !== workspaceId)
+        saveStoredWorkspaces(this.teamWorkspaces)
+        this.notify(`Deleted team "${ws.name}".`)
+        return true
+      }
+      if (ws.localFallback || this.teamWorkspacesTableMissing) {
+        this.teamWorkspaces = this.teamWorkspaces.filter((w) => w.id !== workspaceId)
+        saveStoredWorkspaces(this.teamWorkspaces.filter((w) => w.localFallback), auth.user?.id)
+        this.notify(`Deleted team "${ws.name}".`)
+        return true
+      }
+      if (ws.ownerId && auth.user?.id && ws.ownerId !== auth.user.id) {
+        this.notify(`Only the team owner can delete "${ws.name}".`)
+        return false
+      }
+      const { error } = await supabase.from('team_workspaces').delete().eq('id', ws.id)
+      if (error) {
+        if (isMissingTableError(error)) {
+          this.teamWorkspacesTableMissing = true
+          this.teamWorkspaces = this.teamWorkspaces.filter((w) => w.id !== workspaceId)
+          saveStoredWorkspaces(this.teamWorkspaces.filter((w) => w.localFallback), auth.user?.id)
+          this.notify(`Deleted team "${ws.name}".`)
+          return true
+        }
+        this.notify(dbError('delete the team', error))
+        return false
+      }
+      this.teamWorkspaces = this.teamWorkspaces.filter((w) => w.id !== workspaceId)
+      this.notify(`Deleted team "${ws.name}".`)
+      return true
+    },
+
     setTeamSize(count) {
       const n = Math.max(1, Math.min(12, Number(count) || 4))
       this.teamSize = n
       if (isDemoMode) this.members = buildMembers(n)
     },
-    saveContributionSetup({ fileName = '', fileSize = 0, fileMimeType = '', fileBase64 = '', content = '', teamSize = 4 }) {
+    saveContributionSetup({ fileName = '', fileSize = 0, fileMimeType = '', fileBase64 = '', content = '', teamSize = 4, assignedMembers = [] }) {
       if (!String(content).trim() && !fileBase64) return false
       this.contributionDoc = { fileName, fileSize, fileMimeType, fileBase64, content }
       this.setTeamSize(teamSize)
+      if (Array.isArray(assignedMembers) && assignedMembers.length) {
+        this.members = assignedMembers.map((m, idx) => ({
+          id: m.id || null,
+          name: m.name || m.email || `Member ${idx + 1}`,
+          initials: m.initials || (m.email ? initialsForEmail(m.email) : initialsFor(m.name)),
+          color: m.color || EXTRA_COLORS[idx % EXTRA_COLORS.length],
+          email: m.email || '',
+          role: m.role || 'member'
+        }))
+      }
       this.analysisMessages = []
       this.distributedTasks = []
       this.analysisSummary = ''
@@ -593,6 +1309,8 @@ export const useProjectStore = defineStore('project', {
         const remaining = this.tasks.filter((t) => t.project !== this.selected)
         this.tasks = [...remaining, ...mapped]
       } else {
+        const { error: deleteErr } = await supabase.from('tasks').delete().eq('project_id', this.selected)
+        if (deleteErr) { this.notify(dbError('replace the previous tasks')); return }
         const { error } = await supabase.from('tasks').insert(
           mapped.map((t) => ({ project_id: this.selected, ...taskToDb(t, this.memberByName) }))
         )

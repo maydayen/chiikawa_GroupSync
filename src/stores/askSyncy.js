@@ -1,7 +1,35 @@
 import { defineStore } from 'pinia'
 import { supabase, isDemoMode } from '../services/supabase.js'
-import { askSyncyUnified } from '../services/gemini.js'
+import {
+  askSyncyUnified,
+  requestTaskDistributionReport,
+  executeAskSyncyAction,
+  cancelAskSyncyAction,
+  fetchAskSyncyActionLogs
+} from '../services/gemini.js'
 import { useAuthStore } from './auth.js'
+
+const REPORT_STORAGE_PREFIX = 'synkita:td-reports:'
+
+function loadLocalReports(projectId) {
+  if (typeof window === 'undefined' || !projectId) return []
+  try {
+    const raw = window.localStorage.getItem(`${REPORT_STORAGE_PREFIX}${projectId}`)
+    const parsed = raw ? JSON.parse(raw) : []
+    return Array.isArray(parsed) ? parsed : []
+  } catch {
+    return []
+  }
+}
+
+function saveLocalReports(projectId, reports) {
+  if (typeof window === 'undefined' || !projectId) return
+  try {
+    window.localStorage.setItem(`${REPORT_STORAGE_PREFIX}${projectId}`, JSON.stringify((reports || []).slice(0, 15)))
+  } catch {
+    // Ignore storage quota errors cleanly
+  }
+}
 
 function isUuid(val) {
   return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(val || ''))
@@ -25,7 +53,8 @@ export function buildAuthorizedWorkspacePayload({
       name: projectStore.project?.name || 'Project',
       course: projectStore.project?.course || '',
       due: projectStore.project?.due || 'TBD',
-      budget: Number(projectStore.project?.budget) || 0
+      budget: Number(projectStore.project?.budget) || 0,
+      status: projectStore.project?.status || 'To do'
     },
     today: projectStore.today,
     members: projectStore.members.map(m => ({
@@ -59,7 +88,11 @@ export function buildAuthorizedWorkspacePayload({
       name: e.name,
       owner: e.owner,
       amount: e.amount,
-      date: e.date
+      date: e.date,
+      category: e.category || '',
+      quantity: e.quantity || 1,
+      unitPrice: e.unitPrice || e.amount,
+      purchaseStatus: e.purchaseStatus || 'purchased'
     })),
     events: (calendarStore?.events || []).filter(e => e.project === pid).map(e => ({
       id: e.id,
@@ -101,12 +134,33 @@ export const useAskSyncyStore = defineStore('askSyncy', {
   state: () => ({
     messagesByProject: {},
     conversationIdByProject: {},
+    reportsByProject: {},
+    auditLogsByProject: {},
+    activeReportId: null,
     loading: false,
+    reportLoading: false,
+    actionExecutingId: '',
     error: '',
+    reportError: '',
     lastUserMessage: ''
   }),
   getters: {
-    messagesFor: (s) => (projectId) => s.messagesByProject[projectId] || []
+    messagesFor: (s) => (projectId) => s.messagesByProject[projectId] || [],
+    reportsFor: (s) => (projectId) => s.reportsByProject[projectId] || [],
+    auditLogsFor: (s) => (projectId) => s.auditLogsByProject[projectId] || [],
+    activeReportFor: (s) => (projectId) => {
+      if (!s.activeReportId) return null
+      return (s.reportsByProject[projectId] || []).find(r => r.id === s.activeReportId) || null
+    },
+    latestProposalMessageFor: (s) => (projectId) => {
+      const list = s.messagesByProject[projectId] || []
+      for (let i = list.length - 1; i >= 0; i--) {
+        if (list[i]?.proposal?.allocations?.length && list[i].proposal.status !== 'discarded') {
+          return list[i]
+        }
+      }
+      return null
+    }
   },
   actions: {
     ensureProjectArray(projectId) {
@@ -239,9 +293,11 @@ export const useAskSyncyStore = defineStore('askSyncy', {
           githubStore,
           gdocsStore
         })
+        const auth = useAuthStore()
         const result = await askSyncyUnified({
           message: clean,
           projectId,
+          userId: auth.user?.id || 'demo-user',
           history: list.slice(-8).map(m => ({ role: m.role, text: m.text })),
           workspace
         })
@@ -253,6 +309,7 @@ export const useAskSyncyStore = defineStore('askSyncy', {
           text: result.reply || '',
           sources: Array.isArray(result.sources) ? result.sources : [],
           proposal: result.proposal || null,
+          pendingAction: result.pendingAction || null,
           clarificationNeeded: Boolean(result.clarificationNeeded)
         }
         list.push(assistantMsg)
@@ -263,6 +320,195 @@ export const useAskSyncyStore = defineStore('askSyncy', {
         return null
       } finally {
         this.loading = false
+      }
+    },
+
+    ensureReportsArray(projectId) {
+      if (!this.reportsByProject[projectId]) {
+        this.reportsByProject[projectId] = []
+      }
+      return this.reportsByProject[projectId]
+    },
+
+    openReportPreview(projectId, reportId) {
+      if (!projectId || !reportId) return
+      this.activeReportId = reportId
+    },
+
+    closeReportPreview() {
+      this.activeReportId = null
+    },
+
+    async loadReportHistory(projectId) {
+      if (!projectId) return
+      if (isDemoMode || !isUuid(projectId)) {
+        const local = loadLocalReports(projectId)
+        if (local.length) this.reportsByProject[projectId] = local
+        return
+      }
+      const auth = useAuthStore()
+      if (!auth.user?.id) return
+      try {
+        const { data, error } = await supabase
+          .from('task_distribution_reports')
+          .select('id,approval_status,approved_by_name,approved_at,generated_at,proposal_snapshot,approved_allocations,report_data')
+          .eq('project_id', projectId)
+          .order('generated_at', { ascending: false })
+          .limit(12)
+        if (error || !Array.isArray(data)) return
+        this.reportsByProject[projectId] = data.map(row => ({
+          ...(row.report_data || {}),
+          id: row.report_data?.id || row.id,
+          dbId: row.id,
+          meta: {
+            ...(row.report_data?.meta || {}),
+            approvalStatus: row.approval_status || row.report_data?.meta?.approvalStatus || 'draft',
+            approvalStatusLabel: row.approval_status === 'approved'
+              ? 'Confirmed & Applied'
+              : row.approval_status === 'discarded'
+                ? 'Discarded'
+                : 'Pending User Confirmation',
+            approvedAt: row.approved_at || row.report_data?.meta?.approvedAt || null,
+            approvedBy: row.approved_by_name || row.report_data?.meta?.approvedBy || '',
+            generatedAt: row.generated_at || row.report_data?.meta?.generatedAt || ''
+          }
+        }))
+      } catch {
+        // Ignore gracefully if migration-task-distribution-reports.sql has not been applied yet
+      }
+    },
+
+    async persistReportRecord(projectId, report, proposal = null) {
+      if (!projectId || !report) return
+      const reports = this.ensureReportsArray(projectId)
+      const existingIdx = reports.findIndex(r => r.id === report.id)
+      if (existingIdx >= 0) {
+        reports.splice(existingIdx, 1, report)
+      } else {
+        reports.unshift(report)
+      }
+
+      if (isDemoMode || !isUuid(projectId)) {
+        saveLocalReports(projectId, reports)
+        return
+      }
+
+      const auth = useAuthStore()
+      if (!auth.user?.id || !supabase) return
+
+      const dbStatus = report.meta?.approvalStatus === 'confirmed'
+        ? 'approved'
+        : report.meta?.approvalStatus === 'discarded'
+          ? 'discarded'
+          : 'draft'
+
+      const dbRow = {
+        project_id: projectId,
+        created_by: auth.user.id,
+        approved_by: dbStatus === 'approved' ? auth.user.id : null,
+        approved_by_name: report.meta?.approvedBy || '',
+        approval_status: dbStatus,
+        project_name: report.meta?.projectName || 'Project',
+        report_title: report.meta?.reportTitle || 'AI Task Distribution Report',
+        generated_at: report.meta?.generatedAt || new Date().toISOString(),
+        approved_at: report.meta?.approvedAt || null,
+        proposal_snapshot: proposal || {},
+        approved_allocations: dbStatus === 'approved' ? (report.allocations || []) : [],
+        report_data: report,
+        updated_at: new Date().toISOString()
+      }
+
+      try {
+        if (report.dbId) {
+          await supabase
+            .from('task_distribution_reports')
+            .update({
+              approved_by: dbRow.approved_by,
+              approved_by_name: dbRow.approved_by_name,
+              approval_status: dbRow.approval_status,
+              approved_at: dbRow.approved_at,
+              proposal_snapshot: dbRow.proposal_snapshot,
+              approved_allocations: dbRow.approved_allocations,
+              report_data: dbRow.report_data,
+              updated_at: dbRow.updated_at
+            })
+            .eq('id', report.dbId)
+        } else {
+          const { data } = await supabase
+            .from('task_distribution_reports')
+            .insert(dbRow)
+            .select('id')
+            .single()
+          if (data?.id) {
+            report.dbId = data.id
+          }
+        }
+      } catch {
+        // Ignore gracefully if migration-task-distribution-reports.sql has not been applied yet
+      }
+    },
+
+    async generateDistributionReport({
+      projectId,
+      msgId = null,
+      proposalOverride = null,
+      projectStore,
+      calendarStore,
+      availabilityStore,
+      meetingsStore,
+      githubStore,
+      gdocsStore
+    }) {
+      const targetProjectId = projectId || projectStore?.selected
+      if (!targetProjectId || this.reportLoading) return null
+      const list = this.ensureProjectArray(targetProjectId)
+      const msg = msgId ? list.find(m => m.id === msgId) : null
+      const sourceProposal = proposalOverride || msg?.proposal
+      if (!sourceProposal?.allocations?.length) return null
+
+      this.reportLoading = true
+      this.reportError = ''
+
+      try {
+        const auth = useAuthStore()
+        const generatedBy = auth.user?.user_metadata?.full_name || auth.user?.email || 'Team Member'
+        const workspace = buildAuthorizedWorkspacePayload({
+          projectStore,
+          calendarStore,
+          availabilityStore,
+          meetingsStore,
+          githubStore,
+          gdocsStore
+        })
+
+        // Mark any user-edited items accurately before sending for audit
+        const auditedProposal = {
+          ...sourceProposal,
+          allocations: sourceProposal.allocations.map(a => ({
+            ...a,
+            editedByUser: Boolean(a.editedByUser) || (Boolean(a.initialOwner) && a.initialOwner !== a.owner)
+          }))
+        }
+
+        const report = await requestTaskDistributionReport({
+          projectId: targetProjectId,
+          proposal: auditedProposal,
+          workspace,
+          generatedBy
+        })
+
+        if (msg?.proposal) {
+          report.sourceMsgId = msgId
+          msg.proposal.reportId = report.id
+        }
+        await this.persistReportRecord(targetProjectId, report, auditedProposal)
+        this.activeReportId = report.id
+        return report
+      } catch (err) {
+        this.reportError = err?.message || 'Could not generate task distribution report. Please try again.'
+        return null
+      } finally {
+        this.reportLoading = false
       }
     },
 
@@ -278,7 +524,7 @@ export const useAskSyncyStore = defineStore('askSyncy', {
       const allocations = Array.isArray(msg.proposal.allocations) ? msg.proposal.allocations : []
       if (!allocations.length) return false
 
-      // Update distribution draft list so Task Distribution view reflects confirmed choices
+      // Update distribution draft list strictly with finalized allocations (removing superseded drafts)
       projectStore.distributedTasks = allocations.map((a, i) => ({
         id: a.id || `ai-${Date.now()}-${i}`,
         title: a.title,
@@ -286,19 +532,39 @@ export const useAskSyncyStore = defineStore('askSyncy', {
         owner: a.owner || 'You',
         priority: a.priority || 'Medium',
         due: a.due || projectStore.today,
-        effort: a.effort || '2h'
+        effort: a.effort && a.effort !== 'Not specified' ? a.effort : '2h'
       }))
 
-      // Save confirmed allocations to project tasks (updating existing matches or creating new ones)
-      for (const a of allocations) {
-        const existing = projectStore.projectTasks.find(
-          t => t.title.trim().toLowerCase() === a.title.trim().toLowerCase()
+      // Match finalized allocations against existing board tasks; remove any previous
+      // first-generated or superseded tasks that are not part of the finalized list.
+      const existingTasks = [...projectStore.projectTasks]
+      const matchedExistingIds = new Set()
+      const matchedPairs = allocations.map((a) => {
+        const match = existingTasks.find((t) =>
+          !matchedExistingIds.has(t.id) && (
+            t.id === a.id ||
+            String(t.title || '').trim().toLowerCase() === String(a.title || '').trim().toLowerCase()
+          )
         )
+        if (match) matchedExistingIds.add(match.id)
+        return { alloc: a, existing: match || null }
+      })
+
+      for (const oldTask of existingTasks) {
+        if (!matchedExistingIds.has(oldTask.id)) {
+          await projectStore.deleteTask(oldTask.id)
+        }
+      }
+
+      for (const { alloc: a, existing } of matchedPairs) {
         if (existing) {
           await projectStore.updateTask(existing.id, {
+            title: a.title,
+            description: a.description ?? existing.description,
             owner: a.owner,
             priority: a.priority,
-            due: a.due || existing.due
+            due: a.due || existing.due,
+            effort: a.effort && a.effort !== 'Not specified' ? a.effort : existing.effort
           })
         } else {
           await projectStore.addTask({
@@ -307,12 +573,56 @@ export const useAskSyncyStore = defineStore('askSyncy', {
             owner: a.owner,
             priority: a.priority || 'Medium',
             due: a.due || projectStore.today,
-            effort: a.effort || '2h'
+            effort: a.effort && a.effort !== 'Not specified' ? a.effort : '2h'
           })
         }
       }
 
+      const auth = useAuthStore()
+      const approvedAt = new Date().toISOString()
+      const approvedBy = auth.user?.user_metadata?.full_name || auth.user?.email || 'Team Member'
+
       msg.proposal.status = 'confirmed'
+      msg.proposal.approvedAt = approvedAt
+      msg.proposal.approvedBy = approvedBy
+
+      // Synchronize linked Task Distribution Report & persist confirmed record
+      const reports = this.ensureReportsArray(projectId)
+      const linkedReports = reports.filter(r => r.id === msg.proposal.reportId || r.sourceMsgId === msgId)
+      for (const rep of linkedReports) {
+        rep.meta = {
+          ...(rep.meta || {}),
+          approvalStatus: 'confirmed',
+          approvalStatusLabel: 'Confirmed & Applied',
+          approvedAt,
+          approvedBy
+        }
+        rep.approvalDetails = {
+          ...(rep.approvalDetails || {}),
+          approvalStatus: 'confirmed',
+          approvalStatusLabel: 'Confirmed & Saved to Project',
+          confirmedAssignmentsCount: allocations.length,
+          approvedAt,
+          approvedBy
+        }
+        if (Array.isArray(rep.allocations)) {
+          rep.allocations = rep.allocations.map(row => {
+            const matchedAlloc = allocations.find(a => a.id === row.id || a.title === row.title)
+            const edited = matchedAlloc ? (Boolean(matchedAlloc.editedByUser) || (Boolean(matchedAlloc.initialOwner) && matchedAlloc.initialOwner !== matchedAlloc.owner)) : row.editedByUser
+            return {
+              ...row,
+              owner: matchedAlloc?.owner || row.owner,
+              effortDisplay: matchedAlloc?.effort || row.effortDisplay,
+              priority: matchedAlloc?.priority || row.priority,
+              due: matchedAlloc?.due || row.due,
+              editedByUser: edited,
+              assignmentState: edited ? 'Confirmed (User-Modified & Applied)' : 'Confirmed (AI Plan Applied)'
+            }
+          })
+        }
+        await this.persistReportRecord(projectId, rep, msg.proposal)
+      }
+
       projectStore.notify(`Applied ${allocations.length} confirmed task allocation${allocations.length === 1 ? '' : 's'} to ${projectStore.project?.name || 'the project'}.`)
       return true
     },
@@ -322,6 +632,180 @@ export const useAskSyncyStore = defineStore('askSyncy', {
       const msg = list.find(m => m.id === msgId)
       if (!msg?.proposal) return
       msg.proposal.status = 'discarded'
+    },
+
+    async loadActionAuditLogs(projectId) {
+      if (!projectId) return []
+      try {
+        const res = await fetchAskSyncyActionLogs({ projectId })
+        if (Array.isArray(res?.logs)) {
+          this.auditLogsByProject[projectId] = res.logs
+          return res.logs
+        }
+      } catch { /* ignore cleanly */ }
+      return this.auditLogsByProject[projectId] || []
+    },
+
+    applyVerifiedClientSync({ projectId, clientSync, projectStore, meetingsStore, githubStore, gdocsStore, calendarStore }) {
+      if (!clientSync || !projectStore) return
+      const type = clientSync.type
+
+      if (type === 'update_project_status') {
+        if (projectStore.project) projectStore.project.status = clientSync.status
+      } else if (type === 'update_project_budget') {
+        if (projectStore.project) projectStore.project.budget = clientSync.budget
+      } else if (type === 'update_project_details') {
+        if (projectStore.project) {
+          if (clientSync.name) projectStore.project.name = clientSync.name
+          if (clientSync.course !== undefined) projectStore.project.course = clientSync.course
+          if (clientSync.due) projectStore.project.due = clientSync.due
+        }
+      } else if (type === 'github_link' && githubStore) {
+        const ghState = githubStore.ensureProjectState(projectId)
+        if (clientSync.mode === 'replace') ghState.uploadedLinks = [clientSync.url]
+        else if (!ghState.uploadedLinks.includes(clientSync.url)) ghState.uploadedLinks.unshift(clientSync.url)
+        if (githubStore.accountConnected) {
+          githubStore.linkAndSyncRepository(clientSync.url).catch(() => {})
+        }
+      } else if (type === 'gdocs_link' && gdocsStore) {
+        const gdState = gdocsStore.ensureProjectState(projectId)
+        if (clientSync.mode === 'replace') gdState.uploadedLinks = [clientSync.url]
+        else if (!gdState.uploadedLinks.includes(clientSync.url)) gdState.uploadedLinks.unshift(clientSync.url)
+        if (gdocsStore.accountConnected) {
+          gdocsStore.linkAndSyncDocument(clientSync.url).catch(() => {})
+        }
+      } else if (type === 'create_meeting' && meetingsStore && clientSync.meeting) {
+        const exists = meetingsStore.meetings.some(m => m.id === clientSync.meeting.id)
+        if (!exists) meetingsStore.meetings.push(clientSync.meeting)
+        if (calendarStore) {
+          calendarStore.events.push({
+            id: `mtg-${clientSync.meeting.id}`,
+            project: projectId,
+            title: clientSync.meeting.title,
+            date: clientSync.meeting.date,
+            start: clientSync.meeting.start,
+            end: clientSync.meeting.end,
+            kind: 'meeting',
+            location: '',
+            note: 'Scheduled via Ask Syncy'
+          })
+        }
+      } else if (type === 'update_meeting' && meetingsStore) {
+        const mtg = meetingsStore.meetings.find(m => m.id === clientSync.id)
+        if (mtg) {
+          mtg.title = clientSync.title
+          mtg.date = clientSync.date
+          mtg.start = clientSync.start
+          mtg.end = clientSync.end
+          mtg.status = 'proposed'
+        }
+      } else if (type === 'create_budget_item' && clientSync.expense) {
+        const exists = projectStore.expenses.some(e => e.id === clientSync.expense.id)
+        if (!exists) projectStore.expenses.push(clientSync.expense)
+      } else if (type === 'update_budget_item') {
+        const item = projectStore.expenses.find(e => e.id === clientSync.id)
+        if (item) {
+          item.amount = clientSync.amount
+          item.quantity = clientSync.quantity
+          item.unitPrice = clientSync.unitPrice
+        }
+      } else if (type === 'create_task' && clientSync.task) {
+        const exists = projectStore.tasks.some(t => t.id === clientSync.task.id)
+        if (!exists) projectStore.tasks.push({ ...clientSync.task, project: projectId })
+      } else if (type === 'update_task') {
+        const task = projectStore.tasks.find(t => t.id === clientSync.id)
+        if (task) {
+          task.owner = clientSync.owner
+          task.status = clientSync.status
+          task.priority = clientSync.priority
+          task.due = clientSync.due
+        }
+      }
+    },
+
+    async executePendingAction({
+      projectId,
+      msgId,
+      projectStore,
+      calendarStore,
+      availabilityStore,
+      meetingsStore,
+      githubStore,
+      gdocsStore
+    }) {
+      const list = this.ensureProjectArray(projectId)
+      const msg = list.find(m => m.id === msgId)
+      const pending = msg?.pendingAction
+      if (!pending?.id || pending.status !== 'PENDING' || this.actionExecutingId) return false
+
+      this.actionExecutingId = pending.id
+      this.error = ''
+      try {
+        const auth = useAuthStore()
+        const workspace = buildAuthorizedWorkspacePayload({
+          projectStore,
+          calendarStore,
+          availabilityStore,
+          meetingsStore,
+          githubStore,
+          gdocsStore
+        })
+        const res = await executeAskSyncyAction({
+          pendingActionId: pending.id,
+          projectId,
+          userId: auth.user?.id || 'demo-user',
+          workspace
+        })
+
+        pending.status = 'EXECUTED'
+        pending.resultMessage = res.resultMessage || 'Action completed successfully.'
+        this.applyVerifiedClientSync({
+          projectId,
+          clientSync: res.clientSync,
+          projectStore,
+          meetingsStore,
+          githubStore,
+          gdocsStore,
+          calendarStore
+        })
+
+        if (res.auditEntry) {
+          const logs = this.auditLogsByProject[projectId] || []
+          logs.unshift(res.auditEntry)
+          this.auditLogsByProject[projectId] = logs.slice(0, 50)
+        }
+        projectStore.notify(res.resultMessage.replace(/\*\*/g, ''))
+        return true
+      } catch (err) {
+        const errMsg = err?.message || 'Could not execute action.'
+        pending.errorMessage = errMsg
+        if (/expired/i.test(errMsg)) pending.status = 'EXPIRED'
+        else if (/already|changed/i.test(errMsg)) pending.status = 'FAILED'
+        this.error = errMsg
+        return false
+      } finally {
+        this.actionExecutingId = ''
+      }
+    },
+
+    async cancelPendingAction({ projectId, msgId }) {
+      const list = this.ensureProjectArray(projectId)
+      const msg = list.find(m => m.id === msgId)
+      const pending = msg?.pendingAction
+      if (!pending?.id || pending.status !== 'PENDING') return false
+
+      try {
+        const auth = useAuthStore()
+        await cancelAskSyncyAction({
+          pendingActionId: pending.id,
+          projectId,
+          userId: auth.user?.id || 'demo-user'
+        })
+      } catch {
+        // Still cancel locally if backend token cleared
+      }
+      pending.status = 'CANCELLED'
+      return true
     }
   }
 })

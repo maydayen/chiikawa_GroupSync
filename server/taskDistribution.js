@@ -89,29 +89,47 @@ export function buildMemberSummary(allocations = [], members = []) {
   }))
 }
 
-export function normalizeAllocationProposal(raw, { members = [], today = '2026-12-01' } = {}) {
+export function normalizeAllocationProposal(raw, { members = [], today = '2026-12-01', existingTasks = [] } = {}) {
   const safeMembers = (Array.isArray(members) ? members : [])
     .map(m => String(m?.name || '').trim())
     .filter(Boolean)
   const fallbackMembers = safeMembers.length ? safeMembers : ['You']
 
+  const existingByTitle = new Map(
+    (Array.isArray(existingTasks) ? existingTasks : [])
+      .filter(t => t?.title)
+      .map(t => [String(t.title).trim().toLowerCase(), t])
+  )
+
   const rawList = Array.isArray(raw?.allocations) ? raw.allocations : []
   const allocations = rawList.map((item, idx) => {
+    const cleanTitle = String(item?.title || `Task ${idx + 1}`).trim()
+    const matchedExisting = existingByTitle.get(cleanTitle.toLowerCase()) || null
     const rawOwner = String(item?.owner || '').trim()
     const matchedOwner = fallbackMembers.find(n => n.toLowerCase() === rawOwner.toLowerCase())
       || fallbackMembers[idx % fallbackMembers.length]
-    const priority = ['High', 'Medium', 'Low'].includes(item?.priority) ? item.priority : 'Medium'
+    const priority = ['High', 'Medium', 'Low'].includes(item?.priority) ? item.priority : (matchedExisting?.priority || 'Medium')
     const complexity = ['High', 'Medium', 'Low'].includes(item?.complexity) ? item.complexity : priority
-    const due = /^\d{4}-\d{2}-\d{2}$/.test(String(item?.due || '')) ? item.due : today
+    const due = /^\d{4}-\d{2}-\d{2}$/.test(String(item?.due || ''))
+      ? item.due
+      : (/^\d{4}-\d{2}-\d{2}$/.test(String(matchedExisting?.due || '')) ? matchedExisting.due : today)
+    const sourceEffort = String(matchedExisting?.effort || '').trim()
+    const proposedEffort = String(item?.effort || '').trim()
     return {
-      id: String(item?.id || `prop-${Date.now()}-${idx}`),
-      title: String(item?.title || `Task ${idx + 1}`).trim(),
-      description: String(item?.description || '').trim(),
+      id: String(item?.id || matchedExisting?.id || `prop-${Date.now()}-${idx}`),
+      title: cleanTitle,
+      description: String(item?.description || matchedExisting?.description || '').trim(),
       owner: matchedOwner,
+      initialOwner: matchedOwner,
+      previousOwner: matchedExisting ? (matchedExisting.owner || 'Unassigned') : '',
+      isExistingTask: Boolean(matchedExisting),
       priority,
       complexity,
       due,
-      effort: String(item?.effort || '2h').trim(),
+      dueProvided: Boolean(/^\d{4}-\d{2}-\d{2}$/.test(String(item?.due || '')) || /^\d{4}-\d{2}-\d{2}$/.test(String(matchedExisting?.due || ''))),
+      effort: proposedEffort || sourceEffort || 'Not specified',
+      sourceEffort,
+      effortSource: sourceEffort ? 'task' : (proposedEffort ? 'ai_estimate' : 'missing'),
       requiredSkills: Array.isArray(item?.requiredSkills) ? item.requiredSkills.map(String) : [],
       dependencies: Array.isArray(item?.dependencies) ? item.dependencies.map(String) : [],
       reason: String(item?.reason || 'Balanced team workload allocation.').trim(),
@@ -259,7 +277,7 @@ export async function runTaskDistributionAssistant({
     }
   }
 
-  const proposal = normalizeAllocationProposal(parsed, { members, today: structured.today })
+  const proposal = normalizeAllocationProposal(parsed, { members, today: structured.today, existingTasks: tasks })
   const tableLines = [
     '| Member | Assigned tasks | Estimated workload | Reason |',
     '|---|---|---|---|',
