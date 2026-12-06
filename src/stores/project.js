@@ -501,15 +501,33 @@ export const useProjectStore = defineStore('project', {
         this.notify(`Added ${existing.display_name || normalized} to the team.`)
         return true
       }
-      const { error } = await supabase
+      const { data: inserted, error } = await supabase
         .from('project_invites')
         .insert({ project_id: this.selected, email: normalized, invited_by: auth.user.id })
+        .select('id,token')
+        .single()
       if (error) {
-        this.notify(error.code === '23505' ? `${normalized} is already invited.` : dbError('send the invite'))
+        this.notify(error.code === '23505' ? `${normalized} is already invited.` : dbError('send the invite', error))
         return false
       }
-      this.invites.push({ id: `pending-${Date.now()}`, email: normalized })
-      this.notify(`Invited ${normalized}. They'll see this project when they sign in with that email.`)
+      this.invites.push({ id: inserted.id, email: normalized })
+      // Deliver the real email via the Resend-backed edge function; a delivery
+      // failure surfaces in the toast but the pending invite stays valid.
+      const { data: fnData, error: fnError } = await supabase.functions.invoke('send-project-invite', {
+        body: {
+          toEmail: normalized,
+          projectName: this.project?.name || 'a shared project',
+          inviterName: auth.displayName || auth.user.email,
+          token: inserted.token,
+          appUrl: window.location.origin + window.location.pathname
+        }
+      })
+      if (fnError || fnData?.error) {
+        const reason = fnData?.error || fnError?.message || 'unknown error'
+        this.notify(`Saved the invite for ${normalized}, but the email could not be delivered: ${reason}`)
+        return false
+      }
+      this.notify(`Invited ${normalized}. They'll receive an email with an Accept Invitation link.`)
       return true
     },
 

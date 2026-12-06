@@ -13,6 +13,7 @@ import { useProjectStore } from './stores/project'
 const routes = [
   {path:'/',component:()=>import('./features/welcome/WelcomePage.vue'),meta:{title:'Welcome',public:true}},
   {path:'/login',component:()=>import('./features/welcome/LoginPage.vue'),meta:{title:'Sign in',public:true}},
+  {path:'/invite',component:()=>import('./features/invite/InviteAcceptPage.vue'),meta:{title:'Accept invitation',public:true}},
   {path:'/dashboard',component:()=>import('./features/dashboard/DashboardPage.vue'),meta:{title:'Dashboard'}},
   {path:'/projects/new',redirect:{path:'/setup',query:{create:1}}},
   {path:'/setup',component:()=>import('./features/setup/SetupPage.vue'),meta:{title:'Project setup'}},
