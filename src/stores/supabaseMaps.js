@@ -99,15 +99,30 @@ export function expenseFromDb(row, memberById) {
   }
 }
 
+export const EVENT_KIND_TO_DB = {
+  team: 'team',
+  personal: 'focus',
+  'team-tasks': 'milestone',
+  focus: 'focus',
+  deadline: 'deadline',
+  milestone: 'milestone',
+  meeting: 'meeting'
+}
+export const EVENT_KIND_FROM_DB = {
+  focus: 'personal',
+  milestone: 'team-tasks'
+}
+
 export function eventToDb(event) {
   return {
     title: String(event.title || '').trim(),
     date: event.date,
     start_time: event.start,
     end_time: event.end,
-    kind: event.kind || 'team',
+    kind: EVENT_KIND_TO_DB[event.kind] || 'team',
     location: event.location || '',
-    note: event.note || ''
+    note: event.note || '',
+    color: event.color || ''
   }
 }
 
@@ -119,8 +134,9 @@ export function eventFromDb(row) {
     date: row.date,
     start: row.start_time,
     end: row.end_time,
-    kind: row.kind,
+    kind: EVENT_KIND_FROM_DB[row.kind] || row.kind || 'team',
     location: row.location,
-    note: row.note
+    note: row.note,
+    color: row.color || ''
   }
 }

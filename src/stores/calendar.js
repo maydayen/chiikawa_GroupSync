@@ -3,42 +3,191 @@ import { supabase, isDemoMode } from '../services/supabase.js'
 import { eventToDb, eventFromDb } from './supabaseMaps.js'
 import { planTaskEvents } from './planner.js'
 
+const TASK_LINKS_KEY = 'synkita:task-event-links'
+const EVENT_COLORS_KEY = 'synkita:event-colors'
+
+function readStorageJson(key) {
+  if (typeof window === 'undefined' || !window.localStorage) return {}
+  try {
+    const raw = window.localStorage.getItem(key)
+    const parsed = raw ? JSON.parse(raw) : {}
+    return parsed && typeof parsed === 'object' ? parsed : {}
+  } catch {
+    return {}
+  }
+}
+
+function writeStorageJson(key, value) {
+  if (typeof window === 'undefined' || !window.localStorage) return
+  try {
+    window.localStorage.setItem(key, JSON.stringify(value))
+  } catch {
+    // Ignore storage quota issues
+  }
+}
+
+function isMissingColorColumnError(err) {
+  if (!err) return false
+  const msg = String(err.message || err.details || err.hint || '')
+  return /color/i.test(msg) && /column|schema cache|does not exist/i.test(msg)
+}
+
+function isUuid(val) {
+  return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(val || ''))
+}
+
 export const useCalendarStore=defineStore('calendar',{
- state:()=>({events:[
-  {id:'kickoff',project:'campus',title:'Weekly team check-in',date:'2026-12-01',start:'09:00',end:'10:00',kind:'team',location:'Library · Room 2',note:'Share progress and decide the next step.'},
-  {id:'focus',project:'campus',title:'Research & writing',date:'2026-12-01',start:'10:30',end:'12:00',kind:'personal',location:'',note:'A quiet block to bring the report together.'},
-  {id:'review',project:'campus',title:'Design review',date:'2026-12-03',start:'14:00',end:'15:00',kind:'team',location:'Studio 4',note:'Review the presentation with the team.'},
-  {id:'milestone',project:'campus',title:'First draft milestone',date:'2026-12-04',start:'11:00',end:'11:30',kind:'deadline',location:'',note:'Share a draft for team feedback.'}
- ]}),
+ state:()=>({
+  events:[
+   {id:'kickoff',project:'campus',title:'Weekly team check-in',date:'2026-12-01',start:'09:00',end:'10:00',kind:'team',location:'Library · Room 2',note:'Share progress and decide the next step.'},
+   {id:'focus',project:'campus',title:'Research & writing',date:'2026-12-01',start:'10:30',end:'12:00',kind:'personal',location:'',note:'A quiet block to bring the report together.'},
+   {id:'review',project:'campus',title:'Design review',date:'2026-12-03',start:'14:00',end:'15:00',kind:'team',location:'Studio 4',note:'Review the presentation with the team.'},
+   {id:'milestone',project:'campus',title:'First draft milestone',date:'2026-12-04',start:'11:00',end:'11:30',kind:'deadline',location:'',note:'Share a draft for team feedback.'}
+  ],
+  taskEventLinks: readStorageJson(TASK_LINKS_KEY),
+  localEventColors: readStorageJson(EVENT_COLORS_KEY)
+ }),
  actions:{
+  getLinkedEventId(projectId, taskId) {
+    const eid = this.taskEventLinks?.[projectId]?.[String(taskId)]
+    if (!eid) return null
+    return this.events.some((e) => e.project === projectId && e.id === eid) ? eid : null
+  },
+  hasLinkedTaskEvent(projectId, taskId) {
+    return Boolean(this.getLinkedEventId(projectId, taskId))
+  },
+  linkTaskEvent(projectId, taskId, eventId) {
+    if (!projectId || !taskId || !eventId) return
+    const next = { ...(this.taskEventLinks || {}) }
+    next[projectId] = { ...(next[projectId] || {}), [String(taskId)]: eventId }
+    this.taskEventLinks = next
+    writeStorageJson(TASK_LINKS_KEY, next)
+    const target = this.events.find((e) => e.id === eventId)
+    if (target) target.sourceTaskId = String(taskId)
+  },
+  setLocalColor(eventId, color) {
+    if (!eventId) return
+    const next = { ...(this.localEventColors || {}) }
+    if (color) next[eventId] = color
+    else delete next[eventId]
+    this.localEventColors = next
+    writeStorageJson(EVENT_COLORS_KEY, next)
+  },
   async loadFor(projectId){
     if(isDemoMode)return
     const{data,error}=await supabase.from('calendar_events').select('*').eq('project_id',projectId).order('date')
     if(error)return
-    this.events=data.map(eventFromDb)
+    const prevById = Object.fromEntries(this.events.map((e) => [e.id, e]))
+    const projLinks = this.taskEventLinks?.[projectId] || {}
+    const taskIdByEventId = Object.fromEntries(Object.entries(projLinks).map(([tid, eid]) => [eid, tid]))
+    const colors = this.localEventColors || {}
+    this.events=data.map((row)=>{
+      const mapped = eventFromDb(row)
+      const prev = prevById[mapped.id] || {}
+      return {
+        ...mapped,
+        color: mapped.color || colors[mapped.id] || '',
+        sourceTaskId: prev.sourceTaskId || taskIdByEventId[mapped.id] || undefined,
+        owner: prev.owner,
+        initials: prev.initials,
+        memberColor: prev.memberColor,
+        attendees: prev.attendees,
+        attendeeResponses: prev.attendeeResponses,
+        status: prev.status,
+        meetingId: prev.meetingId
+      }
+    })
   },
   async save(event){
-    const index=this.events.findIndex(e=>e.id===event.id)
-    if(index>=0)this.events[index]={...event}
-    else this.events.push({...event,id:crypto.randomUUID()})
-    if(isDemoMode)return
-    const stored=this.events.find(e=>e.title===event.title&&e.date===event.date&&e.start===event.start)
-    const row={project_id:event.project,...eventToDb(event)}
-    if(event.id&&!String(event.id).startsWith('ai-task-')){
-      await supabase.from('calendar_events').update(eventToDb(event)).eq('id',event.id)
-    }else{
-      const{data}=await supabase.from('calendar_events').insert(row).select('*').single()
-      if(data){
-        this.events=this.events.filter(e=>e!==stored)
-        const local=this.events.findIndex(e=>e.id===event.id)
-        if(local>=0)this.events[local]=eventFromDb(data)
-      }
+    const rawId = String(event?.id || '')
+    const taskIdFromPrefix = rawId.startsWith('team-task-') ? rawId.slice('team-task-'.length) : ''
+    const sourceTaskId = event?.sourceTaskId ? String(event.sourceTaskId) : taskIdFromPrefix
+    const linkedId = sourceTaskId ? this.getLinkedEventId(event.project, sourceTaskId) : null
+    const targetId = linkedId || (taskIdFromPrefix ? null : event.id)
+    const working = { ...event, id: targetId, ...(sourceTaskId ? { sourceTaskId } : {}) }
+
+    const existingIdx = working.id ? this.events.findIndex((e) => e.id === working.id) : -1
+    const tempId = existingIdx >= 0 ? this.events[existingIdx].id : (working.id || `local-${crypto.randomUUID()}`)
+    const optimistic = { ...working, id: tempId }
+    if (existingIdx >= 0) {
+      this.events[existingIdx] = optimistic
+    } else {
+      this.events.push(optimistic)
     }
+    this.setLocalColor(tempId, working.color || '')
+    if (sourceTaskId) this.linkTaskEvent(working.project, sourceTaskId, tempId)
+
+    if (isDemoMode) return this.events.find((e) => e.id === tempId) || optimistic
+
+    const dbPayload = eventToDb(working)
+    const isRealDbId = Boolean(
+      working.id &&
+      !String(working.id).startsWith('local-') &&
+      !String(working.id).startsWith('ai-task-') &&
+      !String(working.id).startsWith('proposal-') &&
+      !String(working.id).startsWith('team-task-') &&
+      isUuid(String(working.id))
+    )
+
+    if (isRealDbId) {
+      let { error } = await supabase.from('calendar_events').update(dbPayload).eq('id', working.id)
+      if (isMissingColorColumnError(error)) {
+        const { color: _omit, ...withoutColor } = dbPayload
+        await supabase.from('calendar_events').update(withoutColor).eq('id', working.id)
+      }
+      return this.events.find((e) => e.id === working.id) || optimistic
+    }
+
+    const row = { project_id: working.project, ...dbPayload }
+    let { data, error } = await supabase.from('calendar_events').insert(row).select('*').single()
+    if (isMissingColorColumnError(error)) {
+      const { color: _omit, ...withoutColor } = row
+      const retry = await supabase.from('calendar_events').insert(withoutColor).select('*').single()
+      data = retry.data
+    }
+    if (data) {
+      const mapped = eventFromDb(data)
+      const merged = {
+        ...mapped,
+        color: mapped.color || working.color || '',
+        ...(sourceTaskId ? { sourceTaskId } : {}),
+        ...(working.owner ? { owner: working.owner } : {}),
+        ...(working.initials ? { initials: working.initials } : {}),
+        ...(working.memberColor ? { memberColor: working.memberColor } : {}),
+        ...(working.attendees ? { attendees: working.attendees } : {}),
+        ...(working.attendeeResponses ? { attendeeResponses: working.attendeeResponses } : {}),
+        ...(working.status ? { status: working.status } : {}),
+        ...(working.meetingId ? { meetingId: working.meetingId } : {})
+      }
+      this.setLocalColor(tempId, '')
+      this.setLocalColor(merged.id, merged.color || '')
+      // Replace optimistic entry and prevent duplicates if realtime already inserted merged.id
+      const clean = this.events.filter((e) => e.id !== tempId && e.id !== merged.id)
+      clean.push(merged)
+      this.events = clean
+      if (sourceTaskId) this.linkTaskEvent(working.project, sourceTaskId, merged.id)
+      return merged
+    }
+    return optimistic
   },
   async remove(id){
+    const existing = this.events.find((e) => e.id === id)
     this.events=this.events.filter(e=>e.id!==id)
+    this.setLocalColor(id, '')
+    if (existing?.project && existing?.sourceTaskId) {
+      const next = { ...(this.taskEventLinks || {}) }
+      if (next[existing.project]) {
+        const copy = { ...next[existing.project] }
+        delete copy[String(existing.sourceTaskId)]
+        next[existing.project] = copy
+        this.taskEventLinks = next
+        writeStorageJson(TASK_LINKS_KEY, next)
+      }
+    }
     if(isDemoMode)return
-    await supabase.from('calendar_events').delete().eq('id',id)
+    if (isUuid(String(id || ''))) {
+      await supabase.from('calendar_events').delete().eq('id',id)
+    }
   },
   async addPlannedTaskEvents(planned){
     this.events=[...this.events.filter(e=>!e.id.startsWith('ai-task-')||e.project!==planned.project),...planned.events]
