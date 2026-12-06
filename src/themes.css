@@ -4008,6 +4008,20 @@ html[data-workspace-theme="midnight-aurora"] .meeting-cancel {
   color: var(--dm-text);
 }
 
+.workspace-shell[data-theme="midnight-aurora"] .setup-ws-showall-btn {
+  color: var(--dm-cyan);
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .setup-ws-sync-note {
+  background: rgba(65, 107, 198, 0.22);
+  border-color: rgba(146, 221, 235, 0.3);
+  color: var(--dm-cyan);
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .setup-ws-size-diff {
+  color: #fcd34d;
+}
+
 .workspace-shell[data-theme="midnight-aurora"] .cu-replan-strip {
   background: rgba(245, 158, 11, 0.12);
   border-color: rgba(245, 158, 11, 0.35);

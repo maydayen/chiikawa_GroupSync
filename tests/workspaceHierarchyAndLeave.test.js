@@ -6,6 +6,9 @@ import {
   canCreateProjectInWorkspace,
   canReviewLeaveRequest,
   canWithdrawLeaveRequest,
+  countActiveWorkspaceMembers,
+  filterWorkspacesForTeamSize,
+  getActiveWorkspaceMembers,
   groupProjectsByWorkspace,
   partitionWorkspaceParticipants,
   validateLeaveRequestSubmission
@@ -247,4 +250,231 @@ test('Leaving a multi-project workspace revokes access to ALL projects in that w
   if (otherProjId) {
     assert.equal(store.projects.some((p) => p.id === otherProjId), true)
   }
+})
+
+test('getActiveWorkspaceMembers counts owner & active members, excludes pending/departed/removed, and keeps pending leave requests until revoked', () => {
+  const ws = {
+    id: 'ws-count-1',
+    name: 'Capstone Squad',
+    ownerId: 'u-owner',
+    members: [
+      { id: 'u-owner', name: 'May', email: 'may@utm.my', role: 'owner', status: 'active' },
+      { id: 'u-2', name: 'JS Chew', email: 'js@utm.my', role: 'member', status: 'active' },
+      { id: 'u-3', name: 'Pending Leave Member', email: 'leave@utm.my', role: 'member', status: 'active' },
+      { id: null, name: 'invitee@utm.my', email: 'invitee@utm.my', role: 'member', status: 'invited' },
+      { id: 'u-4', name: 'Pending Row', email: 'pend@utm.my', role: 'member', status: 'pending' },
+      { id: 'u-5', name: 'Removed User', email: 'rem@utm.my', role: 'member', status: 'removed' },
+      { id: 'u-6', name: 'Departed User', email: 'dep@utm.my', role: 'member', status: 'departed' },
+      { id: 'u-7', name: 'Left User', email: 'left@utm.my', role: 'member', status: 'left' }
+    ]
+  }
+
+  const active = getActiveWorkspaceMembers(ws)
+  assert.equal(active.length, 3)
+  assert.equal(countActiveWorkspaceMembers(ws), 3)
+  assert.deepEqual(active.map((m) => m.id), ['u-owner', 'u-2', 'u-3'])
+
+  // Owner counted even when only ownerId is set and members array lacks owner row
+  const ownerOnlyWs = { id: 'ws-owner-only', ownerId: 'u-owner', members: [] }
+  assert.equal(countActiveWorkspaceMembers(ownerOnlyWs), 1)
+  assert.equal(getActiveWorkspaceMembers(ownerOnlyWs)[0].role, 'owner')
+})
+
+test('filterWorkspacesForTeamSize dynamically filters across sizes 1..12, enforces authorization, and supports showAll mode', () => {
+  const user = { id: 'u-me', email: 'me@utm.my' }
+
+  // Build one authorized workspace for every team size from 1 to 12
+  const makeWorkspace = (size) => ({
+    id: `ws-size-${size}`,
+    name: `Team of ${size}`,
+    ownerId: 'u-me',
+    source: 'workspace',
+    members: [
+      { id: 'u-me', name: 'Me', email: 'me@utm.my', role: 'owner', status: 'active' },
+      ...Array.from({ length: size - 1 }, (_, i) => ({
+        id: `u-${size}-${i + 1}`,
+        name: `Member ${i + 1}`,
+        email: `m${size}_${i + 1}@utm.my`,
+        role: 'member',
+        status: 'active'
+      })),
+      // Extra pending invite and removed member must NOT inflate the active count
+      { id: null, name: `pending${size}@utm.my`, email: `pending${size}@utm.my`, role: 'member', status: 'invited' },
+      { id: `u-rem-${size}`, name: 'Former', email: `former${size}@utm.my`, role: 'member', status: 'removed' }
+    ]
+  })
+
+  const unauthorizedStrangerWs = {
+    id: 'ws-stranger-4',
+    name: 'Stranger Team 4',
+    ownerId: 'u-other',
+    source: 'workspace',
+    members: [
+      { id: 'u-other', email: 'other@utm.my', role: 'owner', status: 'active' },
+      { id: 'u-a', email: 'a@utm.my', role: 'member', status: 'active' },
+      { id: 'u-b', email: 'b@utm.my', role: 'member', status: 'active' },
+      { id: 'u-c', email: 'c@utm.my', role: 'member', status: 'active' }
+    ]
+  }
+
+  const unauthorizedPendingInviteeWs = {
+    id: 'ws-pending-me-4',
+    name: 'Pending Invite Team',
+    ownerId: 'u-other',
+    source: 'workspace',
+    members: [
+      { id: 'u-other', email: 'other@utm.my', role: 'owner', status: 'active' },
+      { id: 'u-a', email: 'a@utm.my', role: 'member', status: 'active' },
+      { id: 'u-b', email: 'b@utm.my', role: 'member', status: 'active' },
+      { id: 'u-c', email: 'c@utm.my', role: 'member', status: 'active' },
+      { id: 'u-me', email: 'me@utm.my', role: 'member', status: 'invited' }
+    ]
+  }
+
+  const allWorkspaces = [
+    ...Array.from({ length: 12 }, (_, idx) => makeWorkspace(idx + 1)),
+    unauthorizedStrangerWs,
+    unauthorizedPendingInviteeWs
+  ]
+
+  // Every team size 1..12 matches ONLY its exact active-member workspace
+  for (let size = 1; size <= 12; size++) {
+    const matched = filterWorkspacesForTeamSize(allWorkspaces, { teamSize: size, user, isDemoMode: false, showAll: false })
+    assert.equal(matched.length, 1, `Expected exactly 1 match for team size ${size}`)
+    assert.equal(matched[0].id, `ws-size-${size}`)
+    assert.equal(matched[0].activeMemberCount, size)
+    assert.equal(matched[0].matchesTeamSize, true)
+  }
+
+  // Non-matching team size returns empty list (empty state)
+  const smallSubset = [makeWorkspace(1), makeWorkspace(2)]
+  const noneForFour = filterWorkspacesForTeamSize(smallSubset, { teamSize: 4, user, isDemoMode: false, showAll: false })
+  assert.equal(noneForFour.length, 0)
+
+  // showAll returns all authorized workspaces with accurate matchesTeamSize flag
+  const allForFour = filterWorkspacesForTeamSize(allWorkspaces, { teamSize: 4, user, isDemoMode: false, showAll: true })
+  assert.equal(allForFour.length, 12)
+  assert.equal(allForFour.some((w) => w.id === 'ws-stranger-4'), false)
+  assert.equal(allForFour.some((w) => w.id === 'ws-pending-me-4'), false)
+  assert.equal(allForFour.filter((w) => w.matchesTeamSize).length, 1)
+  assert.equal(allForFour.find((w) => w.id === 'ws-size-4')?.matchesTeamSize, true)
+  assert.equal(allForFour.find((w) => w.id === 'ws-size-2')?.matchesTeamSize, false)
+})
+
+test('Pending leave request keeps member counted until approved; approving drops workspace count immediately and multi-project creation reuses workspace', async () => {
+  setActivePinia(createPinia())
+  const store = useProjectStore()
+  store.teamWorkspaces = [
+    {
+      id: 'ws-sync-3',
+      name: 'AI Lab Group',
+      ownerId: 'u-owner',
+      source: 'workspace',
+      members: [
+        { id: 'u-owner', name: 'Owner', email: 'owner@utm.my', role: 'owner', status: 'active' },
+        { id: 'demo-member', name: 'You', email: 'you@utm.my', role: 'member', status: 'active' },
+        { id: 'u-wei', name: 'Wei', email: 'wei@utm.my', role: 'member', status: 'active' },
+        { id: null, name: 'pending@utm.my', email: 'pending@utm.my', role: 'member', status: 'invited' }
+      ]
+    }
+  ]
+  store.workspacesLoaded = true
+
+  // 3 active members (pending invitee excluded)
+  assert.equal(
+    filterWorkspacesForTeamSize(store.workspaceHierarchy, { teamSize: 3, isDemoMode: true }).length,
+    1
+  )
+  assert.equal(
+    filterWorkspacesForTeamSize(store.workspaceHierarchy, { teamSize: 4, isDemoMode: true }).length,
+    0
+  )
+
+  // Member submits pending leave request -> STILL counted as 3 active members until approved
+  const req = await store.requestLeaveWorkspace({ workspaceId: 'ws-sync-3', reason: 'Schedule conflict' })
+  assert.equal(req.ok, true)
+  assert.equal(
+    filterWorkspacesForTeamSize(store.workspaceHierarchy, { teamSize: 3, isDemoMode: true }).length,
+    1
+  )
+
+  // Creating 2 projects in the same workspace reuses workspaceId with zero duplicate workspaces
+  const p1 = await store.addProject({ name: 'Lab 1', workspaceId: 'ws-sync-3', participantKeys: ['u-owner', 'demo-member', 'u-wei'] })
+  const p2 = await store.addProject({ name: 'Lab 2', workspaceId: 'ws-sync-3', participantKeys: ['u-owner', 'u-wei'] })
+  assert.ok(p1 && p2)
+  assert.equal(store.teamWorkspaces.length, 1)
+  assert.deepEqual(store.workspaceHierarchy[0].projectIds, [p1, p2])
+
+  // Switch actor perspective to workspace owner -> approving revokes membership -> workspace now matches size 2 (not 3)
+  store.teamWorkspaces[0].ownerId = 'demo-self'
+  store.teamWorkspaces[0].members = [
+    { id: 'demo-self', name: 'You', email: 'owner@utm.my', role: 'owner', status: 'active' },
+    { id: 'demo-member', name: 'Aina', email: 'aina@utm.my', role: 'member', status: 'active' },
+    { id: 'u-wei', name: 'Wei', email: 'wei@utm.my', role: 'member', status: 'active' },
+    { id: null, name: 'pending@utm.my', email: 'pending@utm.my', role: 'member', status: 'invited' }
+  ]
+  const approved = await store.approveLeaveRequest(req.request.id)
+  assert.equal(approved, true)
+  assert.equal(
+    filterWorkspacesForTeamSize(store.workspaceHierarchy, { teamSize: 3, isDemoMode: true }).length,
+    0
+  )
+  assert.equal(
+    filterWorkspacesForTeamSize(store.workspaceHierarchy, { teamSize: 2, isDemoMode: true }).length,
+    1
+  )
+})
+
+test('Changing team size invalidates incompatible selected workspace and Show All selection synchronises team size to actual roster', () => {
+  const user = { id: 'u-me', email: 'me@utm.my' }
+  const workspaces = [
+    {
+      id: 'ws-2',
+      name: 'Duo Space',
+      ownerId: 'u-me',
+      source: 'workspace',
+      members: [
+        { id: 'u-me', name: 'Me', email: 'me@utm.my', role: 'owner', status: 'active' },
+        { id: 'u-2', name: 'Aina', email: 'aina@utm.my', role: 'member', status: 'active' }
+      ]
+    },
+    {
+      id: 'ws-4',
+      name: 'Quad Space',
+      ownerId: 'u-me',
+      source: 'workspace',
+      members: [
+        { id: 'u-me', name: 'Me', email: 'me@utm.my', role: 'owner', status: 'active' },
+        { id: 'u-2', name: 'Aina', email: 'aina@utm.my', role: 'member', status: 'active' },
+        { id: 'u-3', name: 'Wei', email: 'wei@utm.my', role: 'member', status: 'active' },
+        { id: 'u-4', name: 'Haziq', email: 'haziq@utm.my', role: 'member', status: 'active' }
+      ]
+    }
+  ]
+
+  // User starts at team size 4 -> only Quad Space matches by default
+  let teamSize = 4
+  let selectedWsId = ''
+  const defaultMatches = filterWorkspacesForTeamSize(workspaces, { teamSize, user })
+  assert.deepEqual(defaultMatches.map((w) => w.id), ['ws-4'])
+
+  // User toggles Show All and intentionally picks Duo Space (2 active members)
+  const allShown = filterWorkspacesForTeamSize(workspaces, { teamSize, user, showAll: true })
+  const duo = allShown.find((w) => w.id === 'ws-2')
+  assert.equal(duo.matchesTeamSize, false)
+  selectedWsId = duo.id
+  const syncedMembers = getActiveWorkspaceMembers(duo)
+  teamSize = countActiveWorkspaceMembers(duo)
+  assert.equal(teamSize, 2)
+  assert.deepEqual(syncedMembers.map((m) => m.name), ['Me', 'Aina'])
+
+  // Later, user manually bumps teamSize to 5 -> incompatible Duo Space selection is cleared
+  teamSize = 5
+  const selectedAfterChange = filterWorkspacesForTeamSize(workspaces, { teamSize, user, showAll: true })
+    .find((w) => w.id === selectedWsId)
+  if (!selectedAfterChange || selectedAfterChange.activeMemberCount !== teamSize) {
+    selectedWsId = ''
+  }
+  assert.equal(selectedWsId, '')
+  assert.equal(filterWorkspacesForTeamSize(workspaces, { teamSize, user }).length, 0)
 })

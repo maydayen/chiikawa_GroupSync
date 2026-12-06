@@ -1,10 +1,14 @@
 <script setup>
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useProjectStore } from '../../stores/project'
 import { useAuthStore } from '../../stores/auth'
 import { isDemoMode } from '../../services/supabase'
-import { canCreateProjectInWorkspace } from '../../stores/workspaceHierarchy'
+import {
+  countActiveWorkspaceMembers,
+  filterWorkspacesForTeamSize,
+  getActiveWorkspaceMembers
+} from '../../stores/workspaceHierarchy'
 import { normalizeEmail } from '../../stores/supabaseMaps'
 import { detectProjectMetadata } from '../../services/ilmuService'
 import { inferProjectMetadataFallback } from './setupMetadata'
@@ -74,13 +78,45 @@ const MAX_FILE_BYTES = 6 * 1024 * 1024
 const selectedWorkspaceId = ref('')
 const assignedWorkspaceMembers = ref([])
 const workspaceMode = ref('existing') // 'existing' | 'new'
+const showAllWorkspaces = ref(false)
+const syncNotice = ref('')
+let syncingFromWorkspace = false
 const newWorkspaceName = ref('')
 const newInviteDraft = ref('')
 const newWorkspaceInviteEmails = ref([])
 
 const authorizedWorkspaces = computed(() =>
-  (s.workspaceHierarchy || []).filter((w) => canCreateProjectInWorkspace(w, auth.user, { isDemoMode }))
+  filterWorkspacesForTeamSize(s.workspaceHierarchy || [], {
+    teamSize: teamSize.value,
+    user: auth.user,
+    isDemoMode,
+    showAll: true
+  })
 )
+
+const matchingWorkspaces = computed(() =>
+  filterWorkspacesForTeamSize(s.workspaceHierarchy || [], {
+    teamSize: teamSize.value,
+    user: auth.user,
+    isDemoMode,
+    showAll: false
+  })
+)
+
+const visibleWorkspaces = computed(() =>
+  showAllWorkspaces.value ? authorizedWorkspaces.value : matchingWorkspaces.value
+)
+
+watch(teamSize, (nextSize) => {
+  if (syncingFromWorkspace) return
+  syncNotice.value = ''
+  if (!selectedWorkspaceId.value) return
+  const selected = authorizedWorkspaces.value.find((w) => w.id === selectedWorkspaceId.value)
+  if (!selected || selected.activeMemberCount !== nextSize) {
+    selectedWorkspaceId.value = ''
+    assignedWorkspaceMembers.value = []
+  }
+})
 
 onMounted(async () => {
   if (!s.workspacesLoaded) {
@@ -126,11 +162,23 @@ function assignWorkspace(ws) {
   if (selectedWorkspaceId.value === ws.id) {
     selectedWorkspaceId.value = ''
     assignedWorkspaceMembers.value = []
+    syncNotice.value = ''
     return
   }
+  const activeMembers = getActiveWorkspaceMembers(ws)
+  const activeCount = countActiveWorkspaceMembers(ws)
   selectedWorkspaceId.value = ws.id
-  assignedWorkspaceMembers.value = (ws.members || []).map((m) => ({ ...m }))
-  teamSize.value = Math.max(1, Math.min(12, assignedWorkspaceMembers.value.length || teamSize.value))
+  assignedWorkspaceMembers.value = activeMembers.map((m) => ({ ...m }))
+
+  if (activeCount >= 1 && activeCount !== teamSize.value) {
+    const prev = teamSize.value
+    syncingFromWorkspace = true
+    teamSize.value = Math.max(1, Math.min(12, activeCount))
+    syncNotice.value = `Team size synced from ${prev} to ${teamSize.value} to match "${ws.name}" (${activeCount} active ${activeCount === 1 ? 'member' : 'members'}).`
+    nextTick(() => { syncingFromWorkspace = false })
+  } else {
+    syncNotice.value = ''
+  }
 }
 
 function toggleAssignedMember(member) {
@@ -152,20 +200,15 @@ function isMemberAssigned(member) {
 const hasDocument = computed(() => Boolean(fileName.value || pastedText.value.trim()))
 const canContinue = computed(() => hasDocument.value)
 const previewMembers = computed(() => {
-  if (assignedWorkspaceMembers.value.length) {
-    const base = assignedWorkspaceMembers.value.map((m, idx) => ({
+  // When an existing workspace is selected, show ONLY actual selected active
+  // workspace members — never pad with placeholder "Member N" entries.
+  if (selectedWorkspaceId.value && assignedWorkspaceMembers.value.length) {
+    return assignedWorkspaceMembers.value.map((m, idx) => ({
       name: m.name || m.email || `Member ${idx + 1}`,
       initials: m.initials || initialsForEmail(m.email || m.name),
       color: m.color || EXTRA_COLORS[idx % EXTRA_COLORS.length],
-      invited: m.status === 'invited'
+      invited: false
     }))
-    const n = Math.max(teamSize.value, base.length)
-    const rest = Array.from({ length: Math.max(0, n - base.length) }, (_, i) => ({
-      name: `Member ${base.length + i + 1}`,
-      initials: `M${base.length + i + 1}`,
-      color: EXTRA_COLORS[i % EXTRA_COLORS.length]
-    }))
-    return [...base, ...rest]
   }
 
   const known = [...realMembers.value]
@@ -334,8 +377,10 @@ async function continueToAnalysis() {
 
     if (mode.value === 'create') {
       const useExisting = workspaceMode.value === 'existing' && Boolean(selectedWorkspaceId.value)
-      if (workspaceMode.value === 'existing' && authorizedWorkspaces.value.length && !selectedWorkspaceId.value) {
-        error.value = 'Select an existing workspace below, or switch to "Create new workspace".'
+      if (workspaceMode.value === 'existing' && !selectedWorkspaceId.value) {
+        error.value = authorizedWorkspaces.value.length
+          ? 'Select an existing workspace below, or switch to "Create new workspace".'
+          : 'No existing workspace is selected. Click "Create a new workspace" to confirm creating one.'
         return
       }
       const participantKeys = useExisting
@@ -365,7 +410,7 @@ async function continueToAnalysis() {
         fileMimeType: fileMimeType.value,
         fileBase64: fileBase64.value,
         content: docContent,
-        teamSize: teamSize.value,
+        teamSize: useExisting ? assignedWorkspaceMembers.value.length : teamSize.value,
         assignedMembers: useExisting ? assignedWorkspaceMembers.value : [],
         enterSpace: true
       })
@@ -532,7 +577,7 @@ function skipSetup() {
             >{{ member.initials }}</span>
           </div>
           <span class="setup-preview-text">
-            {{ teamSize }} {{ teamSize === 1 ? 'person' : 'people' }} in this team
+            {{ selectedWorkspaceId ? assignedWorkspaceMembers.length : teamSize }} {{ (selectedWorkspaceId ? assignedWorkspaceMembers.length : teamSize) === 1 ? 'person' : 'people' }} in this team
             <template v-if="assignedWorkspaceMembers.length">
               · Assigned from workspace ({{ assignedWorkspaceMembers.map(m => m.name).join(', ') }})
             </template>
@@ -559,7 +604,7 @@ function skipSetup() {
               class="setup-ws-mode-tab"
               :class="{ active: workspaceMode === 'new' }"
               :aria-selected="workspaceMode === 'new'"
-              @click="workspaceMode = 'new'; selectedWorkspaceId = ''; assignedWorkspaceMembers = []"
+              @click="workspaceMode = 'new'; selectedWorkspaceId = ''; assignedWorkspaceMembers = []; syncNotice = ''"
             >
               <Icon name="Plus" :size="14" />
               <span>Create new workspace</span>
@@ -567,55 +612,92 @@ function skipSetup() {
           </div>
 
           <div v-if="workspaceMode === 'existing'" class="setup-ws-match-box">
-            <template v-if="authorizedWorkspaces.length">
-              <div class="setup-ws-match-head">
-                <strong>Choose an existing team workspace</strong>
-                <small>Reuses the workspace ID and existing active members — no duplicate workspace or extra invitations.</small>
+            <div class="setup-ws-match-head setup-ws-match-head-row">
+              <div>
+                <strong>
+                  {{ showAllWorkspaces ? `All existing workspaces (${authorizedWorkspaces.length})` : `Workspaces with ${teamSize} active ${teamSize === 1 ? 'member' : 'members'} (${matchingWorkspaces.length})` }}
+                </strong>
+                <small>Reuses the workspace ID and active members — no duplicate workspace or extra invitations.</small>
               </div>
-              <div class="setup-ws-cards">
-                <div
-                  v-for="ws in authorizedWorkspaces"
-                  :key="ws.id"
-                  class="setup-ws-card"
-                  :class="{ selected: selectedWorkspaceId === ws.id }"
-                >
-                  <div class="setup-ws-card-top">
-                    <div>
-                      <strong>{{ ws.name }}</strong>
-                      <span>
-                        {{ ws.members.length }} {{ ws.members.length === 1 ? 'member' : 'members' }}
-                        · {{ ws.projects.length }} {{ ws.projects.length === 1 ? 'project' : 'projects' }}
-                      </span>
-                    </div>
-                    <button
-                      type="button"
-                      class="setup-ws-select-btn"
-                      :class="{ active: selectedWorkspaceId === ws.id }"
-                      @click="assignWorkspace(ws)"
-                    >
-                      {{ selectedWorkspaceId === ws.id ? 'Selected' : 'Use workspace' }}
-                    </button>
+              <button
+                v-if="authorizedWorkspaces.length"
+                type="button"
+                class="setup-ws-showall-btn"
+                @click="showAllWorkspaces = !showAllWorkspaces"
+              >
+                {{ showAllWorkspaces ? `Match ${teamSize} only` : `Show all (${authorizedWorkspaces.length})` }}
+              </button>
+            </div>
+
+            <p v-if="syncNotice" class="setup-ws-sync-note" role="status">
+              <Icon name="Info" :size="13" />
+              <span>{{ syncNotice }}</span>
+            </p>
+
+            <div v-if="visibleWorkspaces.length" class="setup-ws-cards">
+              <div
+                v-for="ws in visibleWorkspaces"
+                :key="ws.id"
+                class="setup-ws-card"
+                :class="{ selected: selectedWorkspaceId === ws.id }"
+              >
+                <div class="setup-ws-card-top">
+                  <div>
+                    <strong>{{ ws.name }}</strong>
+                    <span>
+                      {{ ws.activeMemberCount }} active {{ ws.activeMemberCount === 1 ? 'member' : 'members' }}
+                      · {{ ws.projects.length }} {{ ws.projects.length === 1 ? 'project' : 'projects' }}
+                      <em v-if="!ws.matchesTeamSize" class="setup-ws-size-diff"> · differs from {{ teamSize }} selected</em>
+                    </span>
                   </div>
-                  <div class="setup-ws-members">
-                    <button
-                      v-for="m in ws.members"
-                      :key="m.email || m.id || m.name"
-                      type="button"
-                      class="setup-ws-member-chip"
-                      :class="{ picked: selectedWorkspaceId === ws.id && isMemberAssigned(m) }"
-                      :disabled="selectedWorkspaceId !== ws.id"
-                      @click="toggleAssignedMember(m)"
-                    >
-                      <span class="setup-ws-chip-dot" :style="{ background: m.color }">{{ m.initials }}</span>
-                      <span>{{ m.name }}</span>
-                    </button>
-                  </div>
+                  <button
+                    type="button"
+                    class="setup-ws-select-btn"
+                    :class="{ active: selectedWorkspaceId === ws.id }"
+                    @click="assignWorkspace(ws)"
+                  >
+                    {{ selectedWorkspaceId === ws.id ? 'Selected' : 'Use workspace' }}
+                  </button>
+                </div>
+                <div class="setup-ws-members">
+                  <button
+                    v-for="m in ws.activeMembers"
+                    :key="m.email || m.id || m.name"
+                    type="button"
+                    class="setup-ws-member-chip"
+                    :class="{ picked: selectedWorkspaceId === ws.id && isMemberAssigned(m) }"
+                    :disabled="selectedWorkspaceId !== ws.id"
+                    @click="toggleAssignedMember(m)"
+                  >
+                    <span class="setup-ws-chip-dot" :style="{ background: m.color }">{{ m.initials }}</span>
+                    <span>{{ m.name }}</span>
+                  </button>
                 </div>
               </div>
-            </template>
-            <p v-else class="setup-ws-empty-hint" style="margin: 0;">
-              You don't belong to any team workspace yet. Switch to <strong>Create new workspace</strong> to start one.
-            </p>
+            </div>
+
+            <div v-else class="setup-ws-empty-state">
+              <p class="setup-ws-empty-hint" style="margin: 0;">
+                No existing workspaces with {{ teamSize }} active members.
+              </p>
+              <div class="setup-ws-empty-actions">
+                <button
+                  type="button"
+                  class="setup-ws-select-btn"
+                  @click="workspaceMode = 'new'; selectedWorkspaceId = ''; assignedWorkspaceMembers = []; syncNotice = ''"
+                >
+                  Create a new workspace
+                </button>
+                <button
+                  v-if="authorizedWorkspaces.length"
+                  type="button"
+                  class="setup-ws-showall-btn"
+                  @click="showAllWorkspaces = true"
+                >
+                  View all existing workspaces ({{ authorizedWorkspaces.length }})
+                </button>
+              </div>
+            </div>
           </div>
 
           <div v-else class="setup-ws-match-box">

@@ -17,6 +17,82 @@ export const LEAVE_REQUEST_STATUS = Object.freeze({
   WITHDRAWN: 'withdrawn'
 })
 
+const INACTIVE_MEMBER_STATUSES = new Set(['invited', 'pending', 'removed', 'departed', 'left', 'revoked'])
+
+/**
+ * Return ONLY actual active workspace members (owner included; pending
+ * invitations, departed, and removed members excluded; members with pending
+ * leave requests remain active until their membership is officially revoked).
+ */
+export function getActiveWorkspaceMembers(workspace) {
+  if (!workspace || typeof workspace !== 'object') return []
+  const raw = Array.isArray(workspace.members) ? workspace.members : []
+  const seen = new Set()
+  const active = []
+
+  for (const m of raw) {
+    if (!m || typeof m !== 'object') continue
+    const status = String(m.status || 'active').trim().toLowerCase()
+    if (isWorkspacePendingStatus(status) || INACTIVE_MEMBER_STATUSES.has(status)) continue
+    const key = String(m.id || m.user_id || m.email || m.name || '').trim().toLowerCase()
+    if (!key || seen.has(key)) continue
+    seen.add(key)
+    active.push(m)
+  }
+
+  // Ensure workspace owner is counted even if ownerId was not duplicated in members array
+  const ownerId = String(workspace.ownerId || workspace.owner_id || '').trim()
+  if (ownerId && !active.some((m) => String(m.id || m.user_id || '').trim() === ownerId || m.role === 'owner')) {
+    active.unshift({
+      id: ownerId,
+      name: 'Owner',
+      email: '',
+      initials: 'OW',
+      color: '#25316D',
+      role: 'owner',
+      status: 'active'
+    })
+  }
+
+  return active
+}
+
+export function countActiveWorkspaceMembers(workspace) {
+  return getActiveWorkspaceMembers(workspace).length
+}
+
+/**
+ * Dynamically filter already-loaded workspaces by selected team size without
+ * making additional network/database requests.
+ * - Includes only workspaces the user is authorized to create projects in.
+ * - Counts actual active members (owner included; pending/departed/removed excluded).
+ * - When `showAll` is true, returns all authorized workspaces annotated with
+ *   `matchesTeamSize` so the UI can clearly highlight any count difference.
+ */
+export function filterWorkspacesForTeamSize(
+  workspaces = [],
+  { teamSize, user = null, isDemoMode = false, showAll = false } = {}
+) {
+  const targetSize = Math.max(1, Math.min(12, Number(teamSize) || 1))
+  const authorized = (Array.isArray(workspaces) ? workspaces : []).filter((ws) =>
+    canCreateProjectInWorkspace(ws, user, { isDemoMode })
+  )
+
+  const annotated = authorized.map((ws) => {
+    const activeMembers = getActiveWorkspaceMembers(ws)
+    const activeMemberCount = activeMembers.length
+    return {
+      ...ws,
+      activeMembers,
+      activeMemberCount,
+      matchesTeamSize: activeMemberCount === targetSize
+    }
+  })
+
+  if (showAll) return annotated
+  return annotated.filter((ws) => ws.matchesTeamSize)
+}
+
 /**
  * Determine whether the signed-in user is authorized to create a project inside
  * an existing workspace. Only owners or active members qualify (never pending

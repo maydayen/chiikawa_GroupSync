@@ -507,6 +507,62 @@
   margin-top: 2px;
 }
 
+.setup-ws-match-head-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.setup-ws-showall-btn {
+  border: none;
+  background: transparent;
+  color: #2563eb;
+  font-size: 12px;
+  font-weight: 600;
+  padding: 4px 6px;
+  border-radius: 6px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.setup-ws-showall-btn:hover {
+  background: rgba(37, 99, 235, 0.08);
+  text-decoration: underline;
+}
+
+.setup-ws-sync-note {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  padding: 7px 10px;
+  border-radius: 8px;
+  background: #eff6ff;
+  border: 1px solid #bfdbfe;
+  font-size: 12px;
+  color: #1e40af;
+}
+
+.setup-ws-size-diff {
+  font-style: normal;
+  font-weight: 600;
+  color: #b45309;
+}
+
+.setup-ws-empty-state {
+  display: grid;
+  gap: 10px;
+}
+
+.setup-ws-empty-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
 .setup-ws-cards {
   display: grid;
   gap: 8px;
