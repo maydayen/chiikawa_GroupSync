@@ -1,4 +1,4 @@
-/* Budget page — pastel glassmorphism, standard CSS */
+/* Budget page — standard workspace styling (fonts/colors unified with other pages) */
 :root {
   --bg-canvas: #F7F9FF;
   --surface-card: rgba(255, 255, 255, 0.86);
@@ -16,12 +16,15 @@
   --radius-control: 12px;
   --radius-pill: 999px;
   --shadow-ambient: 0 10px 28px rgba(67, 76, 230, 0.06);
-  --font-budget: 'Plus Jakarta Sans', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  /* Same font stack as .workspace-shell so Budget matches other pages exactly */
+  --font-budget: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
 }
 
 /* ===== Page shell ===== */
 .budget-page {
   font-family: var(--font-budget);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
   background: var(--bg-canvas);
   padding: 24px;
   border-radius: var(--radius-card);
@@ -31,7 +34,7 @@
 }
 
 /* Unified CTA & heading — matching Tasks design system */
-.budget-heading h1 { font-size: 1.5rem; color: #0f172a; }
+.budget-heading h1 { font-size: var(--title-size, 1.75rem); color: #0f172a; }
 .budget-btn-primary { background: #25316D; border-radius: 12px; }
 .budget-btn-primary:hover:not(:disabled) { background: #1e2859; }
 .budget-heading {
@@ -52,10 +55,14 @@
 }
 
 .budget-heading h1 {
-  color: var(--ink-primary);
-  font-weight: 800;
-  letter-spacing: -0.02em;
+  color: var(--title-color, #191D3A);
+  font-family: var(--title-font, 'Plus Jakarta Sans', 'Inter', system-ui, -apple-system, sans-serif);
+  font-size: var(--title-size, 1.75rem);
+  font-weight: var(--title-weight, 700);
+  line-height: var(--title-line, 1.2);
+  letter-spacing: var(--title-tracking, -0.02em);
   margin: 0 0 6px;
+  text-shadow: none;
 }
 
 .budget-heading h1 .accent {
@@ -242,9 +249,10 @@
 }
 
 .kpi-value {
+  font-family: var(--title-font, inherit);
   font-size: 1.35rem;
-  font-weight: 800;
-  letter-spacing: -0.02em;
+  font-weight: 700;
+  letter-spacing: var(--title-tracking, -0.02em);
   color: var(--ink-primary);
   display: inline-flex;
   align-items: center;
@@ -386,11 +394,15 @@
 }
 
 .log-header h2 {
-  color: var(--ink-primary);
-  font-size: 1rem;
-  font-weight: 800;
-  letter-spacing: -0.01em;
+  color: var(--title-color, var(--ink-primary));
+  font-family: var(--title-font, inherit);
+  font-size: 1.25rem;
+  font-weight: var(--title-weight, 700);
+  line-height: 1.2;
+  letter-spacing: var(--title-tracking, -0.01em);
   margin: 0 auto 0 0;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
 }
 
 .filter-pill {
@@ -524,11 +536,15 @@
 
 .donut-title {
   text-align: center;
-  font-size: 1rem;
-  font-weight: 800;
-  letter-spacing: -0.3px;
-  color: var(--ink-primary);
+  font-family: var(--title-font, inherit);
+  font-size: 1.25rem;
+  font-weight: var(--title-weight, 700);
+  line-height: 1.2;
+  letter-spacing: var(--title-tracking, -0.01em);
+  color: var(--title-color, var(--ink-primary));
   margin: 0 0 18px;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
 }
 
 .donut-body {
@@ -636,7 +652,7 @@
 .donut-center-value {
   font-family: var(--font-budget);
   font-size: 15px;
-  font-weight: 800;
+  font-weight: 700;
   fill: var(--ink-primary);
 }
 
