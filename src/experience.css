@@ -304,6 +304,32 @@ input,textarea,select{transition:box-shadow .18s var(--ease),border-color .18s v
   font-weight: 700;
 }
 
+/* Assignee badge pinned to the bottom-left of each schedule block */
+.calendar-event .member-pill.event-owner-badge {
+  position: absolute;
+  left: 5px;
+  bottom: 3px;
+  z-index: 1;
+  min-width: 22px;
+  height: 17px;
+  font-size: 10px;
+  padding: 0 5px;
+  border: 1.5px solid rgba(255, 255, 255, 0.85);
+  box-shadow: 0 1px 3px rgba(15, 30, 55, 0.22);
+}
+/* Keep the time row clear of the badge on short blocks */
+.calendar-event .event-meta-row {
+  padding-bottom: 14px;
+}
+.calendar-event.compact .event-meta-row {
+  padding-bottom: 0;
+}
+.calendar-event.compact .member-pill.event-owner-badge {
+  min-width: 18px;
+  height: 15px;
+  font-size: 9px;
+}
+
 /* Agenda + month view pills keep colored bg with white text */
 .agenda-item .member-pill,
 .month-event .member-pill {

@@ -22,8 +22,23 @@ const hours=Array.from({length:15},(_,i)=>i+7),weekdays=['Mon','Tue','Wed','Thu'
 /* ===== Block color customization & owner initials ===== */
 const BLOCK_COLORS=['#7DA6F0','#9FD682','#FF93A5','#C5B4E3','#63CCC9','#FFE169','#F0A868','#B0BFE8']
 function memberForEvent(e){
- const name=e.owner||e.createdBy||''
- return project.members.find(m=>m.name===name)||{initials:(name||'?').slice(0,2).toUpperCase(),color:'#7DA6F0'}
+ const name=e.owner||e.createdBy||aiBlockOwner(e)
+ if(name)return project.members.find(m=>m.name===name)||{initials:(name||'?').slice(0,2).toUpperCase(),color:'#7DA6F0'}
+ // AI task blocks saved before owner was tracked: resolve via the linked task
+ const task=e.sourceTaskId?project.projectTasks.find(t=>String(t.id)===String(e.sourceTaskId)):null
+ const byTitle=(e.note||'').startsWith('[AI]')
+   ?project.projectTasks.find(t=>String(t.title||'').trim().toLowerCase()===String(e.title||'').trim().toLowerCase())
+   :null
+ const resolved=task||byTitle
+ if(resolved?.owner)return project.members.find(m=>m.name===resolved.owner)||{initials:resolved.owner.slice(0,2).toUpperCase(),color:'#7DA6F0'}
+ return {initials:'?',color:'#7DA6F0'}
+}
+// AI planner blocks carry the assignee in the note ("[AI] Recommended by AI · Owner · ...")
+// which survives the DB round-trip when the owner field itself does not.
+function aiBlockOwner(e){
+ if(!(e.note||'').startsWith('[AI]'))return ''
+ const parts=String(e.note).split('·').map(p=>p.trim())
+ return (parts[1]&&parts[1]!=='You')?parts[1]:''
 }
 function blockColor(e){
  if(e.color)return e.color
@@ -31,7 +46,7 @@ function blockColor(e){
  return m.color||'#DCE5F8'
 }
 
-/* ===== Team tasks as schedule blocks (from project tasks — all statuses: to do, in progress, review) ===== */
+/* ===== Task blocks on the calendar come only from Task Distribution AI blocks ===== */
 const currentUserName=computed(()=>{
  if(!auth.isSignedIn)return project.displayName||'You'
  // Resolve the signed-in user to their project member name via id or email,
@@ -39,43 +54,44 @@ const currentUserName=computed(()=>{
  const me=project.members.find(m=>(m.id&&m.id===auth.user?.id)||(m.email&&m.email.toLowerCase()===(auth.user?.email||'').toLowerCase()))
  return me?.name||auth.displayName||auth.user?.email||'Signed in'
 })
-const teamTaskBlocks=computed(()=>{
- return project.projectTasks
-  .filter(t=>!calendar.hasLinkedTaskEvent(project.selected,t.id))
-  .map(t=>{
-   const member=project.members.find(m=>m.name===t.owner)||{initials:(t.owner||'YOU').slice(0,2).toUpperCase(),color:'#7DA6F0'}
-   return {
-    id:`team-task-${t.id}`,
-    sourceTaskId:String(t.id),
-    project:project.selected,
-    title:t.title,
-    date:t.due||project.today,
-    start:'09:00',
-    end:'10:00',
-    kind:'team-tasks',
-    location:'',
-    note:`Assigned to ${t.owner} · ${t.status} · ${t.priority} priority`,
-    owner:t.owner,
-    status:t.status,
-    initials:member.initials,
-    memberColor:member.color
-   }
-  })
-})
+// AI planner work blocks: the note marker survives DB round-trips
+// ('[AI] Recommended by AI · Owner · ...' — the bracket prefix may be stripped)
+function isAiWorkBlock(e){
+ const n=String(e.note||'')
+ return n.startsWith('[AI]')||n.includes('Recommended by AI')
+}
 function isPersonalVisible(e){
- // Regular personal events: unchanged
+ // Regular personal events: visible when they have no owner or belong to the current user
  const owner=String(e.owner||e.createdBy||'').toLowerCase()
  const me=currentUserName.value.toLowerCase()
  if(!owner)return true
  if(me&&(owner===me||me.includes(owner)))return true
  return owner==='you'
 }
+// Resolve who a task work block belongs to (AI blocks keep the owner in the note)
+function taskBlockOwner(e){
+ const direct=String(e.owner||'').trim()
+ if(direct)return direct
+ if(isAiWorkBlock(e)){
+  const parts=String(e.note).split('·').map(p=>p.trim())
+  if(parts[1]&&parts[1]!=='You')return parts[1]
+ }
+ const task=e.sourceTaskId
+   ?project.projectTasks.find(t=>String(t.id)===String(e.sourceTaskId))
+   :project.projectTasks.find(t=>String(t.title||'').trim().toLowerCase()===String(e.title||'').trim().toLowerCase())
+ return task?.owner||''
+}
+function isTaskMine(e){
+ const owner=taskBlockOwner(e)
+ if(!owner)return true
+ const me=currentUserName.value.toLowerCase()
+ return owner.toLowerCase()==='you'||(me&&(owner.toLowerCase()===me||me.includes(owner.toLowerCase())))
+}
 function isTaskVisible(e){
- // AI-distributed team task blocks:
- // Personal = only the CURRENT USER's tasks (all statuses: to do, in progress, review)
- // Team tasks = ALL members' tasks regardless of who owns them
- const mine=isPersonalVisible(e)
- const showMine=filters.value.includes('personal')&&mine
+ // Task work blocks (AI blocks + team-task blocks):
+ // Personal filter = only the CURRENT USER's tasks (all statuses)
+ // Team tasks filter = ALL members' tasks, to review the whole team's load
+ const showMine=filters.value.includes('personal')&&isTaskMine(e)
  const showAll=filters.value.includes('team-tasks')
  return showMine||showAll
 }
@@ -104,12 +120,12 @@ const rangeStart=computed(()=>weekStart(selected.value))
 const days=computed(()=>mode.value==='Day'?[selected.value]:Array.from({length:7},(_,i)=>shiftDay(rangeStart.value,i)))
 const monthDays=computed(()=>{const first=selected.value.slice(0,7)+'-01',start=weekStart(first);return Array.from({length:42},(_,i)=>shiftDay(start,i))})
 function visibleTeamTaskBlocks(){
- if(!filters.value.includes('team-tasks')&&!filters.value.includes('personal'))return []
- return teamTaskBlocks.value.filter(b=>isTaskVisible(b))
+ return []
 }
 const events=computed(()=>calendar.events.filter(e=>{
  if(e.project!==project.selected)return false
- if(e.kind==='team-tasks')return isTaskVisible(e)
+ // AI task work blocks follow the Personal/Team tasks filters, not the personal-owner rule
+ if(e.kind==='personal'&&isAiWorkBlock(e))return isTaskVisible(e)
  return filters.value.includes(e.kind)&&isPersonalVisible(e)
 }))
 const monthTitle=computed(()=>parseDay(selected.value).toLocaleDateString('en',{month:'long',year:'numeric',timeZone:'UTC'}))
@@ -197,7 +213,7 @@ function pickDay(day){selected.value=day;if(mode.value==='Month')mode.value='Day
   </template>
   <div class="day-agenda"><h3>{{label(selected,{weekday:'short',month:'short',day:'numeric'})}}</h3><button v-for="event in agenda" :key="event.id" class="agenda-item" :class="event.kind" @click="openEvent(event)"><strong>{{event.title}}</strong><span v-if="event.kind==='team-tasks'" class="member-pill" :style="{background:event.memberColor}" :title="`Assigned to ${event.owner}`">{{event.initials}}</span><em v-if="event.status==='pending'" class="pending-badge">Pending</em><span>{{event.start}} – {{event.end}}</span><small v-if="event.status==='pending'" class="pending-badge">Pending — respond below</small></button><p v-if="!agenda.length">A little breathing room.<br>No events for this day.</p></div><p class="calendar-demo">Demo calendar · MYT (UTC+8)<br>Events reset when you reload.</p></aside>
   <div class="calendar-main schedule-view"><header class="calendar-toolbar"><div class="toolbar-group toolbar-left"><button class="button secondary today-button" @click="selected=project.today">Today</button><button class="icon-button" aria-label="Previous period" @click="navigate(-1)">‹</button><button class="icon-button" aria-label="Next period" @click="navigate(1)">›</button><h2>{{rangeTitle}}</h2></div><div class="toolbar-group toolbar-right"><div class="view-switcher" role="tablist"><button type="button" :class="{active:scheduleView==='events'}" @click="scheduleView='events'"><Icon name="Calendar" :size="16"/>Events</button><button type="button" :class="{active:scheduleView==='team'}" @click="scheduleView='team'"><Icon name="Users" :size="16"/>Team availability</button></div><div v-show="mode!=='Month'" class="timeframe-switcher" role="tablist" aria-label="Timeframe"><button type="button" :class="{active:timeframe==='day'}" @click="setTimeframe('day')" title="7 AM – 9 PM"><Icon name="Sun" :size="15"/>Daytime</button><button type="button" :class="{active:timeframe==='full'}" @click="setTimeframe('full')" title="12 AM – 12 AM"><Icon name="Moon" :size="15"/>Full 24h</button></div><label class="calendar-view"><span class="sr-only">Calendar view</span><select v-model="mode"><option>Day</option><option>Week</option><option>Month</option></select></label></div></header>
-  <div class="calendar-scroll" v-if="mode!=='Month'"><div class="time-calendar" :class="{'single-day':mode==='Day'}"><div class="week-header" :style="{'--days':days.length}"><span class="time-zone">MYT</span><button v-for="day in days" :key="day" :class="{current:day===project.today}" @click="selected=day;mode='Day'"><span>{{label(day,{weekday:'short'})}}</span><strong>{{Number(day.slice(-2))}}</strong></button></div><div class="week-body" :style="{'--days':days.length}"><div class="time-labels"><span v-for="hour in gridHours">{{hour===0?'12 AM':hour===12?'12 PM':hour>12?(hour-12)+' PM':hour+' AM'}}</span></div><div class="calendar-day" v-for="day in days" :key="day"><div v-for="hour in gridHours" :key="'g'+hour" class="half-hour-guide" :style="{top:(hour-gridStart)*GRID_ROW+32+'px'}"></div><template v-if="scheduleView==='team'"><button v-for="block in teamBlocksByDay[day]" :key="day+'-'+block.startHour" class="team-block" :class="[teamSlotClass(block),{'compact-block':blockCompact(block)},{'mid-block':blockMid(block)}]" :style="blockStyle(block)" :aria-label="teamSlotLabel(block)" @click="openTeamSlot(block,day)"><strong class="team-block-title">{{ block.members.length }}/{{ project.members.length||1 }} Free<template v-if="!block.members.length"> · Unavailable</template></strong><span class="team-block-time" :class="{'inline-time':blockMid(block)}">{{ fmtRange(block) }}</span><span class="team-slot-initials" v-if="!blockCompact(block)"><i v-for="m in block.members" :key="m.id||m.name">{{ m.initials }}</i></span></button></template><template v-else><button v-for="hour in gridHours" class="time-slot" :aria-label="`Create event on ${day} at ${hour}:00`" @click="openEvent(null,day,hour)"><span class="slot-plus">+</span></button></template><template v-if="scheduleView==='events'"><button v-for="event in placed(day)" :key="event.id" class="calendar-event" :class="[event.kind,{compact:minutes(event.end)-minutes(event.start)<=30},{pending:event.status==='pending'},{'dragging':drag&&drag.event===event&&drag.moved}]" :title="`${event.title} · ${event.start}–${event.end}`" :style="eventStyle(event)" :aria-label="`${event.title}, ${event.date}, ${event.start} to ${event.end}. Edit event`" @pointerdown="startEventDrag(event,'move',$event)" @click="e=>{if(Date.now()<suppressClickUntil)return;openEvent(event)}"><strong>{{event.title}}</strong><span class="event-meta-row">{{event.start}} – {{event.end}}<span class="member-pill" :style="{background:event.kind==='team-tasks'?event.memberColor:'rgba(255,255,255,0.35)'}" :title="event.kind==='team-tasks'?`Assigned to ${event.owner}`:memberForEvent(event).name">{{event.kind==='team-tasks'?event.initials:memberForEvent(event).initials}}</span></span><small v-if="minutes(event.end)-minutes(event.start)>=60 && event.location">{{event.location}}</small><i class="resize-handle" aria-hidden="true" @pointerdown.stop="startEventDrag(event,'resize',$event)" @click.stop></i></button></template><div v-if="drag&&drag.moved&&day===drag.endDate" class="drag-ghost" :class="drag.event.kind" :style="{top:(gridTop(minutes(drag.endStart))+2)+'px',height:Math.max(24,(minutes(drag.endEnd)-minutes(drag.endStart))/60*GRID_ROW-4)+'px',left:'3px',right:'3px'}"><strong>{{drag.event.title}}</strong><span>{{drag.endStart}} – {{drag.endEnd}}</span></div></div></div></div></div>
+  <div class="calendar-scroll" v-if="mode!=='Month'"><div class="time-calendar" :class="{'single-day':mode==='Day'}"><div class="week-header" :style="{'--days':days.length}"><span class="time-zone">MYT</span><button v-for="day in days" :key="day" :class="{current:day===project.today}" @click="selected=day;mode='Day'"><span>{{label(day,{weekday:'short'})}}</span><strong>{{Number(day.slice(-2))}}</strong></button></div><div class="week-body" :style="{'--days':days.length}"><div class="time-labels"><span v-for="hour in gridHours">{{hour===0?'12 AM':hour===12?'12 PM':hour>12?(hour-12)+' PM':hour+' AM'}}</span></div><div class="calendar-day" v-for="day in days" :key="day"><div v-for="hour in gridHours" :key="'g'+hour" class="half-hour-guide" :style="{top:(hour-gridStart)*GRID_ROW+32+'px'}"></div><template v-if="scheduleView==='team'"><button v-for="block in teamBlocksByDay[day]" :key="day+'-'+block.startHour" class="team-block" :class="[teamSlotClass(block),{'compact-block':blockCompact(block)},{'mid-block':blockMid(block)}]" :style="blockStyle(block)" :aria-label="teamSlotLabel(block)" @click="openTeamSlot(block,day)"><strong class="team-block-title">{{ block.members.length }}/{{ project.members.length||1 }} Free<template v-if="!block.members.length"> · Unavailable</template></strong><span class="team-block-time" :class="{'inline-time':blockMid(block)}">{{ fmtRange(block) }}</span><span class="team-slot-initials" v-if="!blockCompact(block)"><i v-for="m in block.members" :key="m.id||m.name">{{ m.initials }}</i></span></button></template><template v-else><button v-for="hour in gridHours" class="time-slot" :aria-label="`Create event on ${day} at ${hour}:00`" @click="openEvent(null,day,hour)"><span class="slot-plus">+</span></button></template><template v-if="scheduleView==='events'"><button v-for="event in placed(day)" :key="event.id" class="calendar-event" :class="[event.kind,{compact:minutes(event.end)-minutes(event.start)<=30},{pending:event.status==='pending'},{'dragging':drag&&drag.event===event&&drag.moved}]" :title="`${event.title} · ${event.start}–${event.end}`" :style="eventStyle(event)" :aria-label="`${event.title}, ${event.date}, ${event.start} to ${event.end}. Edit event`" @pointerdown="startEventDrag(event,'move',$event)" @click="e=>{if(Date.now()<suppressClickUntil)return;openEvent(event)}"><strong>{{event.title}}</strong><span class="event-meta-row">{{event.start}} – {{event.end}}</span><span class="member-pill event-owner-badge" :style="{background:event.kind==='team-tasks'?event.memberColor:memberForEvent(event).color}" :title="event.kind==='team-tasks'?`Assigned to ${event.owner}`:memberForEvent(event).name">{{event.kind==='team-tasks'?event.initials:memberForEvent(event).initials}}</span><small v-if="minutes(event.end)-minutes(event.start)>=60 && event.location">{{event.location}}</small><i class="resize-handle" aria-hidden="true" @pointerdown.stop="startEventDrag(event,'resize',$event)" @click.stop></i></button></template><div v-if="drag&&drag.moved&&day===drag.endDate" class="drag-ghost" :class="drag.event.kind" :style="{top:(gridTop(minutes(drag.endStart))+2)+'px',height:Math.max(24,(minutes(drag.endEnd)-minutes(drag.endStart))/60*GRID_ROW-4)+'px',left:'3px',right:'3px'}"><strong>{{drag.event.title}}</strong><span>{{drag.endStart}} – {{drag.endEnd}}</span></div></div></div></div></div>
   <div v-else class="month-calendar"><div class="month-weekday" v-for="day in weekdays">{{day}}</div><div v-for="day in monthDays" :key="day" class="month-cell" :class="{outside:day.slice(0,7)!==selected.slice(0,7)}"><button class="month-date" :class="{current:day===project.today}" :aria-label="`View ${day}`" @click="pickDay(day)">{{Number(day.slice(-2))}}</button><button v-for="event in dayEvents(day).slice(0,3)" :key="event.id" class="month-event" :class="event.kind" @click="openEvent(event)">{{event.start}} {{event.title}}</button><button v-if="dayEvents(day).length>3" class="more-events" @click="pickDay(day)">+{{dayEvents(day).length-3}} more</button><button class="month-add" :aria-label="`Create event on ${day}`" @click="openEvent(null,day)">+</button></div></div>
  </div></section>
  <p class="calendar-footnote">Click a time to create an event, or an existing event to edit it. This calendar is local demo data; Google Calendar is not connected.</p>
