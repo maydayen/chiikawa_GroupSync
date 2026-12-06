@@ -14,6 +14,7 @@ import { useGdocsStore } from './stores/gdocs'
 import { useAskSyncyStore } from './stores/askSyncy'
 import { useAuthStore } from './stores/auth'
 import { useThemeStore } from './stores/theme'
+import { getWorkspacePermissions, isWorkspacePendingStatus } from './stores/workspacePermissions'
 import { renderMarkdown } from './utils/markdown'
 import Icon from './components/Icon.vue'
 import Otter from './components/Otter.vue'
@@ -307,6 +308,9 @@ const workspaceModalOpen = ref(false)
 const selectedWorkspaceId = ref('')
 const workspaceInviteEmail = ref('')
 const workspaceInviting = ref(false)
+const workspaceActionBusy = ref(false)
+const renamingWorkspace = ref(false)
+const renameWorkspaceDraft = ref('')
 const newWorkspaceName = ref('')
 
 const joinedWorkspaces = computed(() => store.joinedWorkspaces)
@@ -329,6 +333,13 @@ const hiddenWorkspaceCount = computed(() => Math.max(0, joinedWorkspaces.value.l
 const activeTeamWorkspace = computed(() => {
   const list = joinedWorkspaces.value
   return list.find((w) => w.id === selectedWorkspaceId.value) || list[0] || null
+})
+const activeWsPerms = computed(() =>
+  getWorkspacePermissions(activeTeamWorkspace.value, auth.user, { isDemoMode })
+)
+const canSwitchActiveTeamProject = computed(() => {
+  const pid = activeTeamWorkspace.value?.linkedProjectId
+  return Boolean(pid && pid !== store.selected && store.projects.some((p) => p.id === pid))
 })
 
 const sidebarWidth = ref(loadSavedWidth())
@@ -473,9 +484,24 @@ async function confirmDelete() {
   await store.deleteProject(store.selected)
 }
 
-async function openWorkspaceManager(targetWorkspaceId = '') {
-  await store.loadTeamWorkspaces()
+function selectWorkspaceInModal(wsId) {
+  selectedWorkspaceId.value = wsId
+  renamingWorkspace.value = false
+  renameWorkspaceDraft.value = ''
+  store.ensureWorkspaceMembersLoaded(wsId)
+}
+
+function openWorkspaceManager(targetWorkspaceId = '') {
   const explicitId = typeof targetWorkspaceId === 'string' ? targetWorkspaceId : ''
+  renamingWorkspace.value = false
+  renameWorkspaceDraft.value = ''
+
+  // Seed immediately from already-loaded store state if teamWorkspaces is not populated yet.
+  if (!joinedWorkspaces.value.length && !isDemoMode) {
+    store.seedWorkspacesFromStore()
+  }
+
+  // Provide immediate visual feedback: open the modal synchronously without waiting on Supabase.
   if (explicitId && joinedWorkspaces.value.some((w) => w.id === explicitId)) {
     selectedWorkspaceId.value = explicitId
   } else {
@@ -487,22 +513,39 @@ async function openWorkspaceManager(targetWorkspaceId = '') {
     }
   }
   workspaceModalOpen.value = true
+
+  // Reuse fresh user-isolated cache with zero DB queries, or refresh asynchronously in the background.
+  store.loadTeamWorkspaces({ activeWorkspaceId: selectedWorkspaceId.value }).then(() => {
+    if (explicitId && joinedWorkspaces.value.some((w) => w.id === explicitId)) {
+      selectedWorkspaceId.value = explicitId
+    } else if (!joinedWorkspaces.value.some((w) => w.id === selectedWorkspaceId.value)) {
+      selectedWorkspaceId.value = joinedWorkspaces.value[0]?.id || ''
+    }
+    if (selectedWorkspaceId.value) {
+      store.ensureWorkspaceMembersLoaded(selectedWorkspaceId.value)
+    }
+  })
 }
 
 async function createNewWorkspace() {
   const clean = newWorkspaceName.value.trim()
-  if (!clean) return
-  const ws = await store.createTeamWorkspace({ name: clean })
-  if (ws) {
-    selectedWorkspaceId.value = ws.id
-    newWorkspaceName.value = ''
+  if (!clean || workspaceActionBusy.value) return
+  workspaceActionBusy.value = true
+  try {
+    const ws = await store.createTeamWorkspace({ name: clean })
+    if (ws) {
+      selectedWorkspaceId.value = ws.id
+      newWorkspaceName.value = ''
+    }
+  } finally {
+    workspaceActionBusy.value = false
   }
 }
 
 async function invitePersonToWorkspace() {
   const ws = activeTeamWorkspace.value
   const email = workspaceInviteEmail.value.trim()
-  if (!ws || !email || workspaceInviting.value) return
+  if (!ws || !email || workspaceInviting.value || !activeWsPerms.value.canInvite) return
   workspaceInviting.value = true
   try {
     const ok = await store.inviteToWorkspace({ workspaceId: ws.id, email })
@@ -512,21 +555,85 @@ async function invitePersonToWorkspace() {
   }
 }
 
+function startRenameWorkspace() {
+  if (!activeTeamWorkspace.value || !activeWsPerms.value.canRenameWorkspace) return
+  renameWorkspaceDraft.value = activeTeamWorkspace.value.name || ''
+  renamingWorkspace.value = true
+}
+
+function cancelRenameWorkspace() {
+  renamingWorkspace.value = false
+  renameWorkspaceDraft.value = ''
+}
+
+async function submitRenameWorkspace() {
+  const ws = activeTeamWorkspace.value
+  const clean = renameWorkspaceDraft.value.trim()
+  if (!ws || !clean || workspaceActionBusy.value || !activeWsPerms.value.canRenameWorkspace) return
+  workspaceActionBusy.value = true
+  try {
+    const ok = await store.renameTeamWorkspace({ workspaceId: ws.id, name: clean })
+    if (ok) {
+      renamingWorkspace.value = false
+      renameWorkspaceDraft.value = ''
+    }
+  } finally {
+    workspaceActionBusy.value = false
+  }
+}
+
 async function confirmDeleteTeam(ws) {
-  if (!ws) return
+  if (!ws || workspaceActionBusy.value || !activeWsPerms.value.canDeleteWorkspace) return
   if (!window.confirm(`Delete team "${ws.name}"? All members and pending invitations in this team will be removed.`)) return
-  const ok = await store.deleteTeamWorkspace(ws.id)
-  if (ok) {
-    selectedWorkspaceId.value = joinedWorkspaces.value[0]?.id || ''
+  workspaceActionBusy.value = true
+  try {
+    const ok = await store.deleteTeamWorkspace(ws.id)
+    if (ok) {
+      selectedWorkspaceId.value = joinedWorkspaces.value[0]?.id || ''
+    }
+  } finally {
+    workspaceActionBusy.value = false
   }
 }
 
 async function confirmRemoveMember(member) {
   const ws = activeTeamWorkspace.value
-  if (!ws || !member) return
-  if (!window.confirm(`Remove ${member.name} (${member.email || 'member'}) from "${ws.name}"?`)) return
-  const ok = await store.removeWorkspaceMember({ workspaceId: ws.id, memberKey: member.email || member.id })
-  if (ok) store.notify(`Removed ${member.name} from "${ws.name}".`)
+  if (!ws || !member || workspaceActionBusy.value || !activeWsPerms.value.canRemoveTarget(member)) return
+  const isPending = isWorkspacePendingStatus(member.status)
+  const promptMsg = isPending
+    ? `Cancel the pending invitation for ${member.email || member.name} to "${ws.name}"?`
+    : `Remove ${member.name} (${member.email || 'member'}) from "${ws.name}"? Their historical tasks, contributions, and financial records will be preserved.`
+  if (!window.confirm(promptMsg)) return
+  workspaceActionBusy.value = true
+  try {
+    await store.removeWorkspaceMember({ workspaceId: ws.id, memberKey: member.email || member.id || member.rowId })
+  } finally {
+    workspaceActionBusy.value = false
+  }
+}
+
+async function confirmLeaveWorkspace(ws) {
+  if (!ws || workspaceActionBusy.value || !activeWsPerms.value.canLeaveWorkspace) return
+  const okConfirm = window.confirm(
+    `Leave "${ws.name}"? You will lose access to this workspace, while your historical tasks, contributions, and financial records will be preserved.`
+  )
+  if (!okConfirm) return
+  workspaceActionBusy.value = true
+  try {
+    const ok = await store.leaveTeamWorkspace(ws.id)
+    if (ok) {
+      selectedWorkspaceId.value = joinedWorkspaces.value[0]?.id || ''
+      if (!joinedWorkspaces.value.length) workspaceModalOpen.value = false
+    }
+  } finally {
+    workspaceActionBusy.value = false
+  }
+}
+
+function switchToLinkedWorkspaceProject(ws) {
+  if (!ws?.linkedProjectId) return
+  workspaceModalOpen.value = false
+  switchProjectById(ws.linkedProjectId)
 }
 
 // Signed-in users load ONLY their authorized shared workspace on mount, login, or account switch.
@@ -874,9 +981,18 @@ async function leave() {
       </header>
 
       <main id="main" tabindex="-1">
-        <RouterView v-slot="{ Component }">
+        <div v-if="store.switchingProject" class="workspace-switch-skeleton" role="status" aria-live="polite" aria-label="Loading workspace">
+          <div class="ws-skel-bar ws-skel-title"></div>
+          <div class="ws-skel-grid">
+            <div class="ws-skel-card"></div>
+            <div class="ws-skel-card"></div>
+            <div class="ws-skel-card"></div>
+          </div>
+          <div class="ws-skel-card ws-skel-wide"></div>
+        </div>
+        <RouterView v-else v-slot="{ Component }">
           <Transition name="page" mode="out-in">
-            <div class="route-surface" :key="route.path + '|' + store.selected">
+            <div class="route-surface" :key="route.path">
               <component :is="Component" />
             </div>
           </Transition>
@@ -1196,18 +1312,22 @@ async function leave() {
         <div class="ws-modal-grid">
           <div class="ws-list-col">
             <form class="ws-create-form" @submit.prevent="createNewWorkspace">
-              <input v-model="newWorkspaceName" type="text" placeholder="New workspace name…" aria-label="New workspace name" maxlength="50" />
-              <button type="submit" class="button secondary" :disabled="!newWorkspaceName.trim()">Create</button>
+              <input v-model="newWorkspaceName" type="text" placeholder="New workspace name…" aria-label="New workspace name" maxlength="50" :disabled="workspaceActionBusy" />
+              <button type="submit" class="button secondary" :disabled="workspaceActionBusy || !newWorkspaceName.trim()">Create</button>
             </form>
 
             <div class="ws-list">
+              <div v-if="store.loadingWorkspaces && !joinedWorkspaces.length" class="ws-list-skeleton" aria-busy="true">
+                <div class="ws-skel-bar"></div>
+                <div class="ws-skel-bar"></div>
+              </div>
               <button
                 v-for="ws in joinedWorkspaces"
                 :key="ws.id"
                 type="button"
                 class="ws-list-item"
                 :class="{ active: activeTeamWorkspace?.id === ws.id }"
-                @click="selectedWorkspaceId = ws.id"
+                @click="selectWorkspaceInModal(ws.id)"
               >
                 <div class="ws-item-top">
                   <strong>{{ ws.name }}</strong>
@@ -1225,15 +1345,49 @@ async function leave() {
           <div v-if="activeTeamWorkspace" class="ws-detail-col">
             <div class="ws-detail-head">
               <div>
-                <h3>{{ activeTeamWorkspace.name }}</h3>
+                <form v-if="renamingWorkspace && activeWsPerms.canRenameWorkspace" class="ws-rename-form" @submit.prevent="submitRenameWorkspace">
+                  <input
+                    v-model="renameWorkspaceDraft"
+                    type="text"
+                    maxlength="50"
+                    required
+                    aria-label="Workspace name"
+                    :disabled="workspaceActionBusy"
+                  />
+                  <button type="submit" class="ws-confirm-btn" :disabled="workspaceActionBusy || !renameWorkspaceDraft.trim()">Save</button>
+                  <button type="button" class="ws-rename-cancel-btn" :disabled="workspaceActionBusy" @click="cancelRenameWorkspace">Cancel</button>
+                </form>
+                <div v-else class="ws-title-row">
+                  <h3>{{ activeTeamWorkspace.name }}</h3>
+                  <button
+                    v-if="activeTeamWorkspace.source === 'workspace' && activeWsPerms.canRenameWorkspace"
+                    type="button"
+                    class="ws-rename-btn"
+                    :disabled="workspaceActionBusy"
+                    aria-label="Rename workspace"
+                    @click="startRenameWorkspace"
+                  >
+                    <Icon name="Pencil" :size="12" />
+                    <span>Rename</span>
+                  </button>
+                </div>
                 <span>{{ activeTeamWorkspace.members.length }} {{ activeTeamWorkspace.members.length === 1 ? 'person' : 'people' }} in this workspace</span>
               </div>
               <div class="ws-detail-actions">
                 <span class="ws-source-tag">{{ activeTeamWorkspace.source === 'project' ? 'Joined Project' : 'Team Workspace' }}</span>
                 <button
-                  v-if="activeTeamWorkspace.source === 'workspace' && (!activeTeamWorkspace.ownerId || activeTeamWorkspace.ownerId === auth.user?.id)"
+                  v-if="canSwitchActiveTeamProject"
+                  type="button"
+                  class="ws-confirm-btn"
+                  @click="switchToLinkedWorkspaceProject(activeTeamWorkspace)"
+                >
+                  Open project
+                </button>
+                <button
+                  v-if="activeTeamWorkspace.source === 'workspace' && activeWsPerms.canDeleteWorkspace"
                   type="button"
                   class="ws-delete-team-btn"
+                  :disabled="workspaceActionBusy"
                   @click="confirmDeleteTeam(activeTeamWorkspace)"
                 >
                   <Icon name="Trash2" :size="13" />
@@ -1242,22 +1396,33 @@ async function leave() {
               </div>
             </div>
 
-            <form class="ws-invite-box" @submit.prevent="invitePersonToWorkspace">
+            <form v-if="activeWsPerms.canInvite" class="ws-invite-box" @submit.prevent="invitePersonToWorkspace">
               <input
                 v-model="workspaceInviteEmail"
                 type="email"
                 required
                 placeholder="Invite person by email (e.g. teammate@gmail.com)"
                 aria-label="Invite email to workspace"
+                :disabled="workspaceInviting || workspaceActionBusy"
               />
-              <button type="submit" class="button primary" :disabled="workspaceInviting || !workspaceInviteEmail.trim()">
+              <button type="submit" class="button primary" :disabled="workspaceInviting || workspaceActionBusy || !workspaceInviteEmail.trim()">
                 <Icon name="UserPlus" :size="14" />
                 <span>{{ workspaceInviting ? 'Inviting…' : 'Invite to workspace' }}</span>
               </button>
             </form>
 
             <div class="ws-member-rows">
-              <div v-for="m in activeTeamWorkspace.members" :key="m.email || m.id || m.name" class="ws-member-row">
+              <div
+                v-if="store.loadingWorkspaceMemberIds[activeTeamWorkspace.id] && !activeTeamWorkspace.membersHydrated"
+                class="ws-members-skeleton"
+                aria-busy="true"
+                aria-label="Loading workspace members"
+              >
+                <div class="ws-skel-bar"></div>
+                <div class="ws-skel-bar"></div>
+                <div class="ws-skel-bar"></div>
+              </div>
+              <div v-else v-for="m in activeTeamWorkspace.members" :key="m.email || m.id || m.name" class="ws-member-row">
                 <span class="avatar" :style="{ background: m.color }">{{ m.initials }}</span>
                 <div class="ws-member-info">
                   <strong>{{ m.name }}</strong>
@@ -1267,6 +1432,7 @@ async function leave() {
                   v-if="['invited', 'pending'].includes(m.status) && auth.user?.email && m.email && m.email.toLowerCase() === auth.user.email.toLowerCase()"
                   type="button"
                   class="ws-confirm-btn"
+                  :disabled="workspaceActionBusy"
                   @click="store.confirmMyWorkspaceInvite({ workspaceId: activeTeamWorkspace.id, member: m })"
                 >
                   Confirm
@@ -1275,14 +1441,26 @@ async function leave() {
                   {{ ['invited', 'pending'].includes(m.status) ? 'Pending' : (m.role === 'owner' ? 'Owner' : 'Member') }}
                 </span>
                 <button
-                  v-if="m.role !== 'owner'"
+                  v-if="activeWsPerms.canRemoveTarget(m)"
                   type="button"
                   class="ws-remove-member-btn"
-                  :aria-label="`Remove ${m.name} from workspace`"
+                  :disabled="workspaceActionBusy"
+                  :aria-label="isWorkspacePendingStatus(m.status) ? `Cancel invitation for ${m.email || m.name}` : `Remove ${m.name} from workspace`"
                   @click="confirmRemoveMember(m)"
                 >
                   <Icon name="Trash2" :size="13" />
-                  <span>Remove</span>
+                  <span>{{ isWorkspacePendingStatus(m.status) ? 'Cancel invite' : 'Remove' }}</span>
+                </button>
+                <button
+                  v-else-if="activeWsPerms.canLeaveWorkspace && activeWsPerms.isSelfMember(m)"
+                  type="button"
+                  class="ws-leave-btn"
+                  :disabled="workspaceActionBusy"
+                  :aria-label="`Leave ${activeTeamWorkspace.name}`"
+                  @click="confirmLeaveWorkspace(activeTeamWorkspace)"
+                >
+                  <Icon name="LogOut" :size="13" />
+                  <span>{{ workspaceActionBusy ? 'Leaving…' : 'Leave workspace' }}</span>
                 </button>
               </div>
             </div>
@@ -2132,5 +2310,145 @@ async function leave() {
   border-color: var(--theme-accent, #C4B5FD);
   color: var(--theme-ink, #6D28D9);
   box-shadow: 0 4px 10px rgba(124, 58, 237, 0.1);
+}
+
+/* Lightweight workspace switching skeleton & owner/member action pills (matches active theme tokens) */
+.workspace-switch-skeleton {
+  display: grid;
+  gap: 16px;
+  padding: 6px 0 18px;
+}
+
+.ws-skel-grid {
+  display: grid;
+  grid-template-columns: 2fr 1fr 1fr;
+  gap: 12px;
+}
+
+.ws-skel-bar,
+.ws-skel-card {
+  border-radius: 14px;
+  background: var(--theme-surface-subtle, rgba(148, 163, 184, 0.14));
+  border: 1px solid var(--theme-border, rgba(148, 163, 184, 0.18));
+  animation: ws-skel-pulse 1.2s ease-in-out infinite;
+}
+
+.ws-skel-title {
+  width: 220px;
+  height: 28px;
+  border-radius: 8px;
+}
+
+.ws-skel-card {
+  height: 118px;
+}
+
+.ws-skel-wide {
+  height: 240px;
+}
+
+.ws-list-skeleton {
+  display: grid;
+  gap: 8px;
+  padding: 6px 0;
+}
+
+.ws-list-skeleton .ws-skel-bar {
+  height: 52px;
+  border-radius: 10px;
+}
+
+.ws-members-skeleton {
+  display: grid;
+  gap: 8px;
+}
+
+.ws-members-skeleton .ws-skel-bar {
+  height: 48px;
+  border-radius: 10px;
+}
+
+@keyframes ws-skel-pulse {
+  0%, 100% { opacity: 0.55; }
+  50% { opacity: 0.92; }
+}
+
+.ws-title-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.ws-rename-btn,
+.ws-rename-cancel-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--theme-border, #d8e1ee);
+  background: var(--theme-surface-raised, #f8fafc);
+  color: var(--theme-ink-muted, #475569);
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.ws-rename-btn:hover,
+.ws-rename-cancel-btn:hover {
+  color: var(--theme-ink, #1e293b);
+  border-color: var(--theme-accent, #7fa7f0);
+}
+
+.ws-rename-form {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-bottom: 4px;
+}
+
+.ws-rename-form input {
+  padding: 5px 9px;
+  border-radius: 8px;
+  border: 1px solid var(--theme-border, #cbd5e1);
+  background: var(--theme-surface-input, #ffffff);
+  color: var(--theme-ink, #0f172a);
+  font-size: 13px;
+}
+
+.ws-leave-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(220, 38, 38, 0.28);
+  background: rgba(220, 38, 38, 0.08);
+  color: #dc2626;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.ws-leave-btn:hover:not(:disabled) {
+  background: rgba(220, 38, 38, 0.14);
+  border-color: rgba(220, 38, 38, 0.48);
+}
+
+.ws-leave-btn:disabled,
+.ws-remove-member-btn:disabled,
+.ws-delete-team-btn:disabled {
+  opacity: 0.52;
+  cursor: not-allowed;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ws-skel-bar,
+  .ws-skel-card {
+    animation: none;
+  }
 }
 </style>

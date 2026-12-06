@@ -84,11 +84,14 @@ export const useCalendarStore=defineStore('calendar',{
     if(isDemoMode)return
     const{data,error}=await supabase.from('calendar_events').select('*').eq('project_id',projectId).order('date')
     if(error)return
+    this.hydrateFromRows(projectId, data || [])
+  },
+  hydrateFromRows(projectId, data){
     const prevById = Object.fromEntries(this.events.map((e) => [e.id, e]))
     const projLinks = this.taskEventLinks?.[projectId] || {}
     const taskIdByEventId = Object.fromEntries(Object.entries(projLinks).map(([tid, eid]) => [eid, tid]))
     const colors = this.localEventColors || {}
-    const loaded=data.map((row)=>{
+    const loaded=(data || []).map((row)=>{
       const mapped = eventFromDb(row)
       const prev = prevById[mapped.id] || {}
       const linkedTaskId = mapped.sourceTaskId || taskIdByEventId[mapped.id] || prev.sourceTaskId
@@ -128,11 +131,14 @@ export const useCalendarStore=defineStore('calendar',{
       kept.push(e)
     }
     this.events = kept
-    if (stale.length) {
+    if (stale.length && !isDemoMode) {
       for (const e of stale) {
         if (isUuid(String(e.id || ''))) supabase.from('calendar_events').delete().eq('id', e.id)
       }
     }
+  },
+  replaceCachedEvents(events){
+    this.events = Array.isArray(events) ? events.map((e) => ({ ...e })) : []
   },
   async save(event){
     const rawId = String(event?.id || '')

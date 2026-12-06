@@ -18,6 +18,12 @@ import {
   hasProjectMembership,
   clearAccountStorageCaches
 } from './workspaceAuth.js'
+import { getWorkspacePermissions, isWorkspacePendingStatus } from './workspacePermissions.js'
+
+const PROJECT_CACHE_TTL_MS = 15_000
+const TEAM_WORKSPACES_TTL_MS = 30_000
+let _inFlightTeamWorkspaces = null
+let _inFlightWorkspaceMembers = {}
 
 const BASE_MEMBERS = [
   { name: 'You', initials: 'YL', color: '#5c79a4' },
@@ -209,8 +215,17 @@ export const useProjectStore = defineStore('project', {
     meetings: [],
     teamWorkspaces: [],
     workspacesLoaded: false,
+    workspacesLoadedAt: 0,
+    workspacesLoadedFor: '',
+    loadingWorkspaces: false,
+    loadingWorkspaceMemberIds: {},
     teamWorkspacesTableMissing: false,
     loadingShared: false,
+    switchingProject: false,
+    projectLoadSeq: 0,
+    projectCache: {},
+    profileCache: {},
+    realtimeProjectId: '',
     sharedLoadedFor: '',
     realtimeChannel: null,
     notice: '',
@@ -316,6 +331,17 @@ export const useProjectStore = defineStore('project', {
       this.analysisInteractionId = null
       this.teamWorkspaces = []
       this.workspacesLoaded = false
+      this.workspacesLoadedAt = 0
+      this.workspacesLoadedFor = ''
+      this.loadingWorkspaces = false
+      this.loadingWorkspaceMemberIds = {}
+      this.switchingProject = false
+      this.projectLoadSeq += 1
+      this.projectCache = {}
+      this.profileCache = {}
+      this.realtimeProjectId = ''
+      _inFlightTeamWorkspaces = null
+      _inFlightWorkspaceMembers = {}
       this.sharedLoadedFor = ''
       this.notifications = []
       this.assistantOpen = false
@@ -463,22 +489,79 @@ export const useProjectStore = defineStore('project', {
       }
     },
 
-    async loadProjectData(projectId) {
+    invalidateProjectCache(projectId = '') {
+      if (!projectId) {
+        this.projectCache = {}
+        return
+      }
+      if (this.projectCache[projectId]) {
+        const next = { ...this.projectCache }
+        delete next[projectId]
+        this.projectCache = next
+      }
+    },
+
+    async hydrateFromProjectCache(projectId, entry) {
+      if (!entry || entry.projectId !== projectId) return false
+      this.members = entry.members.map((m) => ({ ...m }))
+      this.invites = entry.invites.map((i) => ({ ...i }))
+      this.tasks = entry.tasks.map((t) => ({ ...t }))
+      this.expenses = entry.expenses.map((e) => ({ ...e }))
+      const calendar = useCalendarStore()
+      calendar.replaceCachedEvents(entry.calendarEvents)
+      const [{ useAvailabilityStore }, { useMeetingsStore }] = await Promise.all([
+        import('./availability.js'),
+        import('./meetings.js')
+      ])
+      useAvailabilityStore().rows = entry.availabilityRows.map((r) => ({ ...r }))
+      const meetingsStore = useMeetingsStore()
+      meetingsStore.meetings = entry.meetings.map((m) => ({ ...m }))
+      meetingsStore.responses = entry.meetingResponses.map((r) => ({ ...r }))
+      return true
+    },
+
+    async loadProjectData(projectId, { seq = null, background = false } = {}) {
       const auth = useAuthStore()
       const uid = auth.user?.id || ''
       if (!uid || !projectId) return false
+      const requestSeq = seq ?? ++this.projectLoadSeq
+      const isStale = () => requestSeq !== this.projectLoadSeq || this.selected !== projectId || (auth.user?.id || '') !== uid
       const targetProject = this.projects.find((p) => p.id === projectId) || null
-      const [membersRes, tasksRes, expensesRes, invitesRes] = await Promise.all([
-        // Query members directly (no embedded join) so a missing FK to profiles never breaks the team load.
+
+      // Parallelize ALL project-scoped queries into a single network batch instead of 6 sequential waterfalls.
+      const [
+        membersRes,
+        tasksRes,
+        expensesRes,
+        invitesRes,
+        eventsRes,
+        availabilityRes,
+        meetingsRes,
+        responsesRes,
+        availabilityMod,
+        meetingsMod
+      ] = await Promise.all([
         supabase.from('project_members').select('user_id,role').eq('project_id', projectId),
         supabase.from('tasks').select('*').eq('project_id', projectId).order('created_at', { ascending: true }),
         supabase.from('expenses').select('*').eq('project_id', projectId).order('spent_on'),
-        supabase.from('project_invites').select('id,email,status').eq('project_id', projectId)
+        supabase.from('project_invites').select('id,email,status').eq('project_id', projectId),
+        supabase.from('calendar_events').select('*').eq('project_id', projectId).order('date'),
+        supabase.from('availability').select('*').eq('project_id', projectId).order('date'),
+        supabase.from('meetings').select('*').eq('project_id', projectId).order('date'),
+        supabase.from('meeting_responses').select('*, meetings!inner(project_id)').eq('meetings.project_id', projectId),
+        import('./availability.js'),
+        import('./meetings.js')
       ])
-      if (membersRes.error) { this.notify(dbError('load the team', membersRes.error)); return false }
+
+      if (isStale()) return false
+      if (membersRes.error) {
+        if (!background) this.notify(dbError('load the team', membersRes.error))
+        return false
+      }
       // Defense-in-depth: refuse to load any project where the signed-in user is
       // neither an accepted project member nor the project owner.
       if (!hasProjectMembership(membersRes.data, uid, targetProject?.ownerId)) {
+        this.invalidateProjectCache(projectId)
         this.unsubscribeRealtime()
         this.projects = this.projects.filter((p) => p.id !== projectId)
         if (this.selected === projectId) this.selected = ''
@@ -487,23 +570,24 @@ export const useProjectStore = defineStore('project', {
         this.tasks = []
         this.expenses = []
         useCalendarStore().resetForSession()
-        const [{ useAvailabilityStore }, { useMeetingsStore }] = await Promise.all([
-          import('./availability.js'),
-          import('./meetings.js')
-        ])
-        useAvailabilityStore().resetForSession()
-        useMeetingsStore().resetForSession()
+        availabilityMod.useAvailabilityStore().resetForSession()
+        meetingsMod.useMeetingsStore().resetForSession()
         return false
       }
-      // Fetch profile details separately and enrich by user_id; fall back to email/placeholder when no profile row exists.
-      const userIds = membersRes.data.map((m) => m.user_id).filter(Boolean)
-      let profilesById = {}
-      if (userIds.length) {
-        const { data: profiles } = await supabase.from('profiles').select('id,display_name,email,color').in('id', userIds)
-        for (const prof of profiles || []) profilesById[prof.id] = prof
+
+      // Fetch only uncached profile rows to avoid redundant round-trips across workspace switches.
+      const userIds = (membersRes.data || []).map((m) => m.user_id).filter(Boolean)
+      const missingIds = [...new Set(userIds.filter((id) => !this.profileCache[id]))]
+      if (missingIds.length) {
+        const { data: profiles } = await supabase.from('profiles').select('id,display_name,email,color').in('id', missingIds)
+        if (isStale()) return false
+        const nextProfiles = { ...this.profileCache }
+        for (const prof of profiles || []) nextProfiles[prof.id] = prof
+        this.profileCache = nextProfiles
       }
-      this.members = membersRes.data.map((m, i) => {
-        const profile = profilesById[m.user_id] || {}
+
+      const mappedMembers = (membersRes.data || []).map((m, i) => {
+        const profile = this.profileCache[m.user_id] || {}
         const name = profile.display_name || profile.email || (m.user_id === uid ? 'You' : `Member ${i + 1}`)
         return {
           id: m.user_id,
@@ -514,61 +598,120 @@ export const useProjectStore = defineStore('project', {
           role: m.role
         }
       })
-      this.invites = (invitesRes.data || [])
+      const mappedInvites = (invitesRes.data || [])
         .filter((i) => !i.status || i.status === 'pending')
         .map((i) => ({ id: i.id, email: i.email }))
-      const byId = this.memberById
-      this.tasks = (tasksRes.data || []).map((row) => taskFromDb(row, byId))
-      this.expenses = (expensesRes.data || []).map((row) => expenseFromDb(row, byId))
+      const byId = Object.fromEntries(mappedMembers.filter((m) => m.id).map((m) => [m.id, m]))
+      const mappedTasks = (tasksRes.data || []).map((row) => taskFromDb(row, byId))
+      const mappedExpenses = (expensesRes.data || []).map((row) => expenseFromDb(row, byId))
+
+      if (isStale()) return false
+
+      this.members = mappedMembers
+      this.invites = mappedInvites
+      this.tasks = mappedTasks
+      this.expenses = mappedExpenses
+
       const calendar = useCalendarStore()
-      await calendar.loadFor(projectId)
-      const { useAvailabilityStore } = await import('./availability')
-      const { useMeetingsStore } = await import('./meetings')
-      await useAvailabilityStore().loadFor(projectId)
-      await useMeetingsStore().loadFor(projectId)
+      if (!eventsRes.error) calendar.hydrateFromRows(projectId, eventsRes.data || [])
+      const availabilityStore = availabilityMod.useAvailabilityStore()
+      if (!availabilityRes.error) availabilityStore.replaceFromServer(projectId, availabilityRes.data || [])
+      const meetingsStore = meetingsMod.useMeetingsStore()
+      if (!meetingsRes.error) {
+        meetingsStore.replaceFromServer(projectId, meetingsRes.data || [], responsesRes.error ? null : (responsesRes.data || []))
+      }
+
+      // Store an isolated snapshot in the per-account in-memory cache for instant repeat switches.
+      this.projectCache = {
+        ...this.projectCache,
+        [projectId]: {
+          projectId,
+          userId: uid,
+          fetchedAt: Date.now(),
+          members: mappedMembers.map((m) => ({ ...m })),
+          invites: mappedInvites.map((i) => ({ ...i })),
+          tasks: mappedTasks.map((t) => ({ ...t })),
+          expenses: mappedExpenses.map((e) => ({ ...e })),
+          calendarEvents: calendar.events.map((e) => ({ ...e })),
+          availabilityRows: availabilityStore.forProject(projectId).map((r) => ({ ...r })),
+          meetings: meetingsStore.forProject(projectId).map((m) => ({ ...m })),
+          meetingResponses: meetingsStore.responses.map((r) => ({ ...r }))
+        }
+      }
       return true
     },
 
     subscribeRealtime() {
-      if (this.realtimeChannel || isDemoMode) return
+      if (isDemoMode || !this.selected) return
+      if (this.realtimeChannel && this.realtimeProjectId === this.selected) return
+      if (this.realtimeChannel) this.unsubscribeRealtime()
+      const projectId = this.selected
       const calendar = useCalendarStore()
       const channel = supabase
-        .channel(`project-${this.selected}`)
-        .on('postgres_changes', { event: '*', schema: 'public', table: 'tasks', filter: `project_id=eq.${this.selected}` }, async () => {
-          const { data } = await supabase.from('tasks').select('*').eq('project_id', this.selected)
-          if (data) this.tasks = data.map((row) => taskFromDb(row, this.memberById))
+        .channel(`project-${projectId}`)
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'tasks', filter: `project_id=eq.${projectId}` }, async () => {
+          if (this.selected !== projectId) return
+          const { data } = await supabase.from('tasks').select('*').eq('project_id', projectId)
+          if (data && this.selected === projectId) {
+            this.tasks = data.map((row) => taskFromDb(row, this.memberById))
+            this.invalidateProjectCache(projectId)
+          }
         })
-        .on('postgres_changes', { event: '*', schema: 'public', table: 'expenses', filter: `project_id=eq.${this.selected}` }, async () => {
-          const { data } = await supabase.from('expenses').select('*').eq('project_id', this.selected)
-          if (data) this.expenses = data.map((row) => expenseFromDb(row, this.memberById))
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'expenses', filter: `project_id=eq.${projectId}` }, async () => {
+          if (this.selected !== projectId) return
+          const { data } = await supabase.from('expenses').select('*').eq('project_id', projectId)
+          if (data && this.selected === projectId) {
+            this.expenses = data.map((row) => expenseFromDb(row, this.memberById))
+            this.invalidateProjectCache(projectId)
+          }
         })
-        .on('postgres_changes', { event: '*', schema: 'public', table: 'calendar_events', filter: `project_id=eq.${this.selected}` }, () => {
-          calendar.loadFor(this.selected)
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'calendar_events', filter: `project_id=eq.${projectId}` }, () => {
+          if (this.selected !== projectId) return
+          this.invalidateProjectCache(projectId)
+          calendar.loadFor(projectId)
         })
-        .on('postgres_changes', { event: '*', schema: 'public', table: 'project_invites', filter: `project_id=eq.${this.selected}` }, () => {
-          this.loadProjectData(this.selected)
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'project_invites', filter: `project_id=eq.${projectId}` }, async () => {
+          if (this.selected !== projectId) return
+          // Refresh invites & members lightly instead of re-running the entire workspace fetch.
+          const { data } = await supabase.from('project_invites').select('id,email,status').eq('project_id', projectId)
+          if (data && this.selected === projectId) {
+            this.invites = data
+              .filter((i) => !i.status || i.status === 'pending')
+              .map((i) => ({ id: i.id, email: i.email }))
+            this.invalidateProjectCache(projectId)
+          }
         })
-        .on('postgres_changes', { event: '*', schema: 'public', table: 'availability', filter: `project_id=eq.${this.selected}` }, async () => {
-          const { useAvailabilityStore } = await import('./availability')
-          const { data } = await supabase.from('availability').select('*').eq('project_id', this.selected)
-          if (data) useAvailabilityStore().replaceFromServer(this.selected, data)
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'availability', filter: `project_id=eq.${projectId}` }, async () => {
+          if (this.selected !== projectId) return
+          const { useAvailabilityStore } = await import('./availability.js')
+          const { data } = await supabase.from('availability').select('*').eq('project_id', projectId)
+          if (data && this.selected === projectId) {
+            useAvailabilityStore().replaceFromServer(projectId, data)
+            this.invalidateProjectCache(projectId)
+          }
         })
-        .on('postgres_changes', { event: '*', schema: 'public', table: 'meetings', filter: `project_id=eq.${this.selected}` }, async () => {
-          const { useMeetingsStore } = await import('./meetings')
-          useMeetingsStore().loadFor(this.selected)
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'meetings', filter: `project_id=eq.${projectId}` }, async () => {
+          if (this.selected !== projectId) return
+          const { useMeetingsStore } = await import('./meetings.js')
+          this.invalidateProjectCache(projectId)
+          useMeetingsStore().loadFor(projectId)
         })
         .on('postgres_changes', { event: '*', schema: 'public', table: 'meeting_responses' }, async () => {
-          const { useMeetingsStore } = await import('./meetings')
-          useMeetingsStore().loadFor(this.selected)
+          if (this.selected !== projectId) return
+          const { useMeetingsStore } = await import('./meetings.js')
+          this.invalidateProjectCache(projectId)
+          useMeetingsStore().loadFor(projectId)
         })
         .subscribe()
       this.realtimeChannel = channel
+      this.realtimeProjectId = projectId
     },
 
     unsubscribeRealtime() {
       if (this.realtimeChannel) {
         supabase.removeChannel(this.realtimeChannel)
         this.realtimeChannel = null
+        this.realtimeProjectId = ''
       }
     },
 
@@ -588,16 +731,53 @@ export const useProjectStore = defineStore('project', {
       if (!uid || !id || !this.projects.some((p) => p.id === id)) {
         return false
       }
+      if (this.selected === id && !this.switchingProject && this.projectCache[id]?.userId === uid) {
+        return true
+      }
+
+      const seq = ++this.projectLoadSeq
       this.unsubscribeRealtime()
       this.selected = id
       saveSelectedProject(id, uid)
-      const ok = await this.loadProjectData(id)
-      if (!ok) {
-        clearSelectedProject(uid)
-        return false
+
+      const cached = this.projectCache[id]
+      const hasValidCache = Boolean(cached && cached.userId === uid)
+      if (hasValidCache) {
+        // Instantaneous switch from account-isolated cache; zero stale cross-workspace flicker.
+        await this.hydrateFromProjectCache(id, cached)
+        if (seq !== this.projectLoadSeq || this.selected !== id) return false
+        this.switchingProject = false
+        this.subscribeRealtime()
+        // Silently refresh in background when cache exceeds freshness window.
+        if (Date.now() - cached.fetchedAt > PROJECT_CACHE_TTL_MS) {
+          this.loadProjectData(id, { seq, background: true })
+        }
+        return true
       }
-      this.subscribeRealtime()
-      return true
+
+      // Cold switch: clear outgoing workspace's visible records immediately so
+      // another workspace's members, tasks, budget, or schedule never flash under the new title.
+      this.switchingProject = true
+      this.members = []
+      this.invites = []
+      this.tasks = []
+      this.expenses = []
+      useCalendarStore().replaceCachedEvents([])
+
+      try {
+        const ok = await this.loadProjectData(id, { seq })
+        if (seq !== this.projectLoadSeq || this.selected !== id) return false
+        if (!ok) {
+          clearSelectedProject(uid)
+          return false
+        }
+        this.subscribeRealtime()
+        return true
+      } finally {
+        if (seq === this.projectLoadSeq) {
+          this.switchingProject = false
+        }
+      }
     },
 
     async addProject({ name, course = '', due, budget = 0 }) {
@@ -704,6 +884,7 @@ export const useProjectStore = defineStore('project', {
         if (error) { this.notify(dbError('delete the project', error)); return false }
       }
       this.projects = this.projects.filter((p) => p.id !== id)
+      this.invalidateProjectCache(id)
       this.tasks = this.tasks.filter((t) => t.project !== id)
       this.expenses = this.expenses.filter((e) => e.project !== id)
       delete this.contexts[id]
@@ -732,6 +913,7 @@ export const useProjectStore = defineStore('project', {
         .single()
       if (error) { this.notify(dbError('add the task')); return }
       this.tasks.push(taskFromDb(data, this.memberById))
+      this.invalidateProjectCache(this.selected)
       this.notify('Task added to the shared project.')
     },
 
@@ -744,6 +926,7 @@ export const useProjectStore = defineStore('project', {
         .update(taskToDb({ ...target, ...updates }, this.memberByName))
         .eq('id', id)
       if (error) { this.notify(dbError('update the task')); return }
+      this.invalidateProjectCache(this.selected)
       this.notify('Task updated for everyone.')
     },
 
@@ -752,6 +935,7 @@ export const useProjectStore = defineStore('project', {
       if (index > -1) this.tasks.splice(index, 1)
       if (isDemoMode) { this.notify('Task removed.'); return }
       const { error } = await supabase.from('tasks').delete().eq('id', id)
+      if (!error) this.invalidateProjectCache(this.selected)
       this.notify(error ? dbError('remove the task') : 'Task removed for everyone.')
     },
 
@@ -769,6 +953,7 @@ export const useProjectStore = defineStore('project', {
         .single()
       if (error) { this.notify(dbError('record the expense')); return }
       this.expenses.push(expenseFromDb(data, this.memberById))
+      this.invalidateProjectCache(this.selected)
       this.notify('Expense recorded for the whole team.')
     },
 
@@ -794,6 +979,7 @@ export const useProjectStore = defineStore('project', {
         name: String(changes.name || this.expenses[index].name).trim() || this.expenses[index].name,
         amount: Math.round(Number(changes.amount || this.expenses[index].amount) * 100) / 100
       }
+      this.invalidateProjectCache(this.selected)
       this.notify('Expense updated for everyone.')
     },
 
@@ -801,6 +987,7 @@ export const useProjectStore = defineStore('project', {
       this.expenses = this.expenses.filter((e) => e.id !== id)
       if (isDemoMode) { this.notify('Expense removed from this demo.'); return }
       const { error } = await supabase.from('expenses').delete().eq('id', id)
+      if (!error) this.invalidateProjectCache(this.selected)
       this.notify(error ? dbError('remove the expense') : 'Expense removed for everyone.')
     },
 
@@ -920,166 +1107,473 @@ export const useProjectStore = defineStore('project', {
       await supabase.from('project_invites').delete().eq('id', id)
     },
 
+    // Build an immediate in-memory workspace list from already-loaded store state
+    // so opening the modal never waits for a cold network round-trip.
+    seedWorkspacesFromStore() {
+      if (isDemoMode || this.teamWorkspaces.length) return this.teamWorkspaces
+      const auth = useAuthStore()
+      const uid = auth.user?.id || ''
+      if (!uid || !this.projects.length) return []
+      const seeded = []
+      for (const p of this.projects) {
+        const cached = this.projectCache[p.id]
+        const isCurrent = p.id === this.selected && (this.members.length || this.invites.length)
+        const baseMembers = isCurrent
+          ? this.members
+          : (cached && cached.userId === uid ? cached.members : [])
+        const baseInvites = isCurrent
+          ? this.invites
+          : (cached && cached.userId === uid ? cached.invites : [])
+        const activeMembers = (baseMembers || []).map((m) => ({
+          id: m.id,
+          name: m.name,
+          email: m.email || '',
+          initials: m.initials || initialsFor(m.name),
+          color: m.color || colorForUser(m.id || m.name),
+          role: m.role || 'member',
+          status: 'active'
+        }))
+        const pending = (baseInvites || [])
+          .filter((inv) => inv.email && !activeMembers.some((m) => m.email.toLowerCase() === inv.email.toLowerCase()))
+          .map((inv) => ({
+            id: null,
+            rowId: inv.id,
+            name: inv.email,
+            email: inv.email,
+            initials: initialsForEmail(inv.email),
+            color: colorForUser(inv.email),
+            role: 'member',
+            status: 'invited'
+          }))
+        const hasFullRoster = Boolean(isCurrent || (cached && cached.userId === uid))
+        seeded.push({
+          id: `proj-${p.id}`,
+          name: p.name,
+          ownerId: p.ownerId || activeMembers.find((m) => m.role === 'owner')?.id || null,
+          linkedProjectId: p.id,
+          source: 'project',
+          members: [...activeMembers, ...pending],
+          membersHydrated: hasFullRoster,
+          hydratedFor: hasFullRoster ? uid : '',
+          membersHydratedAt: hasFullRoster ? Date.now() : 0
+        })
+      }
+      if (seeded.length) this.teamWorkspaces = seeded
+      return seeded
+    },
+
+    // Lazily load full member profiles & pending invitations for a single workspace on demand.
+    async ensureWorkspaceMembersLoaded(workspaceId, { force = false } = {}) {
+      if (isDemoMode || !workspaceId) return null
+      const auth = useAuthStore()
+      const uid = auth.user?.id || ''
+      if (!uid) return null
+
+      const ws = this.teamWorkspaces.find((w) => w.id === workspaceId)
+      if (!ws || ws.localFallback) return ws || null
+
+      const fresh = Boolean(
+        !force &&
+        ws.membersHydrated &&
+        ws.hydratedFor === uid &&
+        Date.now() - (ws.membersHydratedAt || 0) < TEAM_WORKSPACES_TTL_MS
+      )
+      if (fresh) return ws
+
+      const inflightKey = `${uid}:${workspaceId}`
+      if (_inFlightWorkspaceMembers[inflightKey]) return _inFlightWorkspaceMembers[inflightKey]
+
+      this.loadingWorkspaceMemberIds = { ...this.loadingWorkspaceMemberIds, [workspaceId]: true }
+      const run = (async () => {
+        try {
+          if (ws.source === 'project' && ws.linkedProjectId) {
+            const pid = ws.linkedProjectId
+            // Reuse already-loaded active project or fresh projectCache without extra DB round-trips.
+            const cached = !force ? this.projectCache[pid] : null
+            const reuseActive = !force && pid === this.selected && this.members.length > 0
+            if (reuseActive || (cached && cached.userId === uid && Date.now() - cached.fetchedAt < TEAM_WORKSPACES_TTL_MS)) {
+              const srcMembers = reuseActive ? this.members : cached.members
+              const srcInvites = reuseActive ? this.invites : cached.invites
+              const activeMembers = (srcMembers || []).map((m) => ({
+                id: m.id,
+                name: m.name,
+                email: m.email || '',
+                initials: m.initials || initialsFor(m.name),
+                color: m.color || colorForUser(m.id || m.name),
+                role: m.role || 'member',
+                status: 'active'
+              }))
+              const pending = (srcInvites || [])
+                .filter((inv) => inv.email && !activeMembers.some((m) => m.email.toLowerCase() === inv.email.toLowerCase()))
+                .map((inv) => ({
+                  id: null,
+                  rowId: inv.id,
+                  name: inv.email,
+                  email: inv.email,
+                  initials: initialsForEmail(inv.email),
+                  color: colorForUser(inv.email),
+                  role: 'member',
+                  status: 'invited'
+                }))
+              ws.members = [...activeMembers, ...pending]
+              ws.ownerId = ws.ownerId || activeMembers.find((m) => m.role === 'owner')?.id || null
+              ws.membersHydrated = true
+              ws.hydratedFor = uid
+              ws.membersHydratedAt = Date.now()
+              return ws
+            }
+
+            const [{ data: pmRows }, { data: invRows }] = await Promise.all([
+              supabase.from('project_members').select('user_id,role').eq('project_id', pid),
+              supabase.from('project_invites').select('id,email,status').eq('project_id', pid)
+            ])
+            if ((auth.user?.id || '') !== uid) return null
+
+            const missingIds = [...new Set((pmRows || []).map((m) => m.user_id).filter((id) => id && !this.profileCache[id]))]
+            if (missingIds.length) {
+              const { data: profs } = await supabase.from('profiles').select('id,display_name,email,color').in('id', missingIds)
+              if ((auth.user?.id || '') !== uid) return null
+              const nextProfiles = { ...this.profileCache }
+              for (const pr of profs || []) nextProfiles[pr.id] = pr
+              this.profileCache = nextProfiles
+            }
+
+            const activeMembers = (pmRows || []).map((m, i) => {
+              const prof = this.profileCache[m.user_id] || {}
+              const name = prof.display_name || prof.email || (m.user_id === uid ? 'You' : `Member ${i + 1}`)
+              return {
+                id: m.user_id,
+                name,
+                email: prof.email || '',
+                initials: initialsFor(name),
+                color: prof.color || colorForUser(m.user_id),
+                role: m.role || 'member',
+                status: 'active'
+              }
+            })
+            const pending = (invRows || [])
+              .filter((inv) => inv.email && (!inv.status || inv.status === 'pending') && !activeMembers.some((m) => m.email.toLowerCase() === inv.email.toLowerCase()))
+              .map((inv) => ({
+                id: null,
+                rowId: inv.id,
+                name: inv.email,
+                email: inv.email,
+                initials: initialsForEmail(inv.email),
+                color: colorForUser(inv.email),
+                role: 'member',
+                status: 'invited'
+              }))
+            ws.members = [...activeMembers, ...pending]
+            ws.ownerId = ws.ownerId || activeMembers.find((m) => m.role === 'owner')?.id || null
+            ws.membersHydrated = true
+            ws.hydratedFor = uid
+            ws.membersHydratedAt = Date.now()
+            return ws
+          }
+
+          if (ws.source === 'workspace' && !this.teamWorkspacesTableMissing) {
+            const { data: memRows, error } = await supabase
+              .from('team_workspace_members')
+              .select('id,workspace_id,user_id,display_name,email,color,role,status')
+              .eq('workspace_id', ws.id)
+            if ((auth.user?.id || '') !== uid) return null
+            if (!error && Array.isArray(memRows)) {
+              ws.members = memRows.map((m) => ({
+                id: m.user_id || m.id,
+                rowId: m.id,
+                name: m.display_name || m.email,
+                email: m.email,
+                initials: m.display_name ? initialsFor(m.display_name) : initialsForEmail(m.email),
+                color: m.color || colorForUser(m.email),
+                role: m.role || 'member',
+                status: m.status || 'active'
+              }))
+              ws.membersHydrated = true
+              ws.hydratedFor = uid
+              ws.membersHydratedAt = Date.now()
+            }
+          }
+          return ws
+        } finally {
+          const next = { ...this.loadingWorkspaceMemberIds }
+          delete next[workspaceId]
+          this.loadingWorkspaceMemberIds = next
+          delete _inFlightWorkspaceMembers[inflightKey]
+        }
+      })()
+
+      _inFlightWorkspaceMembers[inflightKey] = run
+      return run
+    },
+
     // ===== Reusable Team Workspaces (joined workspaces + invitations) =====
-    async loadTeamWorkspaces() {
+    async loadTeamWorkspaces({ force = false, activeWorkspaceId = '' } = {}) {
       if (isDemoMode) {
         const stored = loadStoredWorkspaces()
         this.teamWorkspaces = stored || createDefaultDemoWorkspaces()
         if (!stored) saveStoredWorkspaces(this.teamWorkspaces)
         this.workspacesLoaded = true
+        this.workspacesLoadedAt = Date.now()
+        this.workspacesLoadedFor = 'demo'
         return this.teamWorkspaces
       }
 
       const auth = useAuthStore()
-      if (!auth.user) return []
+      const uid = auth.user?.id || ''
+      if (!uid) return []
 
-      const workspaces = []
-      const seenNames = new Set()
+      // Serve fresh user-isolated cache with zero Supabase requests on repeated modal opens.
+      if (
+        !force &&
+        this.workspacesLoaded &&
+        this.workspacesLoadedFor === uid &&
+        Date.now() - this.workspacesLoadedAt < TEAM_WORKSPACES_TTL_MS
+      ) {
+        if (activeWorkspaceId) this.ensureWorkspaceMembersLoaded(activeWorkspaceId)
+        return this.teamWorkspaces
+      }
+      // Deduplicate concurrent calls triggered by rapid open/close or mount hooks.
+      if (_inFlightTeamWorkspaces) return _inFlightTeamWorkspaces
 
-      // 1. Load standalone team workspaces ONLY where the signed-in user is owner or active member
-      if (!this.teamWorkspacesTableMissing) {
+      this.loadingWorkspaces = true
+      const run = (async () => {
         try {
-          const uid = auth.user.id
-          const { data: myActiveMemberships, error: memSelfErr } = await supabase
-            .from('team_workspace_members')
-            .select('workspace_id')
-            .eq('user_id', uid)
-            .eq('status', 'active')
-          if (memSelfErr && isMissingTableError(memSelfErr)) {
-            this.teamWorkspacesTableMissing = true
-          } else if (!memSelfErr) {
-            const activeWsIds = [...new Set((myActiveMemberships || []).map((m) => m.workspace_id).filter(Boolean))]
-            const wsQueries = [
-              supabase
-                .from('team_workspaces')
-                .select('id,name,owner_id,linked_project_id,created_at')
-                .eq('owner_id', uid)
-                .order('created_at', { ascending: false })
-            ]
-            if (activeWsIds.length) {
-              wsQueries.push(
-                supabase
-                  .from('team_workspaces')
-                  .select('id,name,owner_id,linked_project_id,created_at')
-                  .in('id', activeWsIds)
-                  .order('created_at', { ascending: false })
-              )
-            }
-            const wsResults = await Promise.all(wsQueries)
-            const wsErr = wsResults.find((r) => r.error)?.error || null
-            if (wsErr && isMissingTableError(wsErr)) {
-              this.teamWorkspacesTableMissing = true
-            } else if (!wsErr) {
-              const rawWsRows = []
-              for (const r of wsResults) {
-                if (Array.isArray(r.data)) rawWsRows.push(...r.data)
-              }
-              const wsRows = filterAuthorizedWorkspaces(rawWsRows, uid, activeWsIds)
-              if (wsRows.length) {
-                const wsIds = wsRows.map((w) => w.id)
-                const { data: memRows } = await supabase
+          const workspaces = []
+          const seenNames = new Set()
+          const existingById = Object.fromEntries((this.teamWorkspaces || []).map((w) => [w.id, w]))
+
+          // Only query project_members for projects that are NOT already in store/cache!
+          const uncachedProjectIds = (this.projects || [])
+            .map((p) => p.id)
+            .filter((pid) => {
+              if (!pid) return false
+              if (!force && pid === this.selected && this.members.length > 0) return false
+              const cached = !force ? this.projectCache[pid] : null
+              if (cached && cached.userId === uid && Date.now() - cached.fetchedAt < TEAM_WORKSPACES_TTL_MS) return false
+              return true
+            })
+
+          // Step 1 (parallel): fetch standalone membership IDs + lightweight member rows for uncached projects only.
+          // Invites & full profiles for uncached projects are deferred until a workspace is actually selected.
+          const [selfMemRes, uncachedPmRes] = await Promise.all([
+            this.teamWorkspacesTableMissing
+              ? Promise.resolve({ data: null, error: null })
+              : supabase
                   .from('team_workspace_members')
-                  .select('*')
-                  .in('workspace_id', wsIds)
-                for (const w of wsRows) {
-                  const members = (memRows || [])
-                    .filter((m) => m.workspace_id === w.id)
-                    .map((m) => ({
-                      id: m.user_id || m.id,
-                      rowId: m.id,
-                      name: m.display_name || m.email,
-                      email: m.email,
-                      initials: m.display_name ? initialsFor(m.display_name) : initialsForEmail(m.email),
-                      color: m.color || colorForUser(m.email),
-                      role: m.role || 'member',
-                      status: m.status || 'active'
-                    }))
-                  workspaces.push({
-                    id: w.id,
-                    name: w.name,
-                    ownerId: w.owner_id || null,
-                    linkedProjectId: w.linked_project_id || null,
-                    source: 'workspace',
-                    members
-                  })
-                  seenNames.add(String(w.name).toLowerCase())
+                  .select('workspace_id')
+                  .eq('user_id', uid)
+                  .eq('status', 'active'),
+            uncachedProjectIds.length
+              ? supabase.from('project_members').select('project_id,user_id,role').in('project_id', uncachedProjectIds)
+              : Promise.resolve({ data: [], error: null })
+          ])
+
+          if ((auth.user?.id || '') !== uid) return []
+
+          // Step 2: load standalone team_workspaces metadata + member previews in one batched round-trip.
+          if (!this.teamWorkspacesTableMissing) {
+            if (selfMemRes.error && isMissingTableError(selfMemRes.error)) {
+              this.teamWorkspacesTableMissing = true
+            } else if (!selfMemRes.error) {
+              try {
+                const activeWsIds = [...new Set((selfMemRes.data || []).map((m) => m.workspace_id).filter(Boolean))]
+                const wsQueries = [
+                  supabase
+                    .from('team_workspaces')
+                    .select('id,name,owner_id,linked_project_id,created_at')
+                    .eq('owner_id', uid)
+                    .order('created_at', { ascending: false })
+                ]
+                if (activeWsIds.length) {
+                  wsQueries.push(
+                    supabase
+                      .from('team_workspaces')
+                      .select('id,name,owner_id,linked_project_id,created_at')
+                      .in('id', activeWsIds)
+                      .order('created_at', { ascending: false })
+                  )
                 }
+                const wsResults = await Promise.all(wsQueries)
+                const wsErr = wsResults.find((r) => r.error)?.error || null
+                if (wsErr && isMissingTableError(wsErr)) {
+                  this.teamWorkspacesTableMissing = true
+                } else if (!wsErr) {
+                  const rawWsRows = []
+                  for (const r of wsResults) {
+                    if (Array.isArray(r.data)) rawWsRows.push(...r.data)
+                  }
+                  const wsRows = filterAuthorizedWorkspaces(rawWsRows, uid, activeWsIds)
+                  if (wsRows.length) {
+                    const { data: memRows } = await supabase
+                      .from('team_workspace_members')
+                      .select('id,workspace_id,user_id,display_name,email,color,role,status')
+                      .in('workspace_id', wsRows.map((w) => w.id))
+                    if ((auth.user?.id || '') !== uid) return []
+                    for (const w of wsRows) {
+                      const members = (memRows || [])
+                        .filter((m) => m.workspace_id === w.id)
+                        .map((m) => ({
+                          id: m.user_id || m.id,
+                          rowId: m.id,
+                          name: m.display_name || m.email,
+                          email: m.email,
+                          initials: m.display_name ? initialsFor(m.display_name) : initialsForEmail(m.email),
+                          color: m.color || colorForUser(m.email),
+                          role: m.role || 'member',
+                          status: m.status || 'active'
+                        }))
+                      workspaces.push({
+                        id: w.id,
+                        name: w.name,
+                        ownerId: w.owner_id || null,
+                        linkedProjectId: w.linked_project_id || null,
+                        source: 'workspace',
+                        members,
+                        membersHydrated: true,
+                        hydratedFor: uid,
+                        membersHydratedAt: Date.now()
+                      })
+                      seenNames.add(String(w.name).toLowerCase())
+                    }
+                  }
+                }
+              } catch {
+                this.teamWorkspacesTableMissing = true
               }
             }
           }
-        } catch {
-          this.teamWorkspacesTableMissing = true
-        }
-      }
 
-      // 1b. Merge locally persisted standalone workspaces for this signed-in user if table isn't migrated yet
-      const localUserWorkspaces = loadStoredWorkspaces(auth.user.id) || []
-      for (const lw of localUserWorkspaces) {
-        if (lw?.id && !workspaces.some((w) => w.id === lw.id)) {
-          workspaces.push({ ...lw, localFallback: true })
-          seenNames.add(String(lw.name || '').toLowerCase())
-        }
-      }
-
-      // 2. Include all projects the user joined previously as team workspaces
-      for (const p of this.projects || []) {
-        try {
-          const [{ data: pmRows }, { data: invRows }] = await Promise.all([
-            supabase.from('project_members').select('user_id,role').eq('project_id', p.id),
-            supabase.from('project_invites').select('id,email,status').eq('project_id', p.id)
-          ])
-          const uids = (pmRows || []).map((m) => m.user_id).filter(Boolean)
-          let profMap = {}
-          if (uids.length) {
-            const { data: profs } = await supabase.from('profiles').select('id,display_name,email,color').in('id', uids)
-            for (const pr of profs || []) profMap[pr.id] = pr
-          }
-          const activeMembers = (pmRows || []).map((m, i) => {
-            const prof = profMap[m.user_id] || {}
-            const name = prof.display_name || prof.email || `Member ${i + 1}`
-            return {
-              id: m.user_id,
-              name,
-              email: prof.email || '',
-              initials: initialsFor(name),
-              color: prof.color || colorForUser(m.user_id),
-              role: m.role || 'member',
-              status: 'active'
+          // Merge locally persisted standalone workspaces for this signed-in user if table isn't migrated yet.
+          const localUserWorkspaces = loadStoredWorkspaces(uid) || []
+          for (const lw of localUserWorkspaces) {
+            if (lw?.id && !workspaces.some((w) => w.id === lw.id)) {
+              workspaces.push({
+                ...lw,
+                ownerId: lw.ownerId || uid,
+                localFallback: true,
+                membersHydrated: true,
+                hydratedFor: uid,
+                membersHydratedAt: Date.now()
+              })
+              seenNames.add(String(lw.name || '').toLowerCase())
             }
-          })
-          const pending = (invRows || [])
-            .filter((inv) => inv.email && (!inv.status || inv.status === 'pending') && !activeMembers.some((m) => m.email.toLowerCase() === inv.email.toLowerCase()))
-            .map((inv) => ({
-              id: null,
-              rowId: inv.id,
-              name: inv.email,
-              email: inv.email,
-              initials: initialsForEmail(inv.email),
-              color: colorForUser(inv.email),
-              role: 'member',
-              status: 'invited'
-            }))
-          const allMembers = [...activeMembers, ...pending]
-          if (!allMembers.length) continue
-          const existingLinked = workspaces.find((w) => w.linkedProjectId === p.id)
-          if (!existingLinked && !seenNames.has(String(p.name).toLowerCase())) {
+          }
+
+          // Group lightweight project_members rows for uncached projects.
+          const pmByProject = {}
+          for (const m of uncachedPmRes?.data || []) {
+            if (!pmByProject[m.project_id]) pmByProject[m.project_id] = []
+            pmByProject[m.project_id].push(m)
+          }
+
+          for (const p of this.projects || []) {
+            const wsId = `proj-${p.id}`
+            const existingLinked = workspaces.find((w) => w.linkedProjectId === p.id)
+            if (existingLinked || seenNames.has(String(p.name).toLowerCase())) continue
+
+            const cachedProj = !force ? this.projectCache[p.id] : null
+            const reuseActive = !force && p.id === this.selected && this.members.length > 0
+            if (reuseActive || (cachedProj && cachedProj.userId === uid && Date.now() - cachedProj.fetchedAt < TEAM_WORKSPACES_TTL_MS)) {
+              const srcMembers = reuseActive ? this.members : cachedProj.members
+              const srcInvites = reuseActive ? this.invites : cachedProj.invites
+              const activeMembers = (srcMembers || []).map((m) => ({
+                id: m.id,
+                name: m.name,
+                email: m.email || '',
+                initials: m.initials || initialsFor(m.name),
+                color: m.color || colorForUser(m.id || m.name),
+                role: m.role || 'member',
+                status: 'active'
+              }))
+              const pending = (srcInvites || [])
+                .filter((inv) => inv.email && !activeMembers.some((m) => m.email.toLowerCase() === inv.email.toLowerCase()))
+                .map((inv) => ({
+                  id: null,
+                  rowId: inv.id,
+                  name: inv.email,
+                  email: inv.email,
+                  initials: initialsForEmail(inv.email),
+                  color: colorForUser(inv.email),
+                  role: 'member',
+                  status: 'invited'
+                }))
+              const allMembers = [...activeMembers, ...pending]
+              if (!allMembers.length) continue
+              workspaces.push({
+                id: wsId,
+                name: p.name,
+                ownerId: p.ownerId || activeMembers.find((m) => m.role === 'owner')?.id || null,
+                linkedProjectId: p.id,
+                source: 'project',
+                members: allMembers,
+                membersHydrated: true,
+                hydratedFor: uid,
+                membersHydratedAt: Date.now()
+              })
+              seenNames.add(String(p.name).toLowerCase())
+              continue
+            }
+
+            // Preserve already-hydrated details for unchanged project workspaces if still fresh;
+            // otherwise populate lightweight roster using cached profiles & hydrate full details on demand.
+            const prevWs = existingById[wsId]
+            if (!force && prevWs?.membersHydrated && prevWs.hydratedFor === uid && Date.now() - (prevWs.membersHydratedAt || 0) < TEAM_WORKSPACES_TTL_MS) {
+              workspaces.push(prevWs)
+              seenNames.add(String(p.name).toLowerCase())
+              continue
+            }
+
+            const pmRows = pmByProject[p.id] || []
+            if (!pmRows.length) continue
+            const lightMembers = pmRows.map((m, i) => {
+              const prof = this.profileCache[m.user_id] || {}
+              const name = prof.display_name || prof.email || (m.user_id === uid ? 'You' : `Member ${i + 1}`)
+              return {
+                id: m.user_id,
+                name,
+                email: prof.email || '',
+                initials: initialsFor(name),
+                color: prof.color || colorForUser(m.user_id),
+                role: m.role || 'member',
+                status: 'active'
+              }
+            })
             workspaces.push({
-              id: `proj-${p.id}`,
+              id: wsId,
               name: p.name,
+              ownerId: p.ownerId || lightMembers.find((m) => m.role === 'owner')?.id || null,
               linkedProjectId: p.id,
               source: 'project',
-              members: allMembers
+              members: lightMembers,
+              membersHydrated: false,
+              hydratedFor: '',
+              membersHydratedAt: 0
             })
             seenNames.add(String(p.name).toLowerCase())
           }
-        } catch {
-          // Skip inaccessible project cleanly
-        }
-      }
 
-      this.teamWorkspaces = workspaces
-      this.workspacesLoaded = true
-      return this.teamWorkspaces
+          this.teamWorkspaces = workspaces
+          this.workspacesLoaded = true
+          this.workspacesLoadedAt = Date.now()
+          this.workspacesLoadedFor = uid
+
+          // Hydrate ONLY the currently selected workspace's full details (profiles + pending invites) in the background.
+          const targetId = activeWorkspaceId || workspaces.find((w) => w.linkedProjectId === this.selected)?.id || workspaces[0]?.id || ''
+          if (targetId) {
+            const targetWs = workspaces.find((w) => w.id === targetId)
+            if (targetWs && !targetWs.membersHydrated) {
+              this.ensureWorkspaceMembersLoaded(targetId)
+            }
+          }
+          return this.teamWorkspaces
+        } finally {
+          this.loadingWorkspaces = false
+          _inFlightTeamWorkspaces = null
+        }
+      })()
+
+      _inFlightTeamWorkspaces = run
+      return run
     },
 
     async createTeamWorkspace({ name }) {
@@ -1159,9 +1653,14 @@ export const useProjectStore = defineStore('project', {
           ownerId: auth.user.id,
           linkedProjectId: null,
           source: 'workspace',
-          members: [selfMember]
+          members: [selfMember],
+          membersHydrated: true,
+          hydratedFor: auth.user.id,
+          membersHydratedAt: Date.now()
         }
         this.teamWorkspaces.unshift(ws)
+        this.workspacesLoadedAt = Date.now()
+        this.workspacesLoadedFor = auth.user.id
         this.notify(`Created workspace "${cleanName}".`)
         return ws
       } catch {
@@ -1180,12 +1679,17 @@ export const useProjectStore = defineStore('project', {
       const ws = this.teamWorkspaces.find((w) => w.id === workspaceId)
       if (!ws) return false
 
+      const auth = useAuthStore()
+      const perms = getWorkspacePermissions(ws, auth.user, { isDemoMode })
+      if (!perms.canInvite) {
+        this.notify(`Only the owner of "${ws.name}" can invite new members.`)
+        return false
+      }
+
       if (ws.members.some((m) => String(m.email || '').toLowerCase() === normalized)) {
         this.notify(`${normalized} is already in ${ws.name}.`)
         return false
       }
-
-      const auth = useAuthStore()
       const fallbackName = String(name || '').trim() || normalized.split('@')[0]
       const newMember = {
         id: null,
@@ -1216,7 +1720,11 @@ export const useProjectStore = defineStore('project', {
           projectName: ws.name,
           email: normalized
         })
-        await this.loadTeamWorkspaces()
+        if (ok) {
+          this.invalidateProjectCache(ws.linkedProjectId)
+          await this.ensureWorkspaceMembersLoaded(ws.id, { force: true })
+          this.workspacesLoadedAt = Date.now()
+        }
         return ok
       }
 
@@ -1360,7 +1868,7 @@ export const useProjectStore = defineStore('project', {
             .eq('id', memberRowId)
           if (updErr) throw new Error(updErr.message || 'Could not confirm workspace membership.')
         }
-        await this.loadTeamWorkspaces()
+        await this.loadTeamWorkspaces({ force: true })
         this.notify('Confirmed workspace membership!')
         return true
       }
@@ -1437,52 +1945,209 @@ export const useProjectStore = defineStore('project', {
     async removeWorkspaceMember({ workspaceId, memberKey }) {
       const ws = this.teamWorkspaces.find((w) => w.id === workspaceId)
       if (!ws) return false
+      const auth = useAuthStore()
+      const perms = getWorkspacePermissions(ws, auth.user, { isDemoMode })
       const target = ws.members.find((m) => m.email === memberKey || m.id === memberKey || m.rowId === memberKey)
-      if (!target || target.role === 'owner') return false
-      ws.members = ws.members.filter((m) => m !== target)
-      // Keep task distribution in sync: the roster there is project members +
-      // project invites, so drop this person's pending invite for the linked project.
+      if (!target) return false
+      if (!perms.canRemoveTarget(target)) {
+        this.notify(
+          target.role === 'owner'
+            ? 'The workspace owner cannot be removed.'
+            : `Only the owner of "${ws.name}" can remove members or cancel invitations.`
+        )
+        return false
+      }
+
+      const isPending = isWorkspacePendingStatus(target.status)
       const targetEmail = String(target.email || '').toLowerCase()
-      if (ws.linkedProjectId && targetEmail) {
-        const invite = this.invites.find((i) => String(i.email || '').toLowerCase() === targetEmail)
-        if (invite) {
-          this.invites = this.invites.filter((i) => i !== invite)
-          if (!isDemoMode && invite.id && !String(invite.id).startsWith('invite-')) {
-            await supabase.from('project_invites').delete().eq('id', invite.id)
+
+      // Perform backend deletion FIRST in shared mode so UI never diverges if RLS rejects.
+      // Historical tasks, contributions, and financial records are intentionally preserved.
+      if (!isDemoMode && !ws.localFallback && !this.teamWorkspacesTableMissing) {
+        if (ws.source === 'workspace' && target.rowId) {
+          const { error } = await supabase.from('team_workspace_members').delete().eq('id', target.rowId)
+          if (error) {
+            this.notify(dbError(isPending ? 'cancel the invitation' : 'remove this member'))
+            return false
           }
-        }
-        // Reassign tasks that were still assigned to the removed member
-        const targetName = String(target.name || '')
-        for (const t of this.tasks) {
-          if (t.project === ws.linkedProjectId && (t.owner === targetName || (targetEmail && String(t.owner || '').toLowerCase() === targetEmail))) {
-            t.owner = 'Unassigned'
-            if (!isDemoMode && t.id) {
-              await supabase.from('tasks').update({ assignee_id: null }).eq('id', t.id)
+        } else if (ws.source === 'project' && ws.linkedProjectId) {
+          if (isPending && target.rowId) {
+            const { error } = await supabase.from('project_invites').delete().eq('id', target.rowId)
+            if (error) {
+              this.notify(dbError('cancel the invitation'))
+              return false
+            }
+          } else if (target.id) {
+            const { error } = await supabase
+              .from('project_members')
+              .delete()
+              .eq('project_id', ws.linkedProjectId)
+              .eq('user_id', target.id)
+            if (error) {
+              this.notify(dbError('remove this member'))
+              return false
             }
           }
         }
-        if (this.selected === ws.linkedProjectId) {
-          this.distributedTasks = this.distributedTasks.map((t) =>
-            (t.owner === targetName || (targetEmail && String(t.owner || '').toLowerCase() === targetEmail))
-              ? { ...t, owner: 'Unassigned' }
-              : t
-          )
-        }
       }
+
+      ws.members = ws.members.filter((m) => m !== target)
+      if (ws.linkedProjectId) {
+        if (targetEmail) {
+          const invite = this.invites.find((i) => String(i.email || '').toLowerCase() === targetEmail)
+          if (invite) {
+            this.invites = this.invites.filter((i) => i !== invite)
+            if (!isDemoMode && ws.source === 'workspace' && invite.id && !String(invite.id).startsWith('invite-')) {
+              await supabase.from('project_invites').delete().eq('id', invite.id)
+            }
+          }
+        }
+        if (this.selected === ws.linkedProjectId && target.id && !isPending) {
+          this.members = this.members.filter((m) => m.id !== target.id)
+        }
+        this.invalidateProjectCache(ws.linkedProjectId)
+      }
+
       if (isDemoMode) {
         saveStoredWorkspaces(this.teamWorkspaces)
-        return true
-      }
-      if (ws.localFallback || this.teamWorkspacesTableMissing) {
-        const auth = useAuthStore()
+      } else if (ws.localFallback || this.teamWorkspacesTableMissing) {
         saveStoredWorkspaces(this.teamWorkspaces.filter((w) => w.localFallback), auth.user?.id)
-        return true
       }
-      if (ws.source === 'workspace' && target.rowId) {
-        await supabase.from('team_workspace_members').delete().eq('id', target.rowId)
-      } else if (ws.source === 'project' && target.status === 'invited' && target.rowId) {
-        await supabase.from('project_invites').delete().eq('id', target.rowId)
+      this.workspacesLoadedAt = Date.now()
+      this.notify(
+        isPending
+          ? `Cancelled invitation for ${target.email || target.name}.`
+          : `Removed ${target.name} from "${ws.name}".`
+      )
+      return true
+    },
+
+    async renameTeamWorkspace({ workspaceId, name }) {
+      const cleanName = String(name || '').trim()
+      if (!cleanName) return false
+      const ws = this.teamWorkspaces.find((w) => w.id === workspaceId)
+      if (!ws) return false
+      const auth = useAuthStore()
+      const perms = getWorkspacePermissions(ws, auth.user, { isDemoMode })
+      if (!perms.canRenameWorkspace) {
+        this.notify(`Only the owner can rename "${ws.name}".`)
+        return false
       }
+      if (ws.source === 'project' && ws.linkedProjectId) {
+        if (!isDemoMode) {
+          const { error } = await supabase
+            .from('projects')
+            .update({ name: cleanName })
+            .eq('id', ws.linkedProjectId)
+          if (error) {
+            this.notify(dbError('rename the workspace'))
+            return false
+          }
+        }
+        const linkedProj = this.projects.find((p) => p.id === ws.linkedProjectId)
+        if (linkedProj) linkedProj.name = cleanName
+      } else if (!isDemoMode && !ws.localFallback && !this.teamWorkspacesTableMissing) {
+        const { error } = await supabase
+          .from('team_workspaces')
+          .update({ name: cleanName })
+          .eq('id', ws.id)
+        if (error) {
+          this.notify(dbError('rename the workspace'))
+          return false
+        }
+      }
+      ws.name = cleanName
+      if (isDemoMode) {
+        saveStoredWorkspaces(this.teamWorkspaces)
+      } else if (ws.localFallback || this.teamWorkspacesTableMissing) {
+        saveStoredWorkspaces(this.teamWorkspaces.filter((w) => w.localFallback), auth.user?.id)
+      }
+      this.workspacesLoadedAt = Date.now()
+      this.notify(`Renamed workspace to "${cleanName}".`)
+      return true
+    },
+
+    async leaveTeamWorkspace(workspaceId) {
+      const ws = this.teamWorkspaces.find((w) => w.id === workspaceId)
+      if (!ws) return false
+      const auth = useAuthStore()
+      const uid = auth.user?.id || ''
+      const perms = getWorkspacePermissions(ws, auth.user, { isDemoMode })
+      if (!perms.canLeaveWorkspace) {
+        this.notify(
+          perms.isOwner
+            ? 'Workspace owners cannot leave their own workspace. Delete the workspace instead.'
+            : 'You are not an active member of this workspace.'
+        )
+        return false
+      }
+
+      // Only delete the leaving user's membership row; historical tasks,
+      // contributions, and financial records remain intact.
+      if (!isDemoMode && !ws.localFallback && !this.teamWorkspacesTableMissing) {
+        if (ws.source === 'workspace') {
+          const { error } = await supabase
+            .from('team_workspace_members')
+            .delete()
+            .eq('workspace_id', ws.id)
+            .eq('user_id', uid)
+          if (error) {
+            this.notify(dbError('leave this workspace'))
+            return false
+          }
+        }
+        if (ws.linkedProjectId) {
+          const { error } = await supabase
+            .from('project_members')
+            .delete()
+            .eq('project_id', ws.linkedProjectId)
+            .eq('user_id', uid)
+          if (error) {
+            this.notify(dbError('leave this workspace'))
+            return false
+          }
+        }
+      }
+
+      const leftName = ws.name
+      const leftProjectId = ws.linkedProjectId || null
+      this.teamWorkspaces = this.teamWorkspaces.filter((w) => w.id !== workspaceId)
+      if (isDemoMode) {
+        saveStoredWorkspaces(this.teamWorkspaces)
+      } else if (ws.localFallback || this.teamWorkspacesTableMissing) {
+        saveStoredWorkspaces(this.teamWorkspaces.filter((w) => w.localFallback), uid)
+      }
+
+      if (leftProjectId) {
+        this.invalidateProjectCache(leftProjectId)
+        this.projects = this.projects.filter((p) => p.id !== leftProjectId)
+        delete this.contexts[leftProjectId]
+        delete this.overviewStages[leftProjectId]
+        if (this.selected === leftProjectId) {
+          this.unsubscribeRealtime()
+          const nextProj = this.projects[0] || null
+          if (nextProj) {
+            await this.selectProject(nextProj.id)
+          } else {
+            this.selected = ''
+            this.members = []
+            this.invites = []
+            this.tasks = []
+            this.expenses = []
+            useCalendarStore().resetForSession()
+            const [{ useAvailabilityStore }, { useMeetingsStore }] = await Promise.all([
+              import('./availability.js'),
+              import('./meetings.js')
+            ])
+            useAvailabilityStore().resetForSession()
+            useMeetingsStore().resetForSession()
+            clearSelectedProject(uid)
+          }
+        }
+      }
+
+      this.workspacesLoadedAt = Date.now()
+      this.notify(`You left "${leftName}".`)
       return true
     },
 
@@ -1494,6 +2159,11 @@ export const useProjectStore = defineStore('project', {
         return false
       }
       const auth = useAuthStore()
+      const perms = getWorkspacePermissions(ws, auth.user, { isDemoMode })
+      if (!perms.canDeleteWorkspace) {
+        this.notify(`Only the team owner can delete "${ws.name}".`)
+        return false
+      }
       if (isDemoMode) {
         this.teamWorkspaces = this.teamWorkspaces.filter((w) => w.id !== workspaceId)
         saveStoredWorkspaces(this.teamWorkspaces)
@@ -1505,10 +2175,6 @@ export const useProjectStore = defineStore('project', {
         saveStoredWorkspaces(this.teamWorkspaces.filter((w) => w.localFallback), auth.user?.id)
         this.notify(`Deleted team "${ws.name}".`)
         return true
-      }
-      if (ws.ownerId && auth.user?.id && ws.ownerId !== auth.user.id) {
-        this.notify(`Only the team owner can delete "${ws.name}".`)
-        return false
       }
       const { error } = await supabase.from('team_workspaces').delete().eq('id', ws.id)
       if (error) {

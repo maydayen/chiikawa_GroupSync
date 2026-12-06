@@ -1328,15 +1328,18 @@ html[data-workspace-theme="midnight-aurora"] select option {
   color: var(--dm-medium-ink);
 }
 
-.workspace-shell[data-theme="midnight-aurora"] .ws-delete-team-btn {
+.workspace-shell[data-theme="midnight-aurora"] .ws-delete-team-btn,
+.workspace-shell[data-theme="midnight-aurora"] .ws-leave-btn {
   background: var(--dm-overdue-bg);
   border-color: var(--dm-overdue-border);
   color: var(--dm-overdue-ink);
 }
 
-.workspace-shell[data-theme="midnight-aurora"] .ws-delete-team-btn:hover {
+.workspace-shell[data-theme="midnight-aurora"] .ws-delete-team-btn:hover,
+.workspace-shell[data-theme="midnight-aurora"] .ws-leave-btn:hover:not(:disabled) {
   background: #593342;
   border-color: #9A556A;
+  color: #FFFFFF;
 }
 
 .workspace-shell[data-theme="midnight-aurora"] .ws-confirm-btn {
