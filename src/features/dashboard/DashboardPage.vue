@@ -875,52 +875,6 @@ const priorityClass = (p) =>
           </div>
         </section>
 
-        <!-- Compact Project resources directly underneath Project tasks -->
-        <section class="desk-resources" aria-label="Project resources">
-          <div class="resources-strip">
-            <span class="resources-label">Project resources</span>
-            <div class="resources-links">
-              <a
-                v-if="linkedRepo?.htmlUrl"
-                :href="linkedRepo.htmlUrl"
-                target="_blank"
-                rel="noopener noreferrer"
-                class="resource-chip linked"
-              >
-                <Icon name="GitBranch" :size="13" />
-                <span>{{ linkedRepo.fullName || linkedRepo.name }}</span>
-              </a>
-              <RouterLink v-else :to="{ path: '/assistant', query: { tab: 'github' } }" class="resource-chip">
-                <Icon name="GitBranch" :size="13" />
-                <span>Link GitHub repo</span>
-              </RouterLink>
-
-              <a
-                v-if="linkedDoc?.url"
-                :href="linkedDoc.url"
-                target="_blank"
-                rel="noopener noreferrer"
-                class="resource-chip linked"
-              >
-                <Icon name="FileText" :size="13" />
-                <span>{{ linkedDoc.title || 'Google Docs report' }}</span>
-              </a>
-              <RouterLink v-else :to="{ path: '/assistant', query: { tab: 'docs' } }" class="resource-chip">
-                <Icon name="FileText" :size="13" />
-                <span>Link Google Docs</span>
-              </RouterLink>
-
-              <RouterLink
-                :to="{ path: '/distribution', query: { stage: 'analysis' } }"
-                class="resource-chip"
-                :class="{ linked: rubricReady }"
-              >
-                <Icon name="FileCode" :size="13" />
-                <span>{{ rubricReady ? rubricTitle : 'Add assignment brief' }}</span>
-              </RouterLink>
-            </div>
-          </div>
-        </section>
       </div>
 
       <!-- COLUMN 2: Weekly schedule -->
@@ -1086,6 +1040,55 @@ const priorityClass = (p) =>
           <Icon name="Sparkles" :size="14" />Open Syncy
         </RouterLink>
       </aside>
+
+    <!-- Project resources: full-width strip below the 3-column row -->
+      <!-- Compact Project resources underneath the 3-column row -->
+      <section class="desk-resources" aria-label="Project resources">
+        <div class="resources-strip">
+          <span class="resources-label">Project resources</span>
+          <div class="resources-links">
+            <a
+              v-if="linkedRepo?.htmlUrl"
+              :href="linkedRepo.htmlUrl"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="resource-chip linked"
+            >
+              <Icon name="GitBranch" :size="13" />
+              <span>{{ linkedRepo.fullName || linkedRepo.name }}</span>
+            </a>
+            <RouterLink v-else :to="{ path: '/assistant', query: { tab: 'github' } }" class="resource-chip">
+              <Icon name="GitBranch" :size="13" />
+              <span>Link GitHub repo</span>
+            </RouterLink>
+
+            <a
+              v-if="linkedDoc?.url"
+              :href="linkedDoc.url"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="resource-chip linked"
+            >
+              <Icon name="FileText" :size="13" />
+              <span>{{ linkedDoc.title || 'Google Docs report' }}</span>
+            </a>
+            <RouterLink v-else :to="{ path: '/assistant', query: { tab: 'docs' } }" class="resource-chip">
+              <Icon name="FileText" :size="13" />
+              <span>Link Google Docs</span>
+            </RouterLink>
+
+            <RouterLink
+              :to="{ path: '/distribution', query: { stage: 'analysis' } }"
+              class="resource-chip"
+              :class="{ linked: rubricReady }"
+            >
+              <Icon name="FileCode" :size="13" />
+              <span>{{ rubricReady ? rubricTitle : 'Add assignment brief' }}</span>
+            </RouterLink>
+          </div>
+        </div>
+      </section>
+
 
     <!-- FULL-WIDTH BOTTOM STRIP: Team contributions -->
     <section class="desk-contributions" aria-label="Team contributions">

@@ -972,7 +972,7 @@
 /* ===== 4. Middle row: Weekly schedule | Project tasks | Syncy assistant ===== */
 .overview-page .working-desk.desk-grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1.15fr) minmax(240px, 0.7fr);
   gap: 18px;
   align-items: stretch;
   min-width: 0;
@@ -1556,9 +1556,11 @@
 }
 
 /* --- Left Column (below Project Tasks): Compact Project Resources --- */
+.overview-page .desk-resources-below { margin-top: 4px; }
+.overview-page .desk-resources-below .desk-resources { border-top: 0; }
+
 .overview-page .desk-resources {
-  padding-top: 12px;
-  border-top: 1px solid #E6EAF0;
+  padding-top: 0;
   min-width: 0;
 }
 
