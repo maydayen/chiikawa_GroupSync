@@ -177,7 +177,9 @@ test('Task Distribution asks for missing details when no tasks or requirements e
     proposal: {
       ...proposal,
       allocations: [
-        { id: 'x1', title: 'New QA Verification', owner: projectStore.members[0].name, priority: 'High', effort: '2h', due: '2026-12-09', reason: 'Needs final check' }
+        // Members start empty for new projects; fall back to 'You' so the
+        // confirmation flow doesn't depend on a seeded demo roster.
+        { id: 'x1', title: 'New QA Verification', owner: projectStore.members[0]?.name || 'You', priority: 'High', effort: '2h', due: '2026-12-09', reason: 'Needs final check' }
       ]
     }
   }]
