@@ -1,3 +1,4 @@
+import { todayKey, zonedParts, preferredTimeZone, eventsOnDay } from '../utils/dateTime.js'
 import { minutes, shiftDay } from '../features/meetings/calendar.js'
 
 const WORK_START = 540  // 09:00
@@ -36,7 +37,7 @@ function toTime(totalMinutes) {
 
 // Plans recommended work blocks for tasks in free calendar slots between today
 // (or the deadline, whichever is later scope) and the deadline, avoiding busy times.
-export function planTaskEvents({ tasks, projectId, events, today }) {
+export function planTaskEvents({ tasks, projectId, events, today = todayKey(), now = Date.now(), timeZone = preferredTimeZone() }) {
   const planned = []
   const busy = [...events]
 
@@ -48,12 +49,15 @@ export function planTaskEvents({ tasks, projectId, events, today }) {
     const endDay = due < startDay ? startDay : due
 
     let remaining = effortHours(task.effort) * 60
+    const current=zonedParts(now,timeZone)
     let day = startDay
     while (remaining > 0 && day <= endDay) {
-      const gaps = freeGaps(busy.filter(e => e.date === day))
+      const gaps = freeGaps(eventsOnDay(busy,day))
       for (const [gapStart, gapEnd] of gaps) {
         if (remaining <= 0) break
-        let cursor = gapStart
+        const cutoff=day===current.date?Math.ceil((Number(current.time.slice(0,2))*60+Number(current.time.slice(3))+1)/15)*15:0
+        let cursor = Math.max(gapStart,cutoff)
+        if(day<current.date)continue
         while (remaining > 0 && gapEnd - cursor >= 60) {
           const block = Math.min(MAX_BLOCK_MINUTES, remaining, gapEnd - cursor)
           planned.push({
@@ -61,6 +65,7 @@ export function planTaskEvents({ tasks, projectId, events, today }) {
             project: projectId,
             title: task.title.trim() || `Task ${index + 1}`,
             date: day,
+            timeZone,
             start: toTime(cursor),
             end: toTime(cursor + block),
             kind: 'personal',

@@ -1,3 +1,4 @@
+import { todayKey } from '../src/utils/dateTime.js'
 import crypto from 'node:crypto'
 import { GoogleGenAI } from '@google/genai'
 import { createClient } from '@supabase/supabase-js'
@@ -110,7 +111,7 @@ export async function fetchLiveProjectSnapshot({
 } = {}) {
   const base = {
     project: workspace.project || { id: projectId || '', name: 'Project', course: '', due: 'TBD', budget: 0 },
-    today: workspace.today || new Date().toISOString().slice(0, 10),
+    today: workspace.today || todayKey(),
     members: Array.isArray(workspace.members) ? workspace.members : [],
     tasks: Array.isArray(workspace.tasks) ? workspace.tasks : [],
     expenses: Array.isArray(workspace.expenses) ? workspace.expenses : [],
@@ -260,7 +261,7 @@ export async function fetchLiveProjectSnapshot({
 
 export function computeLiveMetrics(snapshot) {
   const tasks = Array.isArray(snapshot.tasks) ? snapshot.tasks : []
-  const today = snapshot.today || new Date().toISOString().slice(0, 10)
+  const today = snapshot.today || todayKey()
   const members = Array.isArray(snapshot.members) ? snapshot.members : []
   const expenses = Array.isArray(snapshot.expenses) ? snapshot.expenses : []
 

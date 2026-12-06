@@ -1,3 +1,6 @@
+import { eventInstants, preferredTimeZone } from '../utils/dateTime.js'
+import { persistCalendarEvent } from '../services/calendarPersistence.js'
+import { demoDay } from './demoDates.js'
 import { defineStore } from 'pinia'
 import { supabase, isDemoMode } from '../services/supabase.js'
 import { eventToDb, eventFromDb } from './supabaseMaps.js'
@@ -39,10 +42,10 @@ function isUuid(val) {
 export const useCalendarStore=defineStore('calendar',{
  state:()=>({
   events:[
-   {id:'kickoff',project:'campus',title:'Weekly team check-in',date:'2026-12-01',start:'09:00',end:'10:00',kind:'team',location:'Library · Room 2',note:'Share progress and decide the next step.'},
-   {id:'focus',project:'campus',title:'Research & writing',date:'2026-12-01',start:'10:30',end:'12:00',kind:'personal',location:'',note:'A quiet block to bring the report together.'},
-   {id:'review',project:'campus',title:'Design review',date:'2026-12-03',start:'14:00',end:'15:00',kind:'team',location:'Studio 4',note:'Review the presentation with the team.'},
-   {id:'milestone',project:'campus',title:'First draft milestone',date:'2026-12-04',start:'11:00',end:'11:30',kind:'deadline',location:'',note:'Share a draft for team feedback.'}
+   {id:'kickoff',project:'campus',title:'Weekly team check-in',date:demoDay(1),start:'09:00',end:'10:00',kind:'team',location:'Library · Room 2',note:'Share progress and decide the next step.'},
+   {id:'focus',project:'campus',title:'Research & writing',date:demoDay(1),start:'10:30',end:'12:00',kind:'personal',location:'',note:'A quiet block to bring the report together.'},
+   {id:'review',project:'campus',title:'Design review',date:demoDay(2),start:'14:00',end:'15:00',kind:'team',location:'Studio 4',note:'Review the presentation with the team.'},
+   {id:'milestone',project:'campus',title:'First draft milestone',date:demoDay(7),start:'11:00',end:'11:30',kind:'deadline',location:'',note:'Share a draft for team feedback.'}
   ],
   taskEventLinks: readStorageJson(TASK_LINKS_KEY),
   localEventColors: readStorageJson(EVENT_COLORS_KEY)
@@ -137,7 +140,11 @@ export const useCalendarStore=defineStore('calendar',{
     const sourceTaskId = event?.sourceTaskId ? String(event.sourceTaskId) : taskIdFromPrefix
     const linkedId = sourceTaskId ? this.getLinkedEventId(event.project, sourceTaskId) : null
     const targetId = linkedId || (taskIdFromPrefix ? null : event.id)
-    const working = { ...event, id: targetId, ...(sourceTaskId ? { sourceTaskId } : {}) }
+    const working = { ...event, id: targetId, timeZone:event.timeZone||preferredTimeZone(), ...(sourceTaskId ? { sourceTaskId } : {}) }
+    const previous = this.events.find(e=>e.id===targetId)
+    if(previous && previous.date!==working.date && (!working.endDate || working.endDate===previous.date))working.endDate=working.date
+    Object.assign(working,eventInstants(working))
+    if(working.endsAt<=working.startsAt)throw new Error('End time must be after start time.')
 
     const existingIdx = working.id ? this.events.findIndex((e) => e.id === working.id) : -1
     const tempId = existingIdx >= 0 ? this.events[existingIdx].id : (working.id || `local-${crypto.randomUUID()}`)
@@ -152,33 +159,10 @@ export const useCalendarStore=defineStore('calendar',{
 
     if (isDemoMode) return this.events.find((e) => e.id === tempId) || optimistic
 
-    const dbPayload = eventToDb(working)
-    const isRealDbId = Boolean(
-      working.id &&
-      !String(working.id).startsWith('local-') &&
-      !String(working.id).startsWith('ai-task-') &&
-      !String(working.id).startsWith('proposal-') &&
-      !String(working.id).startsWith('team-task-') &&
-      isUuid(String(working.id))
-    )
-
-    if (isRealDbId) {
-      let { error } = await supabase.from('calendar_events').update(dbPayload).eq('id', working.id)
-      if (isMissingColorColumnError(error)) {
-        const { color: _omit, ...withoutColor } = dbPayload
-        await supabase.from('calendar_events').update(withoutColor).eq('id', working.id)
-      }
-      return this.events.find((e) => e.id === working.id) || optimistic
-    }
-
-    const row = { project_id: working.project, ...dbPayload }
-    let { data, error } = await supabase.from('calendar_events').insert(row).select('*').single()
-    if (isMissingColorColumnError(error)) {
-      const { color: _omit, ...withoutColor } = row
-      const retry = await supabase.from('calendar_events').insert(withoutColor).select('*').single()
-      data = retry.data
-    }
-    if (data) {
+    try {
+      const dbPayload = eventToDb(working)
+      const data = await persistCalendarEvent(supabase,working.project,isUuid(String(working.id||''))?working.id:null,dbPayload)
+      if(data) {
       const mapped = eventFromDb(data)
       const merged = {
         ...mapped,
@@ -201,8 +185,21 @@ export const useCalendarStore=defineStore('calendar',{
       if (sourceTaskId) this.linkTaskEvent(working.project, sourceTaskId, merged.id)
       return merged
     }
-    return optimistic
+    } catch(cause) {
+      const index=this.events.findIndex(e=>e.id===tempId)
+      if(previous) { if(index>=0)this.events[index]=previous;else this.events.push(previous) }
+      else this.events=this.events.filter(e=>e.id!==tempId)
+      this.setLocalColor(tempId,previous?.color||'')
+      if(sourceTaskId) {
+        const links={...(this.taskEventLinks[working.project]||{})}
+        if(linkedId)links[sourceTaskId]=linkedId;else delete links[sourceTaskId]
+        this.taskEventLinks={...this.taskEventLinks,[working.project]:links}
+        writeStorageJson(TASK_LINKS_KEY,this.taskEventLinks)
+      }
+      throw cause
+    }
   },
+
   async remove(id){
     const existing = this.events.find((e) => e.id === id)
     this.events=this.events.filter(e=>e.id!==id)

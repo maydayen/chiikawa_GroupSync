@@ -1,3 +1,4 @@
+import { todayKey, weekStart as currentWeekStart, futureSlots, preferredTimeZone } from '../src/utils/dateTime.js'
 import { GoogleGenAI } from '@google/genai'
 
 const MODELS = ['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite', 'gemini-4-hydrogen']
@@ -340,8 +341,8 @@ export async function analyzeDocumentForTasks({
   fileBase64 = '',
   members = [],
   projectName = 'Project',
-  projectDue = '2026-12-08',
-  today = '2026-12-01',
+  projectDue = '',
+  today = todayKey(),
   calendarEvents = [],
   apiKey
 }) {
@@ -398,7 +399,7 @@ export async function refineTasksInConversation({
   members = [],
   previousInteractionId = null,
   projectName = 'Project',
-  today = '2026-12-01',
+  today = todayKey(),
   calendarEvents = [],
   apiKey
 }) {
@@ -448,7 +449,7 @@ export async function verifySubmission({
   fileMimeType = '',
   fileBase64 = '',
   projectName = 'Project',
-  today = '2026-12-01',
+  today = todayKey(),
   apiKey
 }) {
   const rubric = String(rubricText || '').trim()
@@ -512,7 +513,7 @@ export async function summarizeDraft({
   fileMimeType = '',
   fileBase64 = '',
   projectName = 'Project',
-  today = '2026-12-01',
+  today = todayKey(),
   apiKey
 }) {
   const hasBinaryDoc = Boolean(fileBase64 && fileMimeType)
@@ -572,7 +573,7 @@ export async function generateProjectSignals({
   budget = 0,
   events = [],
   due = '',
-  today = '2026-12-01',
+  today = todayKey(),
   apiKey
 }) {
   const ai = new GoogleGenAI({ apiKey: getServerApiKey(apiKey), apiVersion: 'v1beta' })
@@ -603,7 +604,7 @@ export async function draftNudgeMessage({
   alertDetail = '',
   tasks = [],
   events = [],
-  today = '2026-12-01',
+  today = todayKey(),
   apiKey
 }) {
   const cleanTeammate = String(teammate || '').trim()
@@ -627,7 +628,7 @@ export async function summarizeTeamProgress({
   expenses = [],
   budget = 0,
   projectName = 'Project',
-  today = '2026-12-01',
+  today = todayKey(),
   apiKey
 }) {
   const ai = new GoogleGenAI({ apiKey: getServerApiKey(apiKey), apiVersion: 'v1beta' })
@@ -671,14 +672,14 @@ const SLOT_SUGGESTION_FORMAT = {
   }
 }
 
-export async function extractScheduleFromImage({ fileBase64 = '', fileMimeType = 'image/png', referenceDate = '2026-12-01', apiKey }) {
+export async function extractScheduleFromImage({ fileBase64 = '', fileMimeType = 'image/png', referenceDate = currentWeekStart(todayKey()), timeZone = preferredTimeZone(), apiKey }) {
   const ai = new GoogleGenAI({ apiKey: getServerApiKey(apiKey), apiVersion: 'v1beta' })
   const cleanedBase64 = cleanBase64(fileBase64)
   if (!cleanedBase64) throw new HttpError(400, 'A timetable image is required.')
   const interaction = await createWithFallback(ai, {
     system_instruction: 'You read timetable screenshots for student teams and extract the class/activity schedule as structured events. Times are 24h HH:MM. If the image is a weekly timetable without dates, map rows to the week starting on the given reference date (Monday). Use kind busy for classes and lectures.',
     input: [
-      { type: 'text', text: 'Reference date (the coming Monday): ' + referenceDate + '. Extract every class/activity shown in this timetable screenshot as events.' },
+      { type: 'text', text: 'Reference Monday: ' + referenceDate + '. Timezone: ' + timeZone + '. Extract every class/activity shown in this timetable screenshot as events.' },
       { type: 'document', data: cleanedBase64, mime_type: fileMimeType }
     ],
     response_format: SCHEDULE_EXTRACTION_FORMAT
@@ -687,16 +688,16 @@ export async function extractScheduleFromImage({ fileBase64 = '', fileMimeType =
   return { reply: String(parsed.reply || '').trim(), events: Array.isArray(parsed.events) ? parsed.events : [] }
 }
 
-export async function suggestMeetingSlots({ availability = [], busyEvents = [], members = [], weekStart = '2026-12-01', durationMinutes = 60, today = '2026-12-01', apiKey }) {
+export async function suggestMeetingSlots({ availability = [], busyEvents = [], members = [], weekStart = currentWeekStart(todayKey()), durationMinutes = 60, today = todayKey(), timeZone = preferredTimeZone(), apiKey }) {
   const ai = new GoogleGenAI({ apiKey: getServerApiKey(apiKey), apiVersion: 'v1beta' })
   const snapshot = JSON.stringify({ availability, busyEvents, members, weekStart, durationMinutes }, null, 1)
   const interaction = await createWithFallback(ai, {
-    system_instruction: 'You recommend meeting slots for a student team. Use each member availability (available blocks) and avoid their busy blocks and existing calendar events. Prefer times inside the stated week, working hours 08:00-22:00 MYT. Rank slots by how many members are free. Return at most 5 slots.',
-    input: 'Reference week start: ' + weekStart + '\nToday: ' + today + '\nDesired duration: ' + durationMinutes + ' minutes\n\nWorkspace data:\n' + snapshot + '\n\nSuggest the best meeting slots.',
+    system_instruction: 'You recommend meeting slots for a student team. Use each member availability (available blocks) and avoid their busy blocks and existing calendar events. Prefer times inside the stated week, working hours 08:00-22:00 in the supplied timezone. Rank slots by how many members are free. Return at most 5 slots.',
+    input: 'Reference week start: ' + weekStart + '\nCurrent server time: ' + new Date().toISOString() + '\nTimezone: ' + timeZone + '\nToday: ' + today + '\nDesired duration: ' + durationMinutes + ' minutes\n\nWorkspace data:\n' + snapshot + '\n\nSuggest the best meeting slots.',
     response_format: SLOT_SUGGESTION_FORMAT
   })
   const parsed = parseJsonResponse(interaction.output_text)
-  return { reply: String(parsed.reply || '').trim(), slots: Array.isArray(parsed.slots) ? parsed.slots : [] }
+  return { reply: String(parsed.reply || '').trim(), slots: futureSlots(Array.isArray(parsed.slots) ? parsed.slots : [],Date.now(),timeZone) }
 }
 
 const GITHUB_INSIGHTS_FORMAT = {
@@ -749,7 +750,7 @@ export async function analyzeGithubContributions({
   tasks = [],
   members = [],
   projectName = 'Project',
-  today = '2026-12-01',
+  today = todayKey(),
   isDemoData = false,
   apiKey
 }) {
@@ -790,7 +791,7 @@ export async function generateWeeklyGithubReport({
   tasks = [],
   members = [],
   projectName = 'Project',
-  today = '2026-12-01',
+  today = todayKey(),
   isDemoData = false,
   apiKey
 }) {
@@ -830,7 +831,7 @@ export async function analyzeDocsContributions({
   tasks = [],
   members = [],
   projectName = 'Project',
-  today = '2026-12-01',
+  today = todayKey(),
   isDemoData = false,
   apiKey
 }) {
@@ -871,7 +872,7 @@ export async function generateWeeklyDocsReport({
   tasks = [],
   members = [],
   projectName = 'Project',
-  today = '2026-12-01',
+  today = todayKey(),
   isDemoData = false,
   apiKey
 }) {
@@ -945,7 +946,7 @@ export async function generateOverallProjectReport({
   projectName = 'Project',
   course = '',
   due = 'TBD',
-  today = '2026-12-01',
+  today = todayKey(),
   completionPercent = 0,
   budget = 0,
   spent = 0,
