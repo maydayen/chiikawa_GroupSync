@@ -794,15 +794,6 @@ const priorityClass = (p) =>
               >
                 Sort: {{ taskSort === 'due' ? 'Upcoming' : 'Priority' }}
               </button>
-              <button
-                v-if="!statusFilter && taskFilter !== 'overdue'"
-                type="button"
-                class="subtle-action-btn"
-                :aria-pressed="showCompleted"
-                @click="showCompleted = !showCompleted"
-              >
-                {{ showCompleted ? 'Hide done' : 'Show done' }}
-              </button>
             </div>
           </div>
 
