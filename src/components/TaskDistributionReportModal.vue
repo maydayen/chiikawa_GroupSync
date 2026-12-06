@@ -2,6 +2,7 @@
 import { formatTimestamp } from '../utils/dateTime.js'
 import { computed } from 'vue'
 import Icon from './Icon.vue'
+import AppSelect from './AppSelect.vue'
 import TaskDistributionReportBody from './TaskDistributionReportBody.vue'
 import { printTaskDistributionReportPdf } from '../utils/taskDistributionReportPdf'
 
@@ -46,17 +47,15 @@ function exportPdf() {
         </div>
 
         <div class="td-report-toolbar">
-          <select
+          <AppSelect
             v-if="reports.length > 1"
             class="td-report-history-select"
-            :value="report.id"
+            :model-value="report.id"
+            :options="reports.map((r) => ({ value: r.id, label: `${formatDateTime(r.meta?.generatedAt)} · ${r.meta?.approvalStatus === 'confirmed' ? 'Approved' : 'Draft'}` }))"
             aria-label="Select report version"
-            @change="emit('selectReport', $event.target.value)"
-          >
-            <option v-for="r in reports" :key="r.id" :value="r.id">
-              {{ formatDateTime(r.meta?.generatedAt) }} · {{ r.meta?.approvalStatus === 'confirmed' ? 'Approved' : 'Draft' }}
-            </option>
-          </select>
+            compact
+            @update:model-value="emit('selectReport', $event)"
+          />
           <button type="button" class="button secondary" :disabled="loading" @click="emit('regenerate')">
             <Icon name="RefreshCw" :size="14" />
             <span>{{ loading ? 'Generating…' : 'Regenerate' }}</span>

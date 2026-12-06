@@ -1379,7 +1379,7 @@ export const useProjectStore = defineStore('project', {
     async addExpense(expense) {
       if (isDemoMode) {
         this.expenses.push({ ...expense, id: Date.now(), project: this.selected })
-        this.notify('Expense recorded in this demo.')
+        this.notify('Expense recorded in local workspace.')
         return
       }
       const fallbackPaidBy = useAuthStore().user?.id || this.members.find((m) => m.id)?.id || null
@@ -1414,7 +1414,7 @@ export const useProjectStore = defineStore('project', {
           name: String(changes.name || this.expenses[index].name).trim() || this.expenses[index].name,
           amount: Math.round(Number(changes.amount || this.expenses[index].amount) * 100) / 100
         }
-        this.notify('Expense updated in this demo.')
+        this.notify('Expense updated.')
         return
       }
       const merged = { ...this.expenses[index], ...changes }
@@ -1433,7 +1433,7 @@ export const useProjectStore = defineStore('project', {
 
     async removeExpense(id) {
       this.expenses = this.expenses.filter((e) => e.id !== id)
-      if (isDemoMode) { this.notify('Expense removed from this demo.'); return }
+      if (isDemoMode) { this.notify('Expense removed.'); return }
       const { error } = await supabase.from('expenses').delete().eq('id', id)
       if (!error) this.invalidateProjectCache(this.selected)
       this.notify(error ? dbError('remove the expense') : 'Expense removed for everyone.')
@@ -1470,7 +1470,7 @@ export const useProjectStore = defineStore('project', {
         if (projectId === this.selected && !this.invites.some((i) => i.email === normalized)) {
           this.invites.push({ id: `invite-${Date.now()}`, email: normalized })
         }
-        this.notify(`Demo: ${normalized} would be invited to this project.`)
+        this.notify(`Local workspace: sign in to send an email invitation to ${normalized}.`)
         return true
       }
       const auth = useAuthStore()

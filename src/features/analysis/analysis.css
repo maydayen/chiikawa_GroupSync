@@ -15,22 +15,28 @@
 .analysis-back-btn {
   display: inline-grid;
   place-items: center;
-  width: 36px;
-  height: 36px;
-  margin-top: 4px;
+  width: 38px;
+  height: 38px;
+  margin-top: 2px;
   flex-shrink: 0;
-  border: 1px solid #e2e8ec;
-  border-radius: 9px;
-  background: #fff;
-  color: #4a5b64;
+  border: 1px solid var(--theme-border, #dce5f0);
+  border-radius: 10px;
+  background: var(--theme-surface-card, #ffffff);
+  color: var(--theme-ink, #2c3e5a);
   cursor: pointer;
-  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+  box-shadow: 0 1px 3px rgba(23, 38, 80, 0.05);
+  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
 }
 
 .analysis-back-btn:hover {
-  background: #f2f6f8;
-  border-color: #cbd5db;
-  color: #23343d;
+  background: var(--theme-accent-soft, #eef3fc);
+  border-color: var(--theme-border-strong, #b9c9e8);
+  color: var(--theme-ink, #172650);
+}
+
+.analysis-back-btn:focus-visible {
+  outline: 2px solid var(--theme-accent, #3858c8);
+  outline-offset: 2px;
 }
 
 .analysis-heading > div > p > span {
@@ -91,24 +97,27 @@
 .analysis-chat-title {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 12px;
   min-width: 0;
 }
 
 .analysis-mini-otter {
-  width: 40px;
-  height: 40px;
+  width: 44px;
+  height: 44px;
+  padding: 3px;
   flex-shrink: 0;
-  border-radius: 10px;
-  background: #eef5fa;
+  border-radius: 12px;
+  border: 1px solid var(--theme-border, #dce6f7);
+  background: linear-gradient(145deg, var(--theme-accent-soft, #edf3ff), rgba(238, 232, 255, 0.72));
   display: grid;
   place-items: center;
   overflow: hidden;
+  box-shadow: 0 2px 8px rgba(36, 53, 82, 0.07);
 }
 
 .analysis-mini-otter .otter {
-  width: 38px;
-  height: 38px;
+  width: 36px;
+  height: 36px;
 }
 
 .icon-text-btn {
@@ -220,22 +229,37 @@
 .analysis-quick-prompts {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
-  padding: 0 18px 10px;
+  gap: 8px;
+  padding: 12px 18px 4px;
 }
 
 .analysis-quick-prompts button {
-  border: 1px solid #e2e9ee;
-  background: #f9fbfc;
-  color: #546670;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 1px solid var(--theme-border, #d8e3f4);
+  background: linear-gradient(135deg, #ffffff 0%, var(--theme-accent-soft, #eef3fc) 100%);
+  color: var(--theme-ink, #233862);
   border-radius: 999px;
-  padding: 5px 10px;
-  font-size: 11px;
+  padding: 7px 13px;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.25;
+  cursor: pointer;
+  box-shadow: 0 1px 3px rgba(23, 38, 80, 0.05);
+  transition: background 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease, color 0.16s ease, transform 0.16s ease;
+}
+
+.analysis-quick-prompts button svg {
+  color: var(--theme-accent, #3858c8);
+  flex-shrink: 0;
 }
 
 .analysis-quick-prompts button:hover:not(:disabled) {
-  background: #eef4f8;
-  border-color: #cedbe4;
+  background: linear-gradient(135deg, #ffffff 0%, var(--theme-accent-soft-hover, #e1ebfc) 100%);
+  border-color: var(--theme-accent, #8ca8ea);
+  box-shadow: 0 4px 12px rgba(56, 88, 200, 0.12);
+  transform: translateY(-1px);
 }
 
 .analysis-quick-prompts button:disabled {

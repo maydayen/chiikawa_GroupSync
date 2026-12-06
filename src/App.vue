@@ -22,6 +22,7 @@ import ConfirmModal from './components/ConfirmModal.vue'
 import Otter from './components/Otter.vue'
 import SynkitaLogo from './components/SynkitaLogo.vue'
 import ProjectSwitcher from './components/ProjectSwitcher.vue'
+import AppSelect from './components/AppSelect.vue'
 
 const SIDEBAR_DEFAULT = 240
 const SIDEBAR_MIN = 200
@@ -475,6 +476,18 @@ function onResizerKeydown(event) {
 function showTooltip(event, text) {
   if (!sidebarCollapsed.value) return
   const rect = event.currentTarget.getBoundingClientRect()
+  tooltip.text = text
+  tooltip.top = Math.round(rect.top + rect.height / 2)
+  tooltip.left = Math.round(rect.right + 10)
+  tooltip.visible = true
+}
+
+function showTruncatedTooltip(event, text) {
+  const el = event.currentTarget
+  if (!el || !text) return
+  const label = el.querySelector('.sidebar-team-name, .sidebar-ws-proj-name')
+  if (label && label.scrollWidth <= label.clientWidth + 1) return
+  const rect = el.getBoundingClientRect()
   tooltip.text = text
   tooltip.top = Math.round(rect.top + rect.height / 2)
   tooltip.left = Math.round(rect.right + 10)
@@ -938,8 +951,12 @@ async function leave() {
                   type="button"
                   class="sidebar-team-item"
                   :class="{ active: ws.projectIds?.includes(store.selected) || ws.linkedProjectId === store.selected }"
-                  :title="`Manage ${ws.name} (${ws.members.length} ${ws.members.length === 1 ? 'member' : 'members'}, ${ws.projects.length} ${ws.projects.length === 1 ? 'project' : 'projects'})`"
+                  :title="`${ws.name} (${ws.members.length} ${ws.members.length === 1 ? 'member' : 'members'}, ${ws.projects.length} ${ws.projects.length === 1 ? 'project' : 'projects'})`"
                   @click="openWorkspaceManager(ws.id)"
+                  @mouseenter="showTruncatedTooltip($event, ws.name)"
+                  @mouseleave="hideTooltip"
+                  @focus="showTruncatedTooltip($event, ws.name)"
+                  @blur="hideTooltip"
                 >
                   <Icon :name="ws.source === 'workspace' ? 'Users' : 'Folder'" :size="13" />
                   <span class="sidebar-team-name">{{ ws.name }}</span>
@@ -953,8 +970,12 @@ async function leave() {
                   type="button"
                   class="sidebar-ws-project-item"
                   :class="{ active: proj.id === store.selected }"
-                  :title="`Switch to ${proj.name}`"
+                  :title="proj.name"
                   @click="menu = false; switchProjectById(proj.id)"
+                  @mouseenter="showTruncatedTooltip($event, proj.name)"
+                  @mouseleave="hideTooltip"
+                  @focus="showTruncatedTooltip($event, proj.name)"
+                  @blur="hideTooltip"
                 >
                   <span class="sidebar-ws-proj-dot" aria-hidden="true"></span>
                   <span class="sidebar-ws-proj-name">{{ proj.name }}</span>
@@ -1044,7 +1065,7 @@ async function leave() {
     </aside>
 
     <div
-      v-if="sidebarCollapsed && tooltip.visible"
+      v-if="tooltip.visible"
       class="sidebar-tooltip"
       role="tooltip"
       :style="{ top: tooltip.top + 'px', left: tooltip.left + 'px' }"
@@ -1271,14 +1292,14 @@ async function leave() {
                   <small v-if="item.availabilityWarning" class="syncy-prop-warn">{{ item.availabilityWarning }}</small>
                 </div>
                 <div class="syncy-prop-controls">
-                  <select
+                  <AppSelect
                     v-model="item.owner"
+                    :options="store.members.map((m) => ({ value: m.name, label: m.name }))"
                     :disabled="msg.proposal.status !== 'pending'"
                     :aria-label="`Owner for ${item.title}`"
+                    compact
                     @change="item.editedByUser = true"
-                  >
-                    <option v-for="m in store.members" :key="m.name" :value="m.name">{{ m.name }}</option>
-                  </select>
+                  />
                   <input
                     v-model="item.effort"
                     type="text"
@@ -1287,17 +1308,15 @@ async function leave() {
                     placeholder="2h"
                     @change="item.effortEditedByUser = true"
                   />
-                  <select
+                  <AppSelect
                     v-model="item.priority"
+                    :options="['High', 'Medium', 'Low']"
                     :disabled="msg.proposal.status !== 'pending'"
                     :aria-label="`Priority for ${item.title}`"
                     class="syncy-prop-priority"
+                    compact
                     @change="item.editedByUser = true"
-                  >
-                    <option value="High">High</option>
-                    <option value="Medium">Medium</option>
-                    <option value="Low">Low</option>
-                  </select>
+                  />
                 </div>
               </div>
             </div>
@@ -1466,6 +1485,7 @@ async function leave() {
                 type="button"
                 class="ws-list-item"
                 :class="{ active: activeTeamWorkspace?.id === ws.id }"
+                :title="ws.name"
                 @click="selectWorkspaceInModal(ws.id)"
               >
                 <div class="ws-item-top">
@@ -1483,7 +1503,7 @@ async function leave() {
 
           <div v-if="activeTeamWorkspace" class="ws-detail-col">
             <div class="ws-detail-head">
-              <div>
+              <div class="ws-detail-title-group">
                 <form v-if="renamingWorkspace && activeWsPerms.canRenameWorkspace" class="ws-rename-form" @submit.prevent="submitRenameWorkspace">
                   <input
                     v-model="renameWorkspaceDraft"
@@ -1497,7 +1517,7 @@ async function leave() {
                   <button type="button" class="ws-rename-cancel-btn" :disabled="workspaceActionBusy" @click="cancelRenameWorkspace">Cancel</button>
                 </form>
                 <div v-else class="ws-title-row">
-                  <h3>{{ activeTeamWorkspace.name }}</h3>
+                  <h3 :title="activeTeamWorkspace.name">{{ activeTeamWorkspace.name }}</h3>
                   <button
                     v-if="activeTeamWorkspace.source === 'workspace' && activeWsPerms.canRenameWorkspace"
                     type="button"
@@ -1510,8 +1530,8 @@ async function leave() {
                     <span>Rename</span>
                   </button>
                 </div>
-                <span>
-                  {{ activeTeamWorkspace.members.length }} {{ activeTeamWorkspace.members.length === 1 ? 'person' : 'people' }}
+                <span class="ws-detail-meta">
+                  {{ activeTeamWorkspace.members.length }} {{ activeTeamWorkspace.members.length === 1 ? 'member' : 'members' }}
                   · {{ activeTeamWorkspace.projects?.length || 0 }} {{ (activeTeamWorkspace.projects?.length || 0) === 1 ? 'project' : 'projects' }}
                 </span>
               </div>
@@ -1680,7 +1700,10 @@ async function leave() {
                 >
                   Confirm
                 </button>
-                <span class="ws-status-pill" :class="['invited', 'pending'].includes(m.status) ? 'is-invited' : 'is-active'">
+                <span
+                  class="ws-status-pill"
+                  :class="['invited', 'pending'].includes(m.status) ? 'is-invited' : (m.role === 'owner' ? 'is-owner' : 'is-member')"
+                >
                   {{ ['invited', 'pending'].includes(m.status) ? 'Pending' : (m.role === 'owner' ? 'Owner' : 'Member') }}
                 </span>
                 <button
@@ -1874,6 +1897,8 @@ async function leave() {
   margin-top: 18px;
   padding-top: 14px;
   border-top: 1px solid var(--theme-divider, rgba(196, 210, 234, 0.72));
+  min-width: 0;
+  max-width: 100%;
 }
 
 .workspace-shell .sidebar-people {

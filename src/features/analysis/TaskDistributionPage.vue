@@ -15,6 +15,7 @@ import { effortHours, planTaskEvents } from '../../stores/planner.js'
 import { suggestMissingAllocations, memberWorkloadSummary, dailyTimeBlocks, hasValidAllocation, prettyTime, clashesWithEvents } from '../../stores/allocation.js'
 import Icon from '../../components/Icon.vue'
 import Otter from '../../components/Otter.vue'
+import AppSelect from '../../components/AppSelect.vue'
 import '../analysis/analysis.css'
 
 const s = useProjectStore()
@@ -1107,6 +1108,22 @@ async function saveModalEdit() {
   showCloseConfirm.value = false
 }
 
+const distOwnerOptions = computed(() =>
+  s.teamWithInvites.map((m) => ({ value: m.name, label: m.name }))
+)
+const distPriorityOptions = [
+  { value: 'High', label: 'High' },
+  { value: 'Medium', label: 'Medium' },
+  { value: 'Low', label: 'Low' }
+]
+function quickPromptIcon(prompt) {
+  const lower = String(prompt || '').toLowerCase()
+  if (lower.includes('balance') || lower.includes('workload')) return 'Users'
+  if (lower.includes('review') || lower.includes('qa')) return 'ShieldCheck'
+  if (lower.includes('break down') || lower.includes('smaller')) return 'ListTodo'
+  return 'Sparkles'
+}
+
 function deleteTaskById(id) {
   if (s.deleteTask) {
     s.deleteTask(id)
@@ -1209,11 +1226,13 @@ function deleteTaskById(id) {
                 v-for="q in quickPrompts"
                 :key="q"
                 type="button"
+                class="analysis-prompt-pill"
                 :class="{ active: activePrompt === q }"
                 :disabled="loading || !s.distributedTasks.length"
                 @click="runRefine(q)"
               >
-                {{ q }}
+                <Icon :name="quickPromptIcon(q)" :size="13" />
+                <span>{{ q }}</span>
               </button>
             </div>
 
@@ -1300,18 +1319,12 @@ function deleteTaskById(id) {
                 <div class="dist-task-meta">
                   <label>
                     <span>Assignee</span>
-                    <select v-model="task.owner" :aria-label="`Assignee for task ${index + 1}`">
-                      <option v-for="m in s.teamWithInvites" :key="m.email || m.name" :value="m.name">{{ m.name }}</option>
-                    </select>
+                    <AppSelect v-model="task.owner" :options="distOwnerOptions" :aria-label="`Assignee for task ${index + 1}`" compact full-width />
                   </label>
 
                   <label>
                     <span>Priority</span>
-                    <select v-model="task.priority" :aria-label="`Priority for task ${index + 1}`">
-                      <option value="High">High</option>
-                      <option value="Medium">Medium</option>
-                      <option value="Low">Low</option>
-                    </select>
+                    <AppSelect v-model="task.priority" :options="distPriorityOptions" :aria-label="`Priority for task ${index + 1}`" compact full-width />
                   </label>
 
                   <label>
@@ -1557,18 +1570,36 @@ function deleteTaskById(id) {
               @click="openDetailIfNotDragging(t)"
             >
               <div class="cu-card-top">
-                <span class="cu-priority" :class="priorityTone(t.priority)">
-                  <Icon name="Flag" :size="13" />
-                  {{ t.priority }}
-                </span>
+                <div class="cu-card-top-meta">
+                  <span class="cu-task-code">{{ getTaskCode(t) }}</span>
+                  <span class="cu-priority" :class="priorityTone(t.priority)">
+                    <Icon name="Flag" :size="12" />
+                    {{ t.priority }}
+                  </span>
+                </div>
                 <div class="cu-card-menu">
-                  <button type="button" title="Edit task" @click.stop="openTaskEditModal(t)">Edit</button>
-                  <button type="button" title="Delete task" class="danger" @click.stop="requestDeleteTask(t)">×</button>
+                  <button
+                    type="button"
+                    class="cu-card-icon-btn"
+                    title="Edit task"
+                    :aria-label="`Edit ${t.title}`"
+                    @click.stop="openTaskEditModal(t)"
+                  >
+                    <Icon name="Pencil" :size="13" />
+                  </button>
+                  <button
+                    type="button"
+                    class="cu-card-icon-btn danger"
+                    title="Delete task"
+                    :aria-label="`Delete ${t.title}`"
+                    @click.stop="requestDeleteTask(t)"
+                  >
+                    <Icon name="Trash2" :size="13" />
+                  </button>
                 </div>
               </div>
 
               <h3 class="cu-card-title" :class="{ done: t.status === 'Done' }">
-                <span class="cu-task-code">{{ getTaskCode(t) }}</span>
                 <span class="cu-card-title-text">{{ t.title }}</span>
               </h3>
 
@@ -2440,31 +2471,33 @@ function deleteTaskById(id) {
 .cu-col-add { border: none; background: transparent; font-size: 18px; color: #64748b; cursor: pointer; line-height: 1; }
 .cu-col-add:hover { color: #0f172a; }
 .cu-cards { display: flex; flex-direction: column; gap: 10px; }
-.cu-card { background: linear-gradient(180deg, #f7f8fe 0%, #ffffff 40%); border: 1px solid rgba(224, 231, 255, 0.9); border-radius: 16px; padding: 12px; box-shadow: 0 2px 6px rgba(37, 49, 109, 0.06); cursor: grab; transition: transform 0.12s ease, box-shadow 0.12s ease, opacity 0.12s ease; }
-.cu-card:hover { box-shadow: 0 4px 10px rgba(15, 23, 42, 0.08); transform: translateY(-1px); }
+.cu-card { background: linear-gradient(180deg, #f7f8fe 0%, #ffffff 40%); border: 1px solid rgba(224, 231, 255, 0.9); border-radius: 14px; padding: 13px; box-shadow: 0 2px 6px rgba(37, 49, 109, 0.06); cursor: grab; min-width: 0; max-width: 100%; overflow: hidden; transition: transform 0.14s ease, box-shadow 0.14s ease, border-color 0.14s ease, opacity 0.12s ease; }
+.cu-card:hover { box-shadow: 0 4px 12px rgba(15, 23, 42, 0.08); transform: translateY(-1px); }
 .cu-card:active { cursor: grabbing; }
 .cu-card.is-dragging { opacity: 0.9; box-shadow: 0 6px 14px rgba(15, 23, 42, 0.14); transform: scale(1.01); }
 .cu-inline-spacer { flex: 1; }
 .cu-drop-slot { min-height: 76px; border-radius: 12px; background: rgba(241, 245, 249, 0.8); border: 1px dashed #cbd5e1; }
-.cu-card-top { display: flex; align-items: center; justify-content: space-between; margin-bottom: 3px; }
-.cu-priority { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 600; }
-.cu-card-menu { display: flex; gap: 6px; opacity: 1; }
-.cu-card-menu button { border: none; background: #f1f5f9; color: #475569; font-size: 11px; padding: 2px 6px; border-radius: 4px; cursor: pointer; }
-.cu-card-menu button.danger:hover { background: #fee2e2; color: #b91c1c; }
-.cu-card-title { display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 600; color: #0f172a; line-height: 1.35; margin: 0 0 12px; min-width: 0; }
-.cu-card-title-text { min-width: 0; overflow: hidden; }
+.cu-card-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; min-width: 0; }
+.cu-card-top-meta { display: inline-flex; align-items: center; gap: 7px; min-width: 0; flex-wrap: wrap; }
+.cu-priority { display: inline-flex; align-items: center; gap: 4px; font-size: 11.5px; font-weight: 650; white-space: nowrap; }
+.cu-card-menu { display: inline-flex; align-items: center; gap: 4px; flex-shrink: 0; }
+.cu-card-menu button,
+.cu-card-icon-btn { display: inline-grid; place-items: center; width: 26px; height: 26px; border: 1px solid transparent; background: #f1f5f9; color: #475569; padding: 0; border-radius: 7px; cursor: pointer; transition: background 0.14s ease, color 0.14s ease, border-color 0.14s ease; }
+.cu-card-menu button:hover { background: #e2e8f0; color: #0f172a; }
+.cu-card-menu button.danger:hover { background: #fee2e2; color: #b91c1c; border-color: #fecaca; }
+.cu-card-title { display: block; font-size: 13.5px; font-weight: 650; color: #0f172a; line-height: 1.4; margin: 0 0 10px; min-width: 0; overflow-wrap: anywhere; word-break: break-word; }
+.cu-card-title-text { display: block; min-width: 0; }
 .cu-card-title.done .cu-card-title-text { text-decoration: line-through; text-decoration-thickness: 1.5px; color: #64748b; }
-.cu-card-title.done .cu-task-code { opacity: 0.6; }
 .cu-list-task-line { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .cu-list-task-title { min-width: 0; overflow: hidden; }
 .cu-row-done .cu-list-task-title { text-decoration: line-through; text-decoration-thickness: 1.5px; opacity: 0.65; }
 .cu-row-done .cu-task-code { opacity: 0.6; }
-.cu-task-code { display: inline-flex; align-items: center; justify-content: center; height: 22px; padding: 0 8px; line-height: 1; vertical-align: middle; flex-shrink: 0; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; font-weight: 600; color: #475569; background: #f1f5f9; border-radius: 4px; }
-.cu-tags { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
-.cu-tag { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; font-weight: 600; padding: 3px 9px; border-radius: 6px; }
-.cu-due-pill { font-weight: 700; }
+.cu-task-code { display: inline-flex; align-items: center; justify-content: center; height: 20px; padding: 0 7px; line-height: 1; flex-shrink: 0; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 10.5px; font-weight: 650; color: #475569; background: #f1f5f9; border: 1px solid #e2e8f0; border-radius: 5px; }
+.cu-tags { display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 10px; }
+.cu-tag { display: inline-flex; align-items: center; gap: 4px; font-size: 11.5px; font-weight: 600; padding: 3px 8px; border-radius: 6px; max-width: 100%; }
+.cu-due-pill { font-weight: 650; }
 .cu-time-pill { display: inline-flex; align-items: center; gap: 4px; font-weight: 600; background: #EEF1F8; color: #434CE6; }
-.cu-card-footer { display: flex; align-items: center; justify-content: space-between; padding-top: 10px; margin-top: 4px; border-top: 1px solid #eef2f6; }
+.cu-card-footer { display: flex; align-items: center; justify-content: space-between; padding-top: 9px; margin-top: 2px; border-top: 1px solid #eef2f6; }
 .cu-assignee { display: flex; align-items: center; gap: 7px; }
 .cu-avatar { width: 24px; height: 24px; border-radius: 50%; color: #ffffff; font-size: 10px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; }
 .cu-owner-name { font-size: 12px; font-weight: 500; color: #475569; }

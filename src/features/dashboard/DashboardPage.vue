@@ -1,6 +1,6 @@
 <script setup>
 import { clock } from '../../stores/clock.js'
-import { dateOnly, daysBetween, isDateOnly, formatDate, isPastEvent, eventsOnDay } from '../../utils/dateTime.js'
+import { dateOnly, daysBetween, isDateOnly, formatDate, formatTimeZoneSummary, isPastEvent, eventsOnDay } from '../../utils/dateTime.js'
 import { computed, nextTick, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { ArrowUpRight } from 'lucide-vue-next'
@@ -25,27 +25,13 @@ const auth = useAuthStore()
 const github = useGithubStore()
 const gdocs = useGdocsStore()
 
-// Week-start preference persisted by the Schedule page ('monday' | 'sunday');
-// falls back to Monday. Shared so both views agree.
-const WEEK_START_KEY = 'synkita:week-start'
-const weekStartsMonday = ref((localStorage.getItem(WEEK_START_KEY) || 'monday') !== 'sunday')
-window.addEventListener('storage', (e) => {
-  if (e.key === WEEK_START_KEY) weekStartsMonday.value = (e.newValue || 'monday') !== 'sunday'
-})
+// Week-start & timezone preferences synced reactively via `clock` (saved in Profile settings).
+const weekStartsMonday = computed(() => clock.value.weekStartDay !== 0)
 function localWeekStart(value) {
-  if (weekStartsMonday.value) return weekStart(value)
-  const d = parseDay(value)
-  return shiftDay(value, -((d.getUTCDay() + 6) % 7))
+  return weekStart(value, clock.value.weekStartDay ?? 1)
 }
 const selected = ref(s.today)
-const tzLabel = computed(() => {
-  const offsetMinutes = -new Date().getTimezoneOffset()
-  const sign = offsetMinutes >= 0 ? '+' : '-'
-  const abs = Math.abs(offsetMinutes)
-  const hh = String(Math.floor(abs / 60)).padStart(2, '0')
-  const mm = String(abs % 60).padStart(2, '0')
-  return `UTC${sign}${hh}:${mm}`
-})
+const tzLabel = computed(() => formatTimeZoneSummary(clock.value.timeZone, clock.value.instant))
 watch(() => s.today, (day, previous) => {
   if (selected.value === previous) selected.value = day
 })
@@ -114,8 +100,7 @@ const currentUserName = computed(() => {
 // Schedule data (reuses existing calendar store & helpers untouched)
 const days = computed(() => {
   const start = localWeekStart(selected.value)
-  const ordered = Array.from({ length: 7 }, (_, i) => shiftDay(start, i))
-  return weekStartsMonday.value ? ordered : [ordered[6], ...ordered.slice(0, 6)]
+  return Array.from({ length: 7 }, (_, i) => shiftDay(start, i))
 })
 const labels = [
   { id: 'all', name: 'All' },

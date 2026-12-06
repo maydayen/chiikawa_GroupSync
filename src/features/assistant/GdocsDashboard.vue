@@ -5,6 +5,7 @@ import { useRoute } from 'vue-router'
 import { useGdocsStore } from '../../stores/gdocs'
 import { useProjectStore } from '../../stores/project'
 import Icon from '../../components/Icon.vue'
+import AppSelect from '../../components/AppSelect.vue'
 import './gdocs.css'
 
 const d = useGdocsStore()
@@ -119,7 +120,7 @@ onMounted(() => {
             <div class="gh-title-row">
               <h2>Documentation / Google Docs</h2>
               <span class="gh-status-pill" :class="statusClass">{{ d.current.connectionStatus }}</span>
-              <span v-if="d.current.isDemoData && d.current.documents.length" class="gh-demo-badge">Demo mode · Sample data</span>
+              <span v-if="d.current.isDemoData && d.current.documents.length" class="gh-demo-badge">Sample preview</span>
               <span v-else-if="d.current.documents.length && !d.current.isDemoData" class="gh-live-badge">Live Google Docs</span>
             </div>
             <p>Connect shared Google Docs to track revisions, section-level edits, and writing progress.</p>
@@ -144,7 +145,7 @@ onMounted(() => {
             </button>
             <button v-if="!d.current.isDemoData" type="button" class="button secondary" @click="d.loadDemoDocuments()">
               <Icon name="Play" :size="14" />
-              Try Demo Mode
+              Preview sample doc
             </button>
           </template>
         </div>
@@ -156,15 +157,19 @@ onMounted(() => {
       <div v-if="d.current.isDemoData && d.current.documents.length" class="gh-demo-notice">
         <Icon name="Info" :size="15" />
         <span>
-          <strong>Demo Mode active:</strong> Displaying sample Google Docs data because Google OAuth credentials are not connected. Revisions in Google Docs may merge multiple edits; activity counts reflect available revision records, not exact writing volume.
+          <strong>Sample preview active:</strong> Displaying sample Google Docs activity while Google OAuth credentials are not connected. Revisions in Google Docs may merge multiple edits; activity counts reflect available revision records, not exact writing volume.
         </span>
       </div>
 
       <form class="gh-repo-form" @submit.prevent="linkDocument">
-        <select v-if="d.accessibleFiles.length" v-model="selectedDriveDocId" class="gh-repo-select" aria-label="Select Google Drive document">
-          <option value="">Select from Google Drive…</option>
-          <option v-for="f in d.accessibleFiles" :key="f.documentId" :value="f.documentId">{{ f.title }}</option>
-        </select>
+        <AppSelect
+          v-if="d.accessibleFiles.length"
+          v-model="selectedDriveDocId"
+          class="gh-repo-select"
+          aria-label="Select Google Drive document"
+          compact
+          :options="[{ value: '', label: 'Select from Google Drive…' }, ...d.accessibleFiles.map((f) => ({ value: f.documentId, label: f.title }))]"
+        />
         <input
           v-model="docUrlInput"
           type="text"
@@ -225,10 +230,10 @@ onMounted(() => {
     <section v-if="!d.current.documents.length" class="panel gh-empty-state">
       <div class="gh-empty-icon"><Icon name="FileText" :size="28" /></div>
       <h3>No Google Docs linked to {{ s.project.name }} yet</h3>
-      <p>Connect your Google account and paste a Google Docs link above, or load Demo Mode to explore revision diffs, section tracking, and AI writing reports.</p>
+      <p>Connect your Google account and paste a Google Docs link above, or load a sample document to preview revision diffs, section tracking, and AI writing reports.</p>
       <div class="gh-empty-actions">
         <button type="button" class="button primary" @click="d.startOAuthConnection()">Connect Google Account</button>
-        <button type="button" class="button secondary" @click="d.loadDemoDocuments()">Load Demo Mode documents</button>
+        <button type="button" class="button secondary" @click="d.loadDemoDocuments()">Load sample documents</button>
       </div>
     </section>
 
@@ -402,26 +407,30 @@ onMounted(() => {
               <p>Google Docs may merge multiple edits into one revision; uncertain contributor attribution is marked clearly.</p>
             </div>
             <div class="gh-table-tools">
-              <select v-model="filterMember" aria-label="Filter by member">
-                <option value="All">All editors</option>
-                <option v-for="m in s.members" :key="m.name" :value="m.name">{{ m.name }}</option>
-                <option value="Unknown Editor">Unknown Editor</option>
-              </select>
-              <select v-model="filterDocId" aria-label="Filter by document">
-                <option value="All">All documents</option>
-                <option v-for="doc in d.current.documents" :key="doc.documentId" :value="doc.documentId">{{ doc.title }}</option>
-              </select>
-              <select v-model="filterSection" aria-label="Filter by section">
-                <option value="All">All sections</option>
-                <option v-for="sec in d.allSections" :key="sec" :value="sec">{{ sec }}</option>
-                <option value="Section not identified">Section not identified</option>
-              </select>
-              <select v-model="filterChangeType" aria-label="Filter by change type">
-                <option value="All">All changes</option>
-                <option value="added">Added</option>
-                <option value="modified">Modified</option>
-                <option value="deleted">Deleted</option>
-              </select>
+              <AppSelect
+                v-model="filterMember"
+                aria-label="Filter by member"
+                compact
+                :options="[{ value: 'All', label: 'All editors' }, ...s.members.map((m) => ({ value: m.name, label: m.name })), { value: 'Unknown Editor', label: 'Unknown Editor' }]"
+              />
+              <AppSelect
+                v-model="filterDocId"
+                aria-label="Filter by document"
+                compact
+                :options="[{ value: 'All', label: 'All documents' }, ...d.current.documents.map((doc) => ({ value: doc.documentId, label: doc.title }))]"
+              />
+              <AppSelect
+                v-model="filterSection"
+                aria-label="Filter by section"
+                compact
+                :options="[{ value: 'All', label: 'All sections' }, ...d.allSections.map((sec) => ({ value: sec, label: sec })), { value: 'Section not identified', label: 'Section not identified' }]"
+              />
+              <AppSelect
+                v-model="filterChangeType"
+                aria-label="Filter by change type"
+                compact
+                :options="[{ value: 'All', label: 'All changes' }, { value: 'added', label: 'Added' }, { value: 'modified', label: 'Modified' }, { value: 'deleted', label: 'Deleted' }]"
+              />
               <input v-model="filterDateFrom" type="date" aria-label="Filter from date" />
             </div>
           </header>
@@ -433,16 +442,15 @@ onMounted(() => {
                   <span class="gd-change-pill" :class="rev.changeType">{{ rev.changeType }}</span>
                   <strong>{{ rev.editorName || 'Unknown Editor' }}</strong>
                   <span v-if="rev.editorAttributedManually" class="gd-assigned-pill">Assigned</span>
-                  <select
+                  <AppSelect
                     v-if="!rev.editorName || rev.editorName === 'Unknown Editor' || rev.editorAttributedManually"
                     class="gd-assign-select"
-                    :value="rev.editorName || 'Unknown Editor'"
+                    :model-value="rev.editorName || 'Unknown Editor'"
                     :aria-label="`Choose editor for revision ${rev.revisionId}`"
-                    @change="d.assignRevisionEditor(rev.documentId, rev.revisionId, $event.target.value)"
-                  >
-                    <option value="Unknown Editor">Assign person…</option>
-                    <option v-for="m in s.members" :key="m.name" :value="m.name">{{ m.name }}</option>
-                  </select>
+                    compact
+                    :options="[{ value: 'Unknown Editor', label: 'Assign person…' }, ...s.members.map((m) => ({ value: m.name, label: m.name }))]"
+                    @update:model-value="d.assignRevisionEditor(rev.documentId, rev.revisionId, $event)"
+                  />
                   <span class="muted">in {{ rev.documentTitle }} · {{ rev.sectionName }}</span>
                 </div>
                 <div class="gh-table-tools">
@@ -534,7 +542,7 @@ onMounted(() => {
           <div v-if="d.current.weeklyReport" class="gh-report-body">
             <div class="gh-report-banner">
               <strong>{{ s.project.name }} — Documentation Contribution Report</strong>
-              <span>Source: {{ d.current.weeklyReport.isDemoData ? 'Demo Mode sample data' : 'Live Google Docs' }}</span>
+              <span>Source: {{ d.current.weeklyReport.isDemoData ? 'Sample preview' : 'Live Google Docs' }}</span>
             </div>
             <div class="gh-report-kpis">
               <span>Documents: <strong>{{ d.current.weeklyReport.teamOverview.totalDocuments }}</strong></span>

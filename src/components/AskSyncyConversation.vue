@@ -9,6 +9,7 @@ import { useGdocsStore } from '../stores/gdocs'
 import { useAskSyncyStore } from '../stores/askSyncy'
 import { renderMarkdown } from '../utils/markdown'
 import Icon from './Icon.vue'
+import AppSelect from './AppSelect.vue'
 
 const store = useProjectStore()
 const calendar = useCalendarStore()
@@ -157,14 +158,14 @@ defineExpose({ sendMessage })
                 <small v-if="item.availabilityWarning" class="syncy-prop-warn">{{ item.availabilityWarning }}</small>
               </div>
               <div class="syncy-prop-controls">
-                <select
+                <AppSelect
                   v-model="item.owner"
+                  :options="store.members.map((m) => ({ value: m.name, label: m.name }))"
                   :disabled="msg.proposal.status !== 'pending'"
                   :aria-label="`Owner for ${item.title}`"
+                  compact
                   @change="item.editedByUser = true"
-                >
-                  <option v-for="m in store.members" :key="m.name" :value="m.name">{{ m.name }}</option>
-                </select>
+                />
                 <input
                   v-model="item.effort"
                   type="text"
@@ -173,17 +174,15 @@ defineExpose({ sendMessage })
                   placeholder="2h"
                   @change="item.effortEditedByUser = true"
                 />
-                <select
+                <AppSelect
                   v-model="item.priority"
+                  :options="['High', 'Medium', 'Low']"
                   :disabled="msg.proposal.status !== 'pending'"
                   :aria-label="`Priority for ${item.title}`"
                   class="syncy-prop-priority"
+                  compact
                   @change="item.editedByUser = true"
-                >
-                  <option value="High">High</option>
-                  <option value="Medium">Medium</option>
-                  <option value="Low">Low</option>
-                </select>
+                />
               </div>
             </div>
           </div>

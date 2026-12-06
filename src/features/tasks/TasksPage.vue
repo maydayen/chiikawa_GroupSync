@@ -10,6 +10,7 @@ import {
   parseEffortHours
 } from '../../utils/taskPlanning'
 import AppSelect from '../../components/AppSelect.vue'
+import OverviewStatusMenu from '../dashboard/OverviewStatusMenu.vue'
 import { useGithubStore } from '../../stores/github'
 import { useGdocsStore } from '../../stores/gdocs'
 import { taskCodeFor } from '../../stores/githubAnalytics'
@@ -569,14 +570,20 @@ async function confirmApplyReplan() {
           No automatic GitHub match yet. Include <code>{{ getTaskCode({ id: editingId }) }}</code> in a commit or branch name, or link manually below:
         </p>
         <div v-if="g.current.repository" class="cu-github-manual-row">
-          <select v-model="linkCommitSha" aria-label="Link commit">
-            <option value="">Select commit…</option>
-            <option v-for="c in g.current.commits" :key="c.sha" :value="c.sha">{{ c.sha.slice(0, 7) }} · {{ c.message.slice(0, 42) }}</option>
-          </select>
-          <select v-model="linkPrNumber" aria-label="Link pull request">
-            <option value="">Select PR…</option>
-            <option v-for="pr in g.current.pullRequests" :key="pr.number" :value="pr.number">#{{ pr.number }} · {{ pr.title.slice(0, 42) }}</option>
-          </select>
+          <AppSelect
+            v-model="linkCommitSha"
+            aria-label="Link commit"
+            compact
+            full-width
+            :options="[{ value: '', label: 'Select commit…' }, ...g.current.commits.map((c) => ({ value: c.sha, label: `${c.sha.slice(0, 7)} · ${c.message.slice(0, 42)}` }))]"
+          />
+          <AppSelect
+            v-model="linkPrNumber"
+            aria-label="Link pull request"
+            compact
+            full-width
+            :options="[{ value: '', label: 'Select PR…' }, ...g.current.pullRequests.map((pr) => ({ value: pr.number, label: `#${pr.number} · ${pr.title.slice(0, 42)}` }))]"
+          />
           <input v-model="linkBranch" type="text" placeholder="Branch name…" />
           <button type="button" class="button secondary" @click="attachManualGithubLink">Link</button>
         </div>
@@ -810,20 +817,14 @@ async function confirmApplyReplan() {
 
               <label class="cu-inline-field">
                 <span>Priority</span>
-                <select v-model="inlinePriority" class="cu-inline-control">
-                  <option>Low</option>
-                  <option>Medium</option>
-                  <option>High</option>
-                </select>
+                <AppSelect v-model="inlinePriority" :options="['Low', 'Medium', 'High']" aria-label="Inline priority" compact full-width />
               </label>
             </div>
 
             <div class="cu-inline-grid">
               <label class="cu-inline-field">
                 <span>Owner</span>
-                <select v-model="inlineOwner" class="cu-inline-control">
-                  <option v-for="m in s.members" :key="m.name" :value="m.name">{{ m.name }}</option>
-                </select>
+                <AppSelect v-model="inlineOwner" :options="s.members.map((m) => ({ value: m.name, label: m.name }))" aria-label="Inline owner" compact full-width />
               </label>
 
               <label class="cu-inline-field">
@@ -917,14 +918,8 @@ async function confirmApplyReplan() {
                 <i class="cu-priority-dot" :style="{ background: priorityColor(t.priority) }" aria-hidden="true"></i> {{ t.priority }}
               </span>
             </td>
-            <td style="position: relative;">
-              <span class="cu-status-pill" :class="statusPillClass(t.status)">{{ statusLabel(t.status) }}</span>
-              <select v-model="t.status" class="status-select" :aria-label="`Status for ${t.title}`">
-                <option value="To do">To Do</option>
-                <option value="In progress">In Progress</option>
-                <option value="Review">Review</option>
-                <option value="Done">Complete</option>
-              </select>
+            <td>
+              <OverviewStatusMenu v-model="t.status" :task-title="t.title" />
             </td>
             <td>
               <div class="cu-row-actions">
@@ -994,14 +989,8 @@ async function confirmApplyReplan() {
                 <i class="cu-priority-dot" :style="{ background: priorityColor(t.priority) }" aria-hidden="true"></i> {{ t.priority }}
               </span>
             </td>
-            <td style="position: relative;">
-              <span class="cu-status-pill" :class="statusPillClass(t.status)">{{ statusLabel(t.status) }}</span>
-              <select v-model="t.status" class="status-select" :aria-label="`Status for ${t.title}`">
-                <option value="To do">To Do</option>
-                <option value="In progress">In Progress</option>
-                <option value="Review">Review</option>
-                <option value="Done">Complete</option>
-              </select>
+            <td>
+              <OverviewStatusMenu v-model="t.status" :task-title="t.title" />
             </td>
             <td>
               <div class="cu-row-actions">

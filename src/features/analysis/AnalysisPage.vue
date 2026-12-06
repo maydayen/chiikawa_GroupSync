@@ -5,6 +5,7 @@ import { useProjectStore } from '../../stores/project'
 import { analyzeDocumentForTasks, refineTasksInConversation } from '../../services/ilmuService'
 import Icon from '../../components/Icon.vue'
 import Otter from '../../components/Otter.vue'
+import AppSelect from '../../components/AppSelect.vue'
 import './analysis.css'
 
 const s = useProjectStore()
@@ -328,18 +329,24 @@ onMounted(() => {
             <div class="dist-task-meta">
               <label>
                 <span>Assignee</span>
-                <select v-model="task.owner" :aria-label="`Assignee for task ${index + 1}`">
-                  <option v-for="m in s.teamWithInvites" :key="m.email || m.name" :value="m.name">{{ m.name }}</option>
-                </select>
+                <AppSelect
+                  v-model="task.owner"
+                  :options="s.teamWithInvites.map((m) => ({ value: m.name, label: m.name }))"
+                  :aria-label="`Assignee for task ${index + 1}`"
+                  compact
+                  full-width
+                />
               </label>
 
               <label>
                 <span>Priority</span>
-                <select v-model="task.priority" :aria-label="`Priority for task ${index + 1}`">
-                  <option value="High">High</option>
-                  <option value="Medium">Medium</option>
-                  <option value="Low">Low</option>
-                </select>
+                <AppSelect
+                  v-model="task.priority"
+                  :options="['High', 'Medium', 'Low']"
+                  :aria-label="`Priority for task ${index + 1}`"
+                  compact
+                  full-width
+                />
               </label>
 
               <label>

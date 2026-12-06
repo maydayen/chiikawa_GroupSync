@@ -8,6 +8,34 @@ export function preferredTimeZone() {
   try { return validTimeZone(JSON.parse(globalThis.localStorage?.getItem(PREFERENCE_KEY) || '{}').timezone) }
   catch { return DEFAULT_TIME_ZONE }
 }
+export function preferredWeekStart() {
+  try {
+    const parsed = JSON.parse(globalThis.localStorage?.getItem(PREFERENCE_KEY) || '{}')
+    const raw = String(parsed.startOfWeek || globalThis.localStorage?.getItem('synkita:week-start') || 'Monday').trim().toLowerCase()
+    return raw === 'sunday' ? 0 : 1
+  } catch {
+    return 1
+  }
+}
+export function formatTimeZoneSummary(zone = preferredTimeZone(), instant = Date.now()) {
+  const safeZone = validTimeZone(zone)
+  try {
+    const date = new Date(instant)
+    const offsetPart = new Intl.DateTimeFormat('en-US', { timeZone: safeZone, timeZoneName: 'shortOffset' })
+      .formatToParts(date)
+      .find((p) => p.type === 'timeZoneName')?.value || ''
+    const shortPart = new Intl.DateTimeFormat('en-US', { timeZone: safeZone, timeZoneName: 'short' })
+      .formatToParts(date)
+      .find((p) => p.type === 'timeZoneName')?.value || ''
+    const utcOffset = offsetPart.replace(/^GMT/, 'UTC')
+    const city = safeZone.split('/').pop().replaceAll('_', ' ')
+    if (shortPart && !/^GMT|^UTC/i.test(shortPart) && utcOffset) return `${shortPart} (${utcOffset})`
+    if (utcOffset) return `${city} (${utcOffset})`
+    return city
+  } catch {
+    return safeZone.split('/').pop().replaceAll('_', ' ')
+  }
+}
 export function zonedParts(instant = Date.now(), timeZone = preferredTimeZone()) {
   const parts = Object.fromEntries(new Intl.DateTimeFormat('en-GB', {
     timeZone, year:'numeric', month:'2-digit', day:'2-digit', hour:'2-digit', minute:'2-digit', second:'2-digit', hourCycle:'h23'

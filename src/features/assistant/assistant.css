@@ -2,8 +2,8 @@
 .assistant-intro{border-radius:28px;padding:26px 12px 30px!important;border:0;box-shadow:none;background:var(--theme-mascot-bg,radial-gradient(ellipse 74% 68% at 50% 40%,rgba(98,150,255,0.28) 0%,rgba(149,100,246,0.16) 34%,rgba(222,212,251,0.05) 58%,rgba(255,255,255,0) 76%));transition:background .35s ease}
 .assistant-mascot-stage{position:relative;width:100%;max-width:none;min-height:364px;padding:24px 0 22px;margin:0 auto 8px;display:grid;place-items:center}
 .assistant-mascot-stage>.otter{width:268px;height:288px;margin-inline:auto;position:relative;z-index:1}
-.syncy-float-pill{--pill-rot:0deg;position:absolute;z-index:2;display:inline-flex;align-items:center;gap:7px;padding:5px 12px 5px 5px;border-radius:999px;border:1px solid rgba(255,255,255,.94);box-shadow:0 10px 24px rgba(23,45,80,.08),0 2px 6px rgba(23,45,80,.04);backdrop-filter:blur(8px);color:#172d50;font-size:11.5px;font-weight:600;line-height:1.25;text-align:left;max-width:182px;transform:rotate(var(--pill-rot));transition:transform .22s ease,box-shadow .22s ease,opacity .18s ease}
-.syncy-float-pill:hover:not(:disabled){transform:rotate(0deg) translateY(-2px) scale(1.03);box-shadow:0 14px 28px rgba(23,45,80,.13),0 4px 10px rgba(23,45,80,.06)}
+.syncy-float-pill{--pill-rot:0deg;position:absolute;z-index:2;display:inline-flex;align-items:center;gap:7px;padding:5px 12px 5px 5px;border-radius:999px;border:1px solid rgba(255,255,255,.94);box-shadow:0 10px 24px rgba(23,45,80,.08),0 2px 6px rgba(23,45,80,.04);backdrop-filter:blur(8px);color:#172d50;font-size:11.5px;font-weight:600;line-height:1.25;text-align:left;max-width:182px;transform:rotate(var(--pill-rot));transition:transform .19s ease,box-shadow .19s ease,border-color .19s ease,background .19s ease,opacity .18s ease}
+.syncy-float-pill:hover:not(:disabled){transform:rotate(var(--pill-rot)) translateY(-2px);box-shadow:0 14px 28px rgba(23,45,80,.13),0 4px 10px rgba(23,45,80,.06)}
 .syncy-float-pill:disabled{opacity:.65;cursor:wait}
 .syncy-float-icon{width:26px;height:26px;border-radius:50%;background:#ffffff;display:grid;place-items:center;flex-shrink:0;box-shadow:0 2px 6px rgba(23,45,80,.07)}
 .syncy-float-text{display:block}

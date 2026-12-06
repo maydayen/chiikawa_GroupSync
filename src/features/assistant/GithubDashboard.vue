@@ -6,6 +6,7 @@ import { useGithubStore } from '../../stores/github'
 import { useProjectStore } from '../../stores/project'
 import { buildMemberWorkSummary } from '../../stores/githubAnalytics'
 import Icon from '../../components/Icon.vue'
+import AppSelect from '../../components/AppSelect.vue'
 import './github.css'
 
 const g = useGithubStore()
@@ -226,7 +227,7 @@ onMounted(() => {
             <div class="gh-title-row">
               <h2>GitHub Contribution Tracking</h2>
               <span class="gh-status-pill" :class="statusBadgeClass">{{ g.current.connectionStatus }}</span>
-              <span v-if="g.current.isDemoData && g.current.repository" class="gh-demo-badge">Demo mode · Sample data</span>
+              <span v-if="g.current.isDemoData && g.current.repository" class="gh-demo-badge">Sample preview</span>
               <span v-else-if="g.current.repository && !g.current.isDemoData" class="gh-live-badge">Live GitHub data</span>
             </div>
             <p>Connect your GitHub repository to link commits, files, pull requests, and code reviews directly to SyncKita tasks.</p>
@@ -256,7 +257,7 @@ onMounted(() => {
               @click="g.loadDemoRepository()"
             >
               <Icon name="Play" :size="14" />
-              Try Demo Mode
+              Preview sample repo
             </button>
           </template>
         </div>
@@ -268,24 +269,21 @@ onMounted(() => {
       <div v-if="g.current.isDemoData && g.current.repository" class="gh-demo-notice">
         <Icon name="Info" :size="15" />
         <span>
-          <strong>Demo Mode active:</strong> Displaying sample repository data for <code>{{ g.current.repository.fullName }}</code> because live GitHub OAuth/repository credentials are not connected. You can still test live public repositories below by entering any public <code>owner/repo</code> URL.
+          <strong>Sample preview active:</strong> Displaying sample repository activity for <code>{{ g.current.repository.fullName }}</code> while live GitHub OAuth/repository credentials are not connected. You can still inspect live public repositories below by entering any public <code>owner/repo</code> URL.
         </span>
       </div>
 
       <!-- Repository Linking Row -->
       <div class="gh-repo-controls">
         <form class="gh-repo-form" @submit.prevent="linkRepoFromInput">
-          <select
+          <AppSelect
             v-if="g.accessibleRepos.length"
             v-model="selectedRepoSlug"
             class="gh-repo-select"
             aria-label="Select accessible GitHub repository"
-          >
-            <option value="">Select an authorized repository…</option>
-            <option v-for="r in g.accessibleRepos" :key="r.id" :value="r.fullName">
-              {{ r.fullName }} ({{ r.visibility }})
-            </option>
-          </select>
+            compact
+            :options="[{ value: '', label: 'Select an authorized repository…' }, ...g.accessibleRepos.map((r) => ({ value: r.fullName, label: `${r.fullName} (${r.visibility})` }))]"
+          />
           <input
             v-model="repoInput"
             type="text"
@@ -370,11 +368,11 @@ onMounted(() => {
       <div class="gh-empty-icon"><Icon name="GitBranch" :size="28" /></div>
       <h3>No GitHub repository linked to {{ s.project.name }} yet</h3>
       <p>
-        Connect your GitHub account with OAuth, enter a public repository URL above to inspect live GitHub data, or start <strong>Demo Mode</strong> to explore commits, file tracking, pull requests, task linking, and weekly AI reports.
+        Connect your GitHub account with OAuth, enter a public repository URL above to inspect live GitHub data, or load a <strong>sample repository</strong> to preview commits, file tracking, pull requests, task linking, and weekly AI reports.
       </p>
       <div class="gh-empty-actions">
         <button type="button" class="button primary" @click="g.startOAuthConnection()">Connect GitHub Account</button>
-        <button type="button" class="button secondary" @click="g.loadDemoRepository()">Load Demo Mode repository</button>
+        <button type="button" class="button secondary" @click="g.loadDemoRepository()">Load sample repository</button>
       </div>
     </section>
 
@@ -439,12 +437,12 @@ onMounted(() => {
             </div>
             <div class="gh-table-tools">
               <input v-model="memberQuery" type="search" placeholder="Filter member…" aria-label="Filter members" />
-              <select v-model="memberSort" aria-label="Sort members">
-                <option value="commits">Sort: Commits</option>
-                <option value="prs">Sort: Pull requests</option>
-                <option value="reviews">Sort: Reviews</option>
-                <option value="files">Sort: Files modified</option>
-              </select>
+              <AppSelect
+                v-model="memberSort"
+                aria-label="Sort members"
+                compact
+                :options="[{ value: 'commits', label: 'Sort: Commits' }, { value: 'prs', label: 'Sort: Pull requests' }, { value: 'reviews', label: 'Sort: Reviews' }, { value: 'files', label: 'Sort: Files modified' }]"
+              />
             </div>
           </header>
 
@@ -697,10 +695,12 @@ onMounted(() => {
             </div>
             <div class="gh-table-tools">
               <input v-model="commitQuery" type="search" placeholder="Search commit or branch…" aria-label="Search commits" />
-              <select v-model="commitFilterMember" aria-label="Filter commits by member">
-                <option value="All">All members</option>
-                <option v-for="m in s.members" :key="m.name" :value="m.name">{{ m.name }}</option>
-              </select>
+              <AppSelect
+                v-model="commitFilterMember"
+                aria-label="Filter commits by member"
+                compact
+                :options="[{ value: 'All', label: 'All members' }, ...s.members.map((m) => ({ value: m.name, label: m.name }))]"
+              />
             </div>
           </header>
 
@@ -764,11 +764,12 @@ onMounted(() => {
               <h2>File &amp; module contribution tracking</h2>
               <p>Tracks all contributors who modified each file (never assuming the latest contributor worked alone). Click a file for full history.</p>
             </div>
-            <select v-model="moduleFilter" aria-label="Filter by module">
-              <option v-for="mod in availableModules" :key="mod" :value="mod">
-                {{ mod === 'All' ? 'All modules' : mod }}
-              </option>
-            </select>
+            <AppSelect
+              v-model="moduleFilter"
+              aria-label="Filter by module"
+              compact
+              :options="availableModules.map((mod) => ({ value: mod, label: mod === 'All' ? 'All modules' : mod }))"
+            />
           </header>
 
           <div class="table-wrap">
@@ -1045,18 +1046,20 @@ onMounted(() => {
           <form v-if="linkingTaskId !== null" class="gh-manual-link-form" @submit.prevent="submitManualLink(linkingTaskId)">
             <strong>Manually link GitHub activity to task #{{ linkingTaskId }}</strong>
             <div class="gh-manual-grid">
-              <select v-model="manualCommitSha" aria-label="Select commit">
-                <option value="">Choose commit (optional)</option>
-                <option v-for="c in g.current.commits" :key="c.sha" :value="c.sha">
-                  {{ c.sha.slice(0, 7) }} · {{ c.message.slice(0, 48) }}
-                </option>
-              </select>
-              <select v-model="manualPrNumber" aria-label="Select pull request">
-                <option value="">Choose pull request (optional)</option>
-                <option v-for="pr in g.current.pullRequests" :key="pr.number" :value="pr.number">
-                  #{{ pr.number }} · {{ pr.title.slice(0, 48) }}
-                </option>
-              </select>
+              <AppSelect
+                v-model="manualCommitSha"
+                aria-label="Select commit"
+                compact
+                full-width
+                :options="[{ value: '', label: 'Choose commit (optional)' }, ...g.current.commits.map((c) => ({ value: c.sha, label: `${c.sha.slice(0, 7)} · ${c.message.slice(0, 48)}` }))]"
+              />
+              <AppSelect
+                v-model="manualPrNumber"
+                aria-label="Select pull request"
+                compact
+                full-width
+                :options="[{ value: '', label: 'Choose pull request (optional)' }, ...g.current.pullRequests.map((pr) => ({ value: pr.number, label: `#${pr.number} · ${pr.title.slice(0, 48)}` }))]"
+              />
               <input v-model="manualBranch" type="text" placeholder="Branch name (optional)" />
               <button type="submit" class="button primary">Save link</button>
             </div>
@@ -1094,7 +1097,7 @@ onMounted(() => {
               <strong>{{ s.project.name }} — Weekly Contribution Report</strong>
               <span>
                 Repository: {{ g.current.weeklyReport.repositoryName }} ·
-                Source: {{ g.current.weeklyReport.isDemoData ? 'Demo Mode sample data' : 'Live GitHub data' }} ·
+                Source: {{ g.current.weeklyReport.isDemoData ? 'Sample preview' : 'Live GitHub data' }} ·
                 Generated {{ formatDate(g.current.weeklyReport.generatedAt) }}
               </span>
             </div>

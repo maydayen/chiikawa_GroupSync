@@ -1,5 +1,6 @@
 <script setup>
 import { computed, ref } from 'vue'
+import { clock } from '../../stores/clock.js'
 import { useProjectStore } from '../../stores/project'
 import { useAuthStore } from '../../stores/auth'
 import { useCalendarStore } from '../../stores/calendar'
@@ -61,7 +62,7 @@ async function removeAvailability(id) {
 }
 
 // ===== Team availability (shared mode) =====
-const weekDays = computed(() => Array.from({ length: 7 }, (_, i) => shiftDay(weekStart(props.selected), i)))
+const weekDays = computed(() => Array.from({ length: 7 }, (_, i) => shiftDay(weekStart(props.selected, clock.value.weekStartDay ?? 1), i)))
 function memberRows(memberId) {
   return availability.forProject(project.selected).filter((r) => r.userId === memberId)
 }
@@ -319,7 +320,7 @@ async function proposeFromSlot(slot) {
     <!-- Team availability (shared mode) -->
     <div v-show="showSection('team')" class="avail-panel">
       <div class="calendar-filter-title">TEAM AVAILABILITY</div>
-      <p class="avail-hint">{{ auth.isSignedIn ? 'Busy days this week per member (dark = busy).' : 'Demo team schedule — busy days marked dark.' }}</p>
+      <p class="avail-hint">{{ auth.isSignedIn ? 'Busy days this week per member (dark = busy).' : 'Local team schedule — busy days marked dark.' }}</p>
       <div v-for="member in project.members" :key="member.id || member.name" class="team-avail-row">
         <span class="avatar" :style="{ background: member.color }">{{ member.initials }}</span>
         <div class="team-avail-days">

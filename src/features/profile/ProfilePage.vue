@@ -18,7 +18,7 @@ const auth = useAuthStore()
 const store = useProjectStore()
 const themeStore = useThemeStore()
 const prodStore = useProductivityPreferencesStore()
-function resetSamples(){if(window.confirm('Reset the sample dates in this demo project? Other projects and user-created rows will stay unchanged.'))resetDemoDates(store,useCalendarStore(),useAvailabilityStore())}
+function resetSamples(){if(window.confirm('Reset the sample dates in this starter project? Other projects and user-created rows will stay unchanged.'))resetDemoDates(store,useCalendarStore(),useAvailabilityStore())}
 
 const email = computed(() => auth.user?.email || '')
 const displayName = computed(() => auth.displayName || store.displayName || 'Your workspace')
