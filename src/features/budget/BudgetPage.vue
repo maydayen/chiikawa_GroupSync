@@ -87,10 +87,19 @@ const filterOptions=computed(()=>{
 
 /* ===== Expense log ===== */
 const quickCategory=ref('')
+const sortOrder=ref('date') // 'date' | 'price' | 'name'
+const sortOptions=[
+ { value: 'date', label: 'Newest first' },
+ { value: 'price', label: 'Price: high → low' },
+ { value: 'name', label: 'Name: A → Z' }
+]
 const logExpenses=computed(()=>{
  let list=filteredExpenses.value
  if(quickCategory.value)list=list.filter(e=>categoryOf(e)===quickCategory.value)
- return [...list].sort((a,b)=>b.date.localeCompare(a.date))
+ if(sortOrder.value==='price')list=[...list].sort((a,b)=>b.amount-a.amount)
+ else if(sortOrder.value==='name')list=[...list].sort((a,b)=>a.name.localeCompare(b.name,undefined,{sensitivity:'base'}))
+ else list=[...list].sort((a,b)=>b.date.localeCompare(a.date))
+ return list
 })
 function remove(expense){if(editingId.value===expense.id)cancel();s.removeExpense(expense.id)}
 
@@ -197,6 +206,7 @@ function openReceipt(expense){if(expense.receiptData)window.open(expense.receipt
  <header class="log-header">
   <h2>Recorded expenses</h2>
   <span v-if="hasFilter||quickCategory" class="filter-pill"><Icon name="ListTodo" :size="13"/>{{[activeCategory,activeOwner,quickCategory].filter(Boolean).join(' + ')}}<button class="filter-clear" @click="clearFilters();quickCategory=''">Clear filter</button></span>
+  <AppSelect v-model="sortOrder" aria-label="Sort expenses" compact :options="sortOptions" />
   <AppSelect v-model="quickCategory" aria-label="Quick category filter" compact :options="[{ value: '', label: 'All categories' }, ...filterOptions.map((c) => ({ value: c, label: c }))]" />
  </header>
  <div class="table-wrap"><table>
