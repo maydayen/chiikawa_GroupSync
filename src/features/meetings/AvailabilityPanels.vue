@@ -12,6 +12,11 @@ import Icon from '../../components/Icon.vue'
 
 const project = useProjectStore()
 const auth = useAuthStore()
+// Signed-in user's roster name (falls back to auth display name / 'You' in demo)
+const currentUserName = computed(() => {
+  const me = project.members.find((m) => (m.id && m.id === auth.user?.id) || (m.email && auth.user?.email && m.email.toLowerCase() === auth.user.email.toLowerCase()))
+  return me?.name || auth.displayName || 'You'
+})
 const calendar = useCalendarStore()
 const availability = useAvailabilityStore()
 const meetings = useMeetingsStore()
@@ -157,7 +162,7 @@ async function extractSchedule() {
       date: normalizeDateInput(e.date) || props.selected,
       start: normalizeTimeInput(e.start) || '09:00',
       end: normalizeTimeInput(e.end) || '10:00',
-      kind: ['busy', 'team', 'personal', 'deadline'].includes(e.kind) ? e.kind : 'busy'
+      kind: ['busy', 'team', 'personal'].includes(e.kind) ? e.kind : 'busy'
     }))
     checkedEvents.value = extractedEvents.value.map((_, i) => i)
     if (!extractedEvents.value.length) extractError.value = result.reply || 'No classes were detected. Try a clearer screenshot.'
@@ -201,6 +206,7 @@ const projectMeetings = computed(() => meetings.forProject(project.selected)
   .sort((a, b) => a.date.localeCompare(b.date) || a.start.localeCompare(b.start)))
 const memberName = (userId) => project.members.find((m) => m.id === userId)?.name || 'Member'
 const memberColor = (userId) => project.members.find((m) => m.id === userId)?.color || '#64748b'
+const memberColorByName = (name) => project.members.find((m) => m.name === name)?.color || '#64748b'
 
 async function proposeMeeting() {
   if (!propTitle.value.trim()) {
@@ -221,14 +227,18 @@ async function proposeMeeting() {
     title: propTitle.value.trim(),
     date,
     start,
-    end
+    end,
+    // Direct scheduling: all current project members by default.
+    attendees: project.members.map((m) => m.name),
+    organizerName: currentUserName.value
   })
   proposing.value = false
   if (meeting) {
     propTitle.value = ''
-    project.notify(`Proposed "${meeting.title}" for ${meeting.date}. Members can now respond.`)
+    project.pushNotification(`Meeting scheduled: "${meeting.title}" on ${meeting.date} ${meeting.start}–${meeting.end} — added directly to selected members' schedules.`)
+    project.notify(`Meeting "${meeting.title}" scheduled for ${meeting.date}.`)
   } else {
-    project.notify('Could not save the meeting proposal. Please try again.')
+    project.notifyError('Could not save the meeting. Please try again.')
   }
 }
 
@@ -244,32 +254,12 @@ async function confirmReschedule(meeting) {
   if (!rescheduleDate.value || !rescheduleStart.value) return
   await meetings.reschedule(meeting.id, rescheduleDate.value, rescheduleStart.value)
   rescheduleFor.value = null
-  project.notify('New time suggested — members will be asked to respond again.')
-}
-
-async function respond(meetingId, response) {
-  await meetings.respond(meetingId, response)
-  // Update the calendar marker for this proposal (pending -> confirmed/cancelled)
-  const marker = calendar.events.find((e) => e.meetingId === meetingId)
-  if (marker) {
-    const all = meetings.responsesFor(meetingId)
-    const meeting = meetings.meetings.find((m) => m.id === meetingId)
-    if (meeting) {
-      marker.title = meeting.title.replace(' (pending)','') + (meeting.status === 'proposed' ? ' (pending)' : '')
-      marker.status = meeting.status
-    }
-    await calendar.save(marker)
-  }
-  project.notify(response === 'confirmed' ? 'You confirmed this meeting.' : 'You rejected this meeting.')
-}
-
-async function toggleAttendance(meeting, userId, current) {
-  await meetings.markAttendance(meeting.id, userId, !current)
+  project.notify(`Meeting rescheduled to ${rescheduleDate.value} ${rescheduleStart.value} — all selected members notified.`)
 }
 
 async function cancelMeeting(meetingId) {
   await meetings.cancel(meetingId)
-  project.notify('Meeting cancelled.')
+  project.notify('Meeting cancelled — all selected members notified.')
 }
 
 // ===== AI slot suggestions =====
@@ -306,9 +296,14 @@ async function proposeFromSlot(slot) {
     title: 'Team meeting',
     date: slot.date,
     start: slot.start,
-    end: slot.end
+    end: slot.end,
+    attendees: project.members.map((m) => m.name),
+    organizerName: currentUserName.value
   })
-  if (meeting) project.notify(`Proposed a team meeting on ${slot.date} at ${slot.start}.`)
+  if (meeting) {
+    project.pushNotification(`Meeting scheduled: Team meeting on ${slot.date} at ${slot.start} — ${project.members.length} member(s) added.`)
+    project.notify(`Team meeting scheduled on ${slot.date} at ${slot.start}.`)
+  }
 }
 </script>
 <template>
@@ -398,32 +393,23 @@ async function proposeFromSlot(slot) {
         <div v-for="meeting in projectMeetings" :key="meeting.id" class="meeting-item">
           <div class="meeting-head">
             <strong>{{ meeting.title }}</strong>
-            <span class="meeting-status" :class="meeting.status">{{ meeting.status }}</span>
+            <span v-if="meeting.status === 'cancelled'" class="meeting-status cancelled">Cancelled</span>
           </div>
           <span class="meeting-when">{{ meeting.date }} · {{ meeting.start }}–{{ meeting.end }}</span>
-          <div class="meeting-responses">
-            <span v-for="response in meetings.responsesFor(meeting.id)" :key="response.userId" class="meeting-member" :style="{ borderColor: memberColor(response.userId) }" :title="`${memberName(response.userId)}: ${response.response}${response.attended ? ' · attended' : ''}`">{{ memberName(response.userId).slice(0, 2).toUpperCase() }}</span>
+          <div v-if="meeting.attendees?.length" class="meeting-responses">
+            <span v-for="name in meeting.attendees" :key="name" class="meeting-member" :style="{ borderColor: memberColorByName(name) }" :title="name">{{ getInitials(name) }}</span>
           </div>
-          <div v-if="!auth.isSignedIn || meetings.myResponse(meeting.id, auth.user?.id || 'me')?.response !== 'cancelled'" class="meeting-actions">
-            <button type="button" class="meeting-btn confirm" @click="respond(meeting.id, 'confirmed')">Confirm</button>
-            <button type="button" class="meeting-btn reject" @click="respond(meeting.id, 'rejected')">Reject</button>
-            <button type="button" class="meeting-btn suggest" @click="startReschedule(meeting)">Suggest new time</button>
-            <div v-if="rescheduleFor===meeting.id" class="reschedule-row">
-              <input type="date" v-model="rescheduleDate" aria-label="New date">
-              <input type="time" v-model="rescheduleStart" aria-label="New start time">
-              <button type="button" class="avail-save" @click="confirmReschedule(meeting)">Suggest</button>
-            </div>
+          <div v-if="rescheduleFor===meeting.id" class="reschedule-row">
+            <input type="date" v-model="rescheduleDate" aria-label="New date">
+            <input type="time" v-model="rescheduleStart" aria-label="New start time">
+            <button type="button" class="avail-save" @click="confirmReschedule(meeting)">Reschedule</button>
           </div>
-          <div v-if="meeting.date <= project.today || meeting.status === 'confirmed'" class="meeting-attendance">
-            <span class="avail-hint">Attendance:</span>
-            <label v-for="response in meetings.responsesFor(meeting.id)" :key="response.userId" class="attendance-chip">
-              <input type="checkbox" :checked="response.attended" :disabled="!auth.isSignedIn" @change="toggleAttendance(meeting, response.userId, response.attended)" />
-              <span>{{ memberName(response.userId) }}</span>
-            </label>
+          <div class="meeting-actions">
+            <button type="button" class="meeting-btn suggest" @click="startReschedule(meeting)">Reschedule</button>
+            <button v-if="meeting.status !== 'cancelled'" type="button" class="meeting-cancel" @click="cancelMeeting(meeting.id)">Cancel meeting</button>
           </div>
-          <button v-if="meeting.status !== 'cancelled'" type="button" class="meeting-cancel" @click="cancelMeeting(meeting.id)">Cancel meeting</button>
         </div>
-        <p v-if="!projectMeetings.length" class="avail-empty">No meetings yet. Propose one or let AI suggest slots.</p>
+        <p v-if="!projectMeetings.length" class="avail-empty">No meetings yet. Schedule one or let AI suggest slots.</p>
       </div>
     </div>
   </div>

@@ -2609,12 +2609,6 @@ html[data-workspace-theme="midnight-aurora"] select option {
   color: #E2ECFC;
 }
 
-.workspace-shell[data-theme="midnight-aurora"] .overview-page .overview-agenda-item.deadline,
-.workspace-shell[data-theme="midnight-aurora"] .overview-page .preview-event.deadline {
-  background: var(--dm-medium-bg);
-  border-color: var(--dm-medium-border);
-  color: #F8E7BF;
-}
 
 .workspace-shell[data-theme="midnight-aurora"] .overview-page .agenda-kind-tag,
 .workspace-shell[data-theme="midnight-aurora"] .overview-page .agenda-time-pill {
@@ -3364,14 +3358,6 @@ html[data-workspace-theme="midnight-aurora"] select option {
   background: var(--dm-progress-bg);
   color: #E2ECFC;
   border-color: var(--dm-progress-border);
-}
-
-.workspace-shell[data-theme="midnight-aurora"] .calendar-event.deadline,
-.workspace-shell[data-theme="midnight-aurora"] .agenda-item.deadline,
-.workspace-shell[data-theme="midnight-aurora"] .month-event.deadline {
-  background: var(--dm-medium-bg);
-  color: #F8E7BF;
-  border-left-color: #DFBC72;
 }
 
 .workspace-shell[data-theme="midnight-aurora"] .calendar-event.team-tasks,
