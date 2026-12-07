@@ -24,7 +24,8 @@ import {
   isLinkedTaskEvent,
   computeTaskSessionSummary,
   detectDuplicateTaskEvents,
-  parseSlotMinutes
+  parseSlotMinutes,
+  computeNonOverlappingMinutes
 } from '../../utils/taskCalendarSync.js'
 import {
   suggestMissingAllocations,
@@ -39,6 +40,7 @@ import {
 } from '../../stores/allocation.js'
 import Icon from '../../components/Icon.vue'
 import ModalDropdown from '../../components/ModalDropdown.vue'
+import TimeSlotPicker from '../../components/TimeSlotPicker.vue'
 import Otter from '../../components/Otter.vue'
 import AppSelect from '../../components/AppSelect.vue'
 import { useThemeStore } from '../../stores/theme.js'
@@ -517,19 +519,80 @@ function onGlobalKeydown(e) {
 const isEditingInModal = ref(false)
 // Conflict warning shown inside the Edit Task modal
 const slotWarning = ref(null)
-// Live check while editing: re-run the conflict scan whenever date/times change
+// Per-session editing inside the Edit Task modal: which session's date/time is
+// loaded into the slot fields (null = primary slot from editDraft.due), and
+// per-session pending edits (sessionId -> {due, slotStart, slotEnd}).
+// Nothing is written to the calendar until Save — switching sessions just
+// swaps which pending edit is displayed.
+const activeSessionId = ref(null)
+const sessionEdits = ref({})
+const editSessions = computed(() => detailSessionSummary.value?.sessions || [])
+const activeSessionEdit = computed(() => {
+  if (!activeSessionId.value) return null
+  const persisted = editSessions.value.find((sess) => String(sess.eventId) === String(activeSessionId.value))
+  const pending = sessionEdits.value[String(activeSessionId.value)]
+  if (!persisted) return null
+  return {
+    ...persisted,
+    date: pending?.due || persisted.date,
+    start: pending?.slotStart || persisted.start,
+    end: pending?.slotEnd || persisted.end
+  }
+})
+const sessionDropdownOptions = computed(() => [
+  { value: '', label: 'Main slot (task deadline)', icon: 'Flag' },
+  ...editSessions.value.map((sess) => ({
+    value: String(sess.eventId),
+    label: sess.sessionCount > 1 ? `Session ${sess.sessionIndex} of ${sess.sessionCount}` : 'Session',
+    icon: 'CalendarDays',
+    meta: sessionEdits.value[String(sess.eventId)] ? 'edited' : ''
+  }))
+])
+function labelForSession(sess) {
+  return sess.sessionCount > 1 ? `Session ${sess.sessionIndex} of ${sess.sessionCount}` : 'Session'
+}
+// When a session is selected, its pending (or persisted) date/time replaces the
+// slot fields; switching back to the main slot restores the task deadline.
+function selectEditSession(eventId) {
+  // stash the currently displayed values into the pending map first
+  if (activeSessionId.value) {
+    sessionEdits.value = {
+      ...sessionEdits.value,
+      [String(activeSessionId.value)]: {
+        due: editDraft.value.due,
+        slotStart: editDraft.value.slotStart,
+        slotEnd: editDraft.value.slotEnd
+      }
+    }
+  }
+  activeSessionId.value = eventId || null
+  const sess = eventId ? editSessions.value.find((x) => String(x.eventId) === String(eventId)) : null
+  if (sess) {
+    const pending = sessionEdits.value[String(eventId)]
+    editDraft.value.due = pending?.due || sess.date
+    editDraft.value.slotStart = pending?.slotStart || sess.start
+    editDraft.value.slotEnd = pending?.slotEnd || sess.end
+  } else {
+    // main task slot
+    const task = detailFromId()
+    const slot = task ? hydrateTimeSlot(task) : { start: TASK_DEFAULT_START, end: TASK_DEFAULT_END }
+    editDraft.value.due = task?.due || editDraft.value.due
+    editDraft.value.slotStart = slot.start
+    editDraft.value.slotEnd = slot.end
+  }
+  snapshotBaseline()
+}
+// Live conflict check while editing: re-run whenever the displayed date/times
+// change. Excludes the session being edited so it doesn't clash with itself.
 watch(() => isEditingInModal.value && detailTask.value
-  ? `${detailTask.value.id}|${editDraft.value.due}|${editDraft.value.slotStart}|${editDraft.value.slotEnd}`
+  ? `${detailTask.value.id}|${activeSessionId.value || 'main'}|${editDraft.value.due}|${editDraft.value.slotStart}|${editDraft.value.slotEnd}`
   : null,
 (watchKey) => {
   if (!watchKey) return
   const task = detailFromId()
   if (!task) return
-  const clash = slotConflict(editDraft.value.due, editDraft.value.slotStart, editDraft.value.slotEnd, task.id)
-  slotWarning.value = clash ? {
-    message: `Time slot is full: ${editDraft.value.slotStart} – ${editDraft.value.slotEnd} on ${editDraft.value.due} already has "${clash.title}" scheduled. Please choose another time slot.`,
-    suggestions: suggestOpenSlots(editDraft.value.due, task.id)
-  } : null
+  const clash = slotConflict(editDraft.value.due, editDraft.value.slotStart, editDraft.value.slotEnd, task.id, '', activeSessionId.value)
+  slotWarning.value = clash ? buildSlotWarning(clash, editDraft.value) : null
 })
 const STATUS_OPTIONS = [
   { value: 'To do', label: 'To Do', dot: '#f43f5e' },
@@ -589,7 +652,7 @@ function toMinutes(hhmm) {
 // Member-aware live conflict check:
 // - Flags same-task overlaps, same-member overlaps, team meetings, and busy availability.
 // - Explicitly allows different team members to work simultaneously.
-function slotConflict(date, start, end, excludeTaskId, ownerName = '') {
+function slotConflict(date, start, end, excludeTaskId, ownerName = '', excludeEventId = '') {
   if (!date || !start || !end) return null
   const startMin = toMinutes(start)
   const endMin = toMinutes(end)
@@ -609,13 +672,33 @@ function slotConflict(date, start, end, excludeTaskId, ownerName = '') {
     tasks: s.projectTasks,
     members: s.members,
     availabilityRows: availabilityStore.forProject(s.selected),
-    excludeTaskId: excludeTaskId ? String(excludeTaskId) : ''
+    excludeTaskId: excludeTaskId ? String(excludeTaskId) : '',
+    excludeEventId: excludeEventId ? String(excludeEventId) : ''
   })
   const firstHard = check.conflicts.find((c) => c.severity === 'error')
   return firstHard || null
 }
 
 // Suggest the next open slots on the requested date (30-minute grid)
+// Structured conflict info for the modal warning: names the clashing
+// session, its own date/time, and clickable alternative slots.
+function buildSlotWarning(clash, draft, excludeTaskId) {
+  const kindLabel = clash.type === 'team_meeting'
+    ? 'a team meeting'
+    : clash.type === 'same_task_overlap'
+      ? 'another session of this task'
+      : clash.type === 'past_deadline'
+        ? 'the official deadline'
+        : 'another scheduled session'
+  return {
+    conflictTitle: clash.title || 'Scheduled session',
+    conflictTime: clash.start && clash.end ? `${clash.start} – ${clash.end}` : '',
+    conflictDate: clash.date || draft.due,
+    kindLabel,
+    message: `${draft.slotStart} – ${draft.slotEnd} on ${draft.due} overlaps ${kindLabel} "${clash.title || 'Scheduled session'}"${clash.start ? ` (${clash.start} – ${clash.end})` : ''}. Please choose another time slot.`,
+    suggestions: suggestOpenSlots(draft.due, excludeTaskId)
+  }
+}
 function applySlotSuggestion(range) {
     const m = range.match(/(\d{2}:\d{2})\s*–\s*(\d{2}:\d{2})/)
     if (!m) return
@@ -663,9 +746,12 @@ function openTaskEditModal(task) {
   closeStatusMenu()
   statusPillMenuOpen.value = false
   detailTask.value = task
+  activeSessionId.value = null
+  sessionEdits.value = {}
   const slot = hydrateTimeSlot(task)
   editDraft.value = {
     title: task.title,
+    description: task.description || '',
     owner: task.owner,
     due: task.due,
     priority: task.priority,
@@ -1045,7 +1131,7 @@ const hasUnsavedChanges = computed(() => {
   if (editBaseline.value === null) return false
   const d = editDraft.value
   const b = editBaseline.value
-  return ['title', 'priority', 'due', 'slotStart', 'slotEnd', 'owner', 'tags']
+  return ['title', 'description', 'priority', 'due', 'slotStart', 'slotEnd', 'owner', 'tags']
     .some((k) => String(d[k] ?? '') !== String(b[k] ?? ''))
 })
 function snapshotBaseline() {
@@ -1095,10 +1181,7 @@ async function saveAndCloseTask() {
     // Slot-conflict check is synchronous — surface it without closing
     const clash = slotConflict(editDraft.value.due, editDraft.value.slotStart, editDraft.value.slotEnd, task.id)
     if (clash) {
-      slotWarning.value = {
-        message: `Time slot is full: ${editDraft.value.slotStart} – ${editDraft.value.slotEnd} on ${editDraft.value.due} already has "${clash.title}" scheduled. Please choose another time slot.`,
-        suggestions: suggestOpenSlots(editDraft.value.due, task.id)
-      }
+      slotWarning.value = buildSlotWarning(clash, editDraft.value, task.id)
       return
     }
   }
@@ -1144,6 +1227,7 @@ function openCreateTask(statusId = 'To do') {
   detailTask.value = { id: 'new', title: '', status: statusId, priority: 'Medium', owner: 'You', due: s.today || '2026-12-04' }
   editDraft.value = {
     title: '',
+    description: '',
     owner: 'You',
     due: s.today || '2026-12-04',
     priority: 'Medium',
@@ -1171,10 +1255,7 @@ async function submitCreateTask() {
   // Same schedule-conflict check as edit mode (no task to exclude yet)
   const clash = slotConflict(draft.due, draft.slotStart, draft.slotEnd, null)
   if (clash) {
-    slotWarning.value = {
-      message: `Time slot is full: ${draft.slotStart} – ${draft.slotEnd} on ${draft.due} already has "${clash.title}" scheduled. Please choose another time slot.`,
-      suggestions: suggestOpenSlots(draft.due, null)
-    }
+    slotWarning.value = buildSlotWarning(clash, draft, null)
     return
   }
 
@@ -1185,6 +1266,7 @@ async function submitCreateTask() {
   const assigneeMember = resolveMember(s.members, { owner: draft.owner })
   const created = await s.addTask({
     title: trimmedTitle,
+    description: draft.description?.trim() || '',
     owner: assigneeMember?.name || draft.owner,
     assigneeId: assigneeMember?.id || '',
     due: dueDate,
@@ -1239,7 +1321,35 @@ const detailSessionSummary = computed(() => {
   // Live canonical events (deduped) so a rescheduled session reflects immediately
   const projectEvents = calendar.events.filter((e) => e.project === s.selected)
   const { canonicalEvents } = detectDuplicateTaskEvents(projectEvents, s.projectTasks, s.selected)
-  return computeTaskSessionSummary(task, canonicalEvents, s.members, s.selected, s.projectTasks)
+  const summary = computeTaskSessionSummary(task, canonicalEvents, s.members, s.selected, s.projectTasks)
+  // While editing, overlay pending per-session changes so total scheduled
+  // hours, session times and the session list update live before Save.
+  if (!isEditingInModal.value || !Object.keys(sessionEdits.value).length) return summary
+  const sessions = summary.sessions.map((sess) => {
+    const pending = sessionEdits.value[String(sess.eventId)]
+    if (!pending) return sess
+    const start = normalizeSlotTime(pending.slotStart, sess.start)
+    const end = normalizeSlotTime(pending.slotEnd, sess.end)
+    const sMin = parseSlotMinutes(start)
+    const eMin = parseSlotMinutes(end)
+    const durationMinutes = sMin !== null && eMin !== null && eMin > sMin ? (eMin - sMin) : sess.durationMinutes
+    return {
+      ...sess,
+      date: normalizeDateInput(pending.due) || sess.date,
+      start,
+      end,
+      durationMinutes,
+      durationHours: Math.round((durationMinutes / 60) * 10) / 10
+    }
+  })
+  const rawMins = sessions.reduce((sum, sess) => sum + sess.durationMinutes, 0)
+  const nonOverlapMins = computeNonOverlappingMinutes(sessions.map((sess) => ({ ...sess, durationMinutes: sess.durationMinutes, date: sess.date, start: sess.start, end: sess.end })))
+  return {
+    ...summary,
+    sessions,
+    rawScheduledHours: Math.round((rawMins / 60) * 10) / 10,
+    scheduledHours: Math.round((nonOverlapMins / 60) * 10) / 10
+  }
 })
 function formatHours(h) {
   if (h === null || h === undefined || Number.isNaN(Number(h))) return ''
@@ -1292,14 +1402,43 @@ function viewTaskInSchedule() {
     }
   })
 }
+// Deadline label in edit mode reflects the live draft date, so the planning
+// card updates as the user changes the deadline field.
+const detailDraftDeadlineLabel = computed(() => {
+  if (!isEditingInModal.value) return detailDeadlineLabel.value
+  const iso = normalizeDateInput(editDraft.value.due)
+  return iso ? formatDate(iso, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }) : null
+})
+// Edit a single scheduled session in the Schedule page: opens that date with
+// the task preselected — existing scheduling logic owns the actual reschedule,
+// so sibling sessions are never overwritten from here.
+function editSessionInSchedule(sess) {
+  const task = detailFromId()
+  if (!task) return
+  showCloseConfirm.value = false
+  editBaseline.value = null
+  slotWarning.value = null
+  isEditingInModal.value = false
+  detailTask.value = null
+  router.push({
+    path: '/meetings',
+    query: {
+      taskSession: String(task.id),
+      date: String(sess.date || task.due || s.today)
+    }
+  })
+}
 function editFromDetail() {
   const task = detailFromId()
   if (!task) return
   // Edit inline inside the modal — no view switch, modal stays open
   const slot = hydrateTimeSlot(task)
   isEditingInModal.value = true
+  activeSessionId.value = null
+  sessionEdits.value = {}
   editDraft.value = {
     title: task.title,
+    description: task.description || '',
     owner: task.owner,
     due: task.due,
     priority: task.priority,
@@ -1308,6 +1447,8 @@ function editFromDetail() {
     slotEnd: slot.end
   }
   slotWarning.value = null
+  showCloseConfirm.value = false
+  snapshotBaseline()
 }
 // ===== Delete confirmation modal =====
 const taskPendingDelete = ref(null)
@@ -1346,18 +1487,40 @@ async function saveModalEdit() {
   const trimmedTitle = draft.title.trim()
   if (!trimmedTitle) return
 
-  // Block save when the chosen date + time slot overlaps another event/task block
-  const clash = slotConflict(draft.due, draft.slotStart, draft.slotEnd, task.id)
-  if (clash) {
-    slotWarning.value = {
-      message: `Time slot is full: ${draft.slotStart} – ${draft.slotEnd} on ${draft.due} already has "${clash.title}" scheduled. Please choose another time slot.`,
-      suggestions: suggestOpenSlots(draft.due, task.id)
+  // Stash the currently displayed session's values, then validate the main
+  // slot plus every pending per-session edit before touching any state.
+  if (activeSessionId.value) {
+    sessionEdits.value = {
+      ...sessionEdits.value,
+      [String(activeSessionId.value)]: {
+        due: draft.due,
+        slotStart: draft.slotStart,
+        slotEnd: draft.slotEnd
+      }
     }
-    return
+  }
+  const pendingEdits = Object.entries(sessionEdits.value)
+  for (const [, pending] of pendingEdits) {
+    const clash = slotConflict(pending.due, pending.slotStart, pending.slotEnd, task.id)
+    if (clash) {
+      slotWarning.value = buildSlotWarning(clash, {
+        due: pending.due,
+        slotStart: pending.slotStart,
+        slotEnd: pending.slotEnd,
+        owner: draft.owner
+      }, task.id)
+      return
+    }
   }
 
   const parsedTags = parseTags(draft.tags)
-  const dueDate = normalizeDateInput(draft.due) || task.due || s.today
+  // When editing a specific session, the slot fields belong to that session —
+  // the actual task deadline stays at its persisted value unless it was edited
+  // while the main slot was selected.
+  const editingSession = Boolean(activeSessionId.value)
+  const dueDate = editingSession
+    ? (task.due || s.today)
+    : (normalizeDateInput(draft.due) || task.due || s.today)
   const slotStart = normalizeSlotTime(draft.slotStart, TASK_DEFAULT_START)
   const slotEnd = normalizeSlotTime(draft.slotEnd, TASK_DEFAULT_END)
   const assigneeMember = resolveMember(s.members, { owner: draft.owner })
@@ -1369,10 +1532,21 @@ async function saveModalEdit() {
   const existingEvents = findEventsForTask(task, calendar.events, s.selected, linkedId, s.projectTasks)
   const primaryEv = existingEvents[0] || null
   const extraEvents = existingEvents.slice(1)
-  const slotChanged = primaryEv
-    ? (primaryEv.start !== slotStart || primaryEv.end !== slotEnd)
-    : true
-  const dueChanged = dueDate !== (task.due || '')
+  // Per-session pending edits map onto the existing events by id — every
+  // sibling session without a pending edit keeps its own date/time untouched.
+  // The session being edited (the active one) is already stashed in the map.
+  const pendingByEvent = new Map(Object.entries(sessionEdits.value).map(([eventId, pending]) => [String(eventId), pending]))
+  // Resolve a session's next date/time: explicit pending edit wins, otherwise
+  // the session keeps its own persisted slot.
+  const nextSlotFor = (ev) => {
+    const pending = pendingByEvent.get(String(ev.id))
+    if (!pending) return null
+    return {
+      date: normalizeDateInput(pending.due) || ev.date,
+      start: normalizeSlotTime(pending.slotStart, ev.start),
+      end: normalizeSlotTime(pending.slotEnd, ev.end)
+    }
+  }
 
   // Persist task update and linked calendar event(s) CONCURRENTLY.
   // - Single linked session: update in place (replace obsolete date/time, zero duplicates).
@@ -1380,21 +1554,33 @@ async function saveModalEdit() {
   //   updating title/assignee/AI note across all of them (and updating primaryEv slot only when edited).
   const calendarSaves = primaryEv
     ? [
-        calendar.save({
-          ...primaryEv,
-          project: primaryEv.project || s.selected,
-          kind: 'team-tasks',
-          sourceTaskId: String(task.id),
-          title: trimmedTitle,
-          owner: resolvedOwner,
-          assigneeId: resolvedAssigneeId,
-          note: syncTaskNoteAssignee(primaryEv.note || '', resolvedOwner),
-          date: extraEvents.length === 0 ? dueDate : (dueChanged && primaryEv.date === task.due ? dueDate : primaryEv.date),
-          start: extraEvents.length === 0 || slotChanged ? slotStart : primaryEv.start,
-          end: extraEvents.length === 0 || slotChanged ? slotEnd : primaryEv.end
-        }),
-        ...extraEvents.map((ev) =>
-          calendar.save({
+        (() => {
+          const pending = nextSlotFor(primaryEv)
+          const singleSession = extraEvents.length === 0
+          // Main-slot mode: the draft drives the primary event. Session mode:
+          // only an explicit pending edit may change the primary session's slot.
+          const next = pending || (singleSession && !editingSession
+            ? { date: dueDate, start: slotStart, end: slotEnd }
+            : null)
+          return calendar.save({
+            ...primaryEv,
+            project: primaryEv.project || s.selected,
+            kind: 'team-tasks',
+            sourceTaskId: String(task.id),
+            title: trimmedTitle,
+            owner: resolvedOwner,
+            assigneeId: resolvedAssigneeId,
+            note: syncTaskNoteAssignee(primaryEv.note || '', resolvedOwner),
+            ...(next ? {
+              date: next.date,
+              start: next.start,
+              end: next.end
+            } : {})
+          })
+        })(),
+        ...extraEvents.map((ev) => {
+          const next = nextSlotFor(ev)
+          return calendar.save({
             ...ev,
             project: ev.project || s.selected,
             kind: 'team-tasks',
@@ -1402,9 +1588,14 @@ async function saveModalEdit() {
             title: trimmedTitle,
             owner: resolvedOwner,
             assigneeId: resolvedAssigneeId,
-            note: syncTaskNoteAssignee(ev.note || '', resolvedOwner)
+            note: syncTaskNoteAssignee(ev.note || '', resolvedOwner),
+            ...(next ? {
+              date: next.date,
+              start: next.start,
+              end: next.end
+            } : {})
           })
-        )
+        })
       ]
     : [
         calendar.save({
@@ -1421,18 +1612,25 @@ async function saveModalEdit() {
         })
       ]
 
+  // The task's own startTime/endTime mirror the primary session. In session
+  // mode keep the persisted slot (the session edit lands on its own event);
+  // in main-slot mode mirror the draft values as before.
+  const taskSlotStart = editingSession ? (primaryEv?.start || task.startTime || slotStart) : slotStart
+  const taskSlotEnd = editingSession ? (primaryEv?.end || task.endTime || slotEnd) : slotEnd
+
   await Promise.all([
     s.updateTask(
       task.id,
       {
         title: trimmedTitle,
+        description: draft.description?.trim() || '',
         owner: resolvedOwner,
         assigneeId: resolvedAssigneeId,
         due: dueDate,
         priority: draft.priority,
         status: modalStatusValue.value,
-        startTime: slotStart,
-        endTime: slotEnd,
+        startTime: taskSlotStart,
+        endTime: taskSlotEnd,
         ...(parsedTags.length ? { tags: parsedTags } : {})
       },
       { syncCalendar: false }
@@ -2267,6 +2465,14 @@ function deleteTaskById(id) {
                 @keyup.enter="submitCreateTask"
                 @keyup.esc="cancelCreateTask"
               />
+              <textarea
+                v-model="editDraft.description"
+                class="cu-inline-control task-detail-desc-input"
+                rows="2"
+                maxlength="600"
+                placeholder="Description or notes for this task..."
+                aria-label="New task description"
+              ></textarea>
 
               <div class="task-detail-edit-grid">
                 <label class="cu-inline-field modal-dd-field">
@@ -2288,16 +2494,35 @@ function deleteTaskById(id) {
                 </label>
 
                 <label class="cu-inline-field">
-                  <span>Due date</span>
-                  <input type="date" v-model="editDraft.due" class="cu-inline-control" />
+                  <span>Actual deadline</span>
+                  <input type="date" v-model="editDraft.due" class="cu-inline-control" aria-label="Actual deadline" />
                 </label>
 
                 <div class="cu-inline-field">
-                  <span>Time slot</span>
-                  <div class="task-detail-timeslot">
-                    <input type="time" v-model="editDraft.slotStart" class="cu-inline-control" aria-label="Slot start time" />
-                    <span class="task-detail-timeslot-sep">–</span>
-                    <input type="time" v-model="editDraft.slotEnd" class="cu-inline-control" aria-label="Slot end time" />
+                  <span>Work session time</span>
+                  <div class="task-detail-timeslot-row">
+                    <TimeSlotPicker
+                      v-model:start="editDraft.slotStart"
+                      v-model:end="editDraft.slotEnd"
+                    />
+                    <div v-if="editSessions.length" class="cu-inline-field modal-dd-field task-session-dd">
+                      <ModalDropdown
+                        :model-value="activeSessionId || ''"
+                        :options="sessionDropdownOptions"
+                        aria-label="Work session"
+                        placeholder="Main slot"
+                        :menu-max-height="220"
+                        @update:model-value="selectEditSession($event || null)"
+                      >
+                        <template #trigger="{ selected }">
+                          <span v-if="selected" class="modal-dd-value">
+                            <Icon name="CalendarDays" :size="13" class="modal-dd-option-icon" />
+                            {{ selected.label }}
+                          </span>
+                          <span v-else class="modal-dd-placeholder">Main slot</span>
+                        </template>
+                      </ModalDropdown>
+                    </div>
                   </div>
                 </div>
               </div>
@@ -2306,6 +2531,12 @@ function deleteTaskById(id) {
                 <div class="slot-warning-head">
                   <Icon name="AlertTriangle" :size="15" />
                   <strong>Time slot conflict</strong>
+                </div>
+                <div class="slot-warning-clash">
+                  <Icon :name="slotWarning.kindLabel === 'a team meeting' ? 'Users' : 'CalendarDays'" :size="13" />
+                  <span class="slot-warning-clash-title">{{ slotWarning.conflictTitle }}</span>
+                  <span v-if="slotWarning.conflictTime" class="slot-warning-clash-time">{{ slotWarning.conflictTime }}</span>
+                  <span class="slot-warning-clash-kind">{{ slotWarning.kindLabel }}</span>
                 </div>
                 <p>{{ slotWarning.message }}</p>
                 <div v-if="slotWarning.suggestions.length" class="slot-warning-suggestions">
@@ -2400,7 +2631,7 @@ function deleteTaskById(id) {
                   </dd>
                 </div>
                 <div class="task-detail-field">
-                  <dt>Due date &amp; time slot</dt>
+                  <dt>Actual deadline &amp; work session</dt>
                   <dd>{{ dueBadgeWithTime(detailTask).text }}</dd>
                 </div>
               </dl>
@@ -2466,7 +2697,8 @@ function deleteTaskById(id) {
               </div>
             </div>
 
-            <!-- In-modal edit form (same fields as the Board inline editor) -->
+            <!-- In-modal edit form — mirrors the read-only layout so switching
+                 Edit task ↔ details never resizes or shifts the modal -->
             <div v-else class="task-detail-body task-detail-edit" @click.stop>
               <input
                 v-model="editDraft.title"
@@ -2477,11 +2709,19 @@ function deleteTaskById(id) {
                 @keyup.enter="saveModalEdit"
                 @keyup.esc="cancelModalEdit"
               />
+              <textarea
+                v-model="editDraft.description"
+                class="cu-inline-control task-detail-desc-input"
+                rows="2"
+                maxlength="600"
+                placeholder="Description or notes for this task..."
+                aria-label="Task description"
+              ></textarea>
 
               <div class="task-detail-edit-grid">
                 <label class="cu-inline-field modal-dd-field">
                   <span>Priority</span>
- <ModalDropdown
+                  <ModalDropdown
                     v-model="editDraft.priority"
                     :options="priorityDropdownOptions"
                     aria-label="Priority"
@@ -2494,19 +2734,39 @@ function deleteTaskById(id) {
                         {{ selected?.label || editDraft.priority || 'Select priority...' }}
                       </span>
                     </template>
-                  </ModalDropdown>                </label>
+                  </ModalDropdown>
+                </label>
 
                 <label class="cu-inline-field">
-                  <span>Due date</span>
-                  <input type="date" v-model="editDraft.due" class="cu-inline-control" />
+                  <span>Actual deadline</span>
+                  <input type="date" v-model="editDraft.due" class="cu-inline-control" aria-label="Actual deadline" />
                 </label>
 
                 <div class="cu-inline-field">
-                  <span>Time slot</span>
-                  <div class="task-detail-timeslot">
-                    <input type="time" v-model="editDraft.slotStart" class="cu-inline-control" aria-label="Slot start time" />
-                    <span class="task-detail-timeslot-sep">–</span>
-                    <input type="time" v-model="editDraft.slotEnd" class="cu-inline-control" aria-label="Slot end time" />
+                  <span>Work session time</span>
+                  <div class="task-detail-timeslot-row">
+                    <TimeSlotPicker
+                      v-model:start="editDraft.slotStart"
+                      v-model:end="editDraft.slotEnd"
+                    />
+                    <div v-if="editSessions.length" class="cu-inline-field modal-dd-field task-session-dd">
+                      <ModalDropdown
+                        :model-value="activeSessionId || ''"
+                        :options="sessionDropdownOptions"
+                        aria-label="Work session"
+                        placeholder="Main slot"
+                        :menu-max-height="220"
+                        @update:model-value="selectEditSession($event || null)"
+                      >
+                        <template #trigger="{ selected }">
+                          <span v-if="selected" class="modal-dd-value">
+                            <Icon name="CalendarDays" :size="13" class="modal-dd-option-icon" />
+                            {{ selected.label }}
+                          </span>
+                          <span v-else class="modal-dd-placeholder">Main slot</span>
+                        </template>
+                      </ModalDropdown>
+                    </div>
                   </div>
                 </div>
               </div>
@@ -2515,6 +2775,12 @@ function deleteTaskById(id) {
                 <div class="slot-warning-head">
                   <Icon name="AlertTriangle" :size="15" />
                   <strong>Time slot conflict</strong>
+                </div>
+                <div class="slot-warning-clash">
+                  <Icon :name="slotWarning.kindLabel === 'a team meeting' ? 'Users' : 'CalendarDays'" :size="13" />
+                  <span class="slot-warning-clash-title">{{ slotWarning.conflictTitle }}</span>
+                  <span v-if="slotWarning.conflictTime" class="slot-warning-clash-time">{{ slotWarning.conflictTime }}</span>
+                  <span class="slot-warning-clash-kind">{{ slotWarning.kindLabel }}</span>
                 </div>
                 <p>{{ slotWarning.message }}</p>
                 <div v-if="slotWarning.suggestions.length" class="slot-warning-suggestions">
@@ -2532,7 +2798,7 @@ function deleteTaskById(id) {
               <div class="task-detail-edit-grid">
                 <label class="cu-inline-field modal-dd-field">
                   <span>Assignee</span>
-<ModalDropdown
+                  <ModalDropdown
                     v-model="editDraft.owner"
                     :options="assigneeDropdownOptions"
                     aria-label="Assignee"
@@ -2546,10 +2812,11 @@ function deleteTaskById(id) {
                       </span>
                       <span v-else class="modal-dd-placeholder">Select assignee...</span>
                     </template>
-                  </ModalDropdown>                </label>
+                  </ModalDropdown>
+                </label>
 
                 <label class="cu-inline-field">
-                  <span>Tag</span>
+                  <span>Category</span>
                   <input
                     v-model="editDraft.tags"
                     class="cu-inline-control"
@@ -2558,6 +2825,73 @@ function deleteTaskById(id) {
                     @keyup.esc="cancelModalEdit"
                   />
                 </label>
+              </div>
+
+              <!-- Same live sections as the read-only view: totals stay
+                   accurate while date/time fields are edited -->
+              <div class="task-detail-section" role="group" aria-label="Work planning summary">
+                <h4 class="task-detail-section-title">Work planning summary</h4>
+                <div class="task-planning-grid">
+                  <div class="task-planning-card">
+                    <span class="task-planning-label"><Icon name="Clock3" :size="13" /> Estimated effort</span>
+                    <strong v-if="detailSessionSummary?.estimatedHours !== null && detailSessionSummary?.estimatedHours !== undefined">
+                      {{ formatHours(detailSessionSummary.estimatedHours) }}
+                    </strong>
+                    <template v-else>
+                      <strong>{{ detailSessionSummary?.scheduledHours ? formatHours(detailSessionSummary.scheduledHours) : '—' }}</strong>
+                      <small class="task-planning-note">total scheduled duration</small>
+                    </template>
+                  </div>
+                  <div class="task-planning-card">
+                    <span class="task-planning-label"><Icon name="ListTodo" :size="13" /> Work sessions</span>
+                    <strong>{{ detailSessionSummary?.sessionCount || 0 }}</strong>
+                    <small class="task-planning-note" v-if="detailSessionSummary?.sessionCount">{{ formatHours(detailSessionSummary.rawScheduledHours) }} total</small>
+                  </div>
+                  <div class="task-planning-card">
+                    <span class="task-planning-label"><Icon name="Sparkles" :size="13" /> AI planned completion</span>
+                    <template v-if="detailTargetLabel">
+                      <strong>{{ detailTargetLabel.date }}</strong>
+                      <small class="task-planning-note" v-if="detailTargetLabel.time">by {{ detailTargetLabel.time }}</small>
+                    </template>
+                    <strong v-else>—</strong>
+                  </div>
+                  <div class="task-planning-card">
+                    <span class="task-planning-label"><Icon name="CalendarClock" :size="13" /> Actual deadline</span>
+                    <strong>{{ detailDraftDeadlineLabel || '—' }}</strong>
+                    <small class="task-planning-note" v-if="detailDraftDeadlineLabel">Official due date</small>
+                  </div>
+                </div>
+              </div>
+
+              <div class="task-detail-section" role="group" aria-label="Scheduled work sessions">
+                <div class="task-sessions-head">
+                  <h4 class="task-detail-section-title">Scheduled work sessions</h4>
+                  <span v-if="detailSessionSummary?.sessionCount" class="task-sessions-total">
+                    {{ detailSessionSummary.sessionCount }} session{{ detailSessionSummary.sessionCount === 1 ? '' : 's' }} · {{ formatHours(detailSessionSummary.rawScheduledHours) }}
+                  </span>
+                </div>
+                <div v-if="detailSessionSummary?.sessions?.length" class="task-session-list">
+                  <div v-for="sess in detailSessionSummary.sessions" :key="sess.eventId" class="task-session-row">
+                    <span class="task-session-index">{{ sess.sessionCount > 1 ? `Session ${sess.sessionIndex} of ${sess.sessionCount}` : 'Session' }}</span>
+                    <span class="task-session-when">
+                      <Icon name="CalendarDays" :size="12" />
+                      {{ sessionDateTimeLabel(sess.date) }}
+                      <em class="task-session-time">{{ sess.start }} – {{ sess.end }}</em>
+                      <em v-if="sessionDurationLabel(sess.durationMinutes)" class="task-session-dur">{{ sessionDurationLabel(sess.durationMinutes) }}</em>
+                    </span>
+                    <button
+                      type="button"
+                      class="task-session-edit-btn"
+                      :aria-label="`Edit session on ${sess.date} in Schedule`"
+                      title="Edit this session in Schedule"
+                      @click.stop="editSessionInSchedule(sess)"
+                    >
+                      <Icon name="Pencil" :size="12" />
+                      Edit
+                    </button>
+                  </div>
+                </div>
+                <p v-else class="task-sessions-empty">No work sessions scheduled yet.</p>
               </div>
             </div>
 
@@ -2893,7 +3227,7 @@ function deleteTaskById(id) {
 .task-detail-field dd { margin: 0; font-size: 13.5px; color: #334155; display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
 .task-detail-tags { display: flex; gap: 6px; flex-wrap: wrap; }
 .task-detail-code { font-size: 12px; font-weight: 600; color: #475569; background: #f1f5f9; border: 1px solid #e2e8f0; border-radius: 6px; padding: 2px 8px; letter-spacing: 0.02em; }
-.task-detail-body { overflow-y: auto; min-height: 0; }
+.task-detail-body { overflow-y: auto; overflow-x: hidden; min-height: 0; }
 .task-detail-footer { display: flex; align-items: center; gap: 8px; padding: 14px 32px 32px; border-top: 1px solid #f1f5f9; margin-top: 12px; }
 .task-detail-spacer { flex: 1; }
 .task-detail-footer .new-task-cta { padding: 0 14px; }
@@ -2954,6 +3288,26 @@ function deleteTaskById(id) {
 .task-detail-overlay[data-modal-theme="midnight-aurora"] .task-session-dur { background: var(--tdm-overlay); color: var(--tdm-text-secondary); }
 .task-detail-overlay[data-modal-theme="midnight-aurora"] .task-sessions-empty { background: var(--tdm-raised); border-color: var(--tdm-border); color: var(--tdm-text-secondary); }
 .task-detail-overlay[data-modal-theme="midnight-aurora"] .task-detail-code { background: var(--tdm-overlay); border-color: var(--tdm-border); color: var(--tdm-text-secondary); }
+/* Edit-mode form controls inside the dark theme */
+.task-detail-overlay[data-modal-theme="midnight-aurora"] .task-detail-edit .cu-inline-input,
+.task-detail-overlay[data-modal-theme="midnight-aurora"] .task-detail-edit .cu-inline-control,
+.task-detail-overlay[data-modal-theme="midnight-aurora"] .task-detail-edit .task-detail-desc-input,
+.task-detail-overlay[data-modal-theme="midnight-aurora"] .task-detail-edit :deep(.modal-dd-trigger) { background: var(--tdm-input); border-color: var(--tdm-border); color: var(--tdm-text); }
+.task-detail-overlay[data-modal-theme="midnight-aurora"] .task-detail-edit .cu-inline-field > span,
+.task-detail-overlay[data-modal-theme="midnight-aurora"] .modal-dd-field > span { color: var(--tdm-text-muted); }
+.task-detail-overlay[data-modal-theme="midnight-aurora"] .task-detail-edit :deep(.modal-dd-trigger:hover),
+.task-detail-overlay[data-modal-theme="midnight-aurora"] .task-detail-edit :deep(.modal-dd.open .modal-dd-trigger) { background: var(--tdm-raised); border-color: var(--tdm-border); }
+.task-detail-overlay[data-modal-theme="midnight-aurora"] .task-detail-edit :deep(.modal-dd-value) { color: var(--tdm-text); }
+.task-detail-overlay[data-modal-theme="midnight-aurora"] .task-detail-edit :deep(.modal-dd-placeholder) { color: var(--tdm-text-muted); }
+.task-detail-overlay[data-modal-theme="midnight-aurora"] .task-session-edit-btn { background: var(--tdm-raised); border-color: var(--tdm-border); color: var(--tdm-text-secondary); }
+.task-detail-overlay[data-modal-theme="midnight-aurora"] .task-session-edit-btn:hover { background: var(--tdm-overlay); border-color: var(--tdm-border); color: var(--tdm-text); }
+.task-detail-overlay[data-modal-theme="midnight-aurora"] .slot-warning { background: rgba(220, 38, 38, 0.12); border-color: rgba(248, 113, 113, 0.4); }
+.task-detail-overlay[data-modal-theme="midnight-aurora"] .slot-warning-clash { background: rgba(220, 38, 38, 0.16); border-color: rgba(248, 113, 113, 0.35); color: #fecaca; }
+.task-detail-overlay[data-modal-theme="midnight-aurora"] .slot-warning-clash-title { color: #fca5a5; }
+.task-detail-overlay[data-modal-theme="midnight-aurora"] .slot-warning-clash-kind { background: rgba(180, 83, 9, 0.35); border-color: rgba(253, 230, 138, 0.3); color: #fcd34d; }
+.task-detail-overlay[data-modal-theme="midnight-aurora"] .slot-suggestion-chip { background: transparent; border-color: rgba(248, 113, 113, 0.4); color: #fca5a5; }
+.task-detail-overlay[data-modal-theme="midnight-aurora"] .slot-warning p,
+.task-detail-overlay[data-modal-theme="midnight-aurora"] .slot-warning-suggestions { color: #fca5a5; }
 /* ===== List-view status popover (opens under Edit button) ===== */
 .cu-row-btn.menu-open { background: #f8fafc; border-color: #cbd5e1; color: #25316d; }
 .cu-list-row.is-menu-open { position: relative; z-index: 50; }
@@ -2981,6 +3335,39 @@ function deleteTaskById(id) {
 .task-detail-edit .cu-inline-input:focus, .task-detail-edit .cu-inline-control:focus { border-color: #8f82ee; box-shadow: 0 0 0 3px rgba(143, 130, 238, 0.16); }
 .task-detail-edit .cu-inline-control { width: 100%; height: 36px; padding: 0 12px; border-radius: 10px; border: 1px solid #e2e8f0; background: #ffffff; font-size: 13px; color: #334155; outline: none; }
 .task-detail-title-input { margin-bottom: 2px; }
+/* Description textarea matches the other edit controls */
+.task-detail-edit .task-detail-desc-input {
+  width: 100%;
+  min-height: 60px;
+  padding: 9px 12px;
+  border-radius: 10px;
+  border: 1px solid #e2e8f0;
+  background: #ffffff;
+  font-family: inherit;
+  font-size: 13px;
+  line-height: 1.5;
+  color: #334155;
+  outline: none;
+  resize: vertical;
+}
+.task-detail-edit .task-detail-desc-input:focus { border-color: #8f82ee; box-shadow: 0 0 0 3px rgba(143, 130, 238, 0.16); }
+/* Per-session Edit button inside the Scheduled work sessions list */
+.task-session-edit-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border: 1px solid #e2e8f0;
+  background: #ffffff;
+  color: #475569;
+  font-size: 11.5px;
+  font-weight: 600;
+  padding: 4px 10px;
+  border-radius: 999px;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+.task-session-edit-btn:hover { background: #eef2ff; border-color: #c7d2fe; color: #4338ca; }
 .task-detail-mode-tag { display: inline-flex; align-items: center; font-size: 11px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: #4338ca; background: #eef2ff; border: 1px solid #c7d2fe; border-radius: 999px; padding: 3px 10px; }
 
 /* ===== Interactive status pill in the Create/Edit modal header ===== */
@@ -2992,14 +3379,23 @@ function deleteTaskById(id) {
 .modal-status-dd.open .modal-status-trigger .status-pill-chevron { transform: rotate(180deg); opacity: 1; }
 .modal-status-menu { position: absolute; top: calc(100% + 6px); left: 0; z-index: 210; }
 
-/* ===== Time slot picker & conflict warning (Edit Task modal) ===== */
-.task-detail-timeslot { display: flex; align-items: center; gap: 6px; }
-.task-detail-timeslot .cu-inline-control { flex: 1; min-width: 0; }
-.task-detail-timeslot-sep { color: #94a3b8; font-size: 13px; flex-shrink: 0; }
+/* ===== Work Session selector beside the Work Session Time picker ===== */
+.task-detail-timeslot-row { display: flex; align-items: flex-end; gap: 8px; min-width: 0; max-width: 100%; }
+.task-detail-timeslot-row .ts-picker { flex: 1 1 auto; min-width: 0; }
+/* The dropdown skips its own label line and aligns with the time field height */
+.task-session-dd { flex: 0 1 185px; min-width: 0; margin-bottom: 0; }
+.task-detail-edit .task-session-dd .modal-dd-trigger { height: 36px; }
+/* ===== Conflict warning (Edit Task modal) — suggestions are clickable chips ===== */
 .slot-warning { background: #fef2f2; border: 1px solid #fecaca; border-radius: 10px; padding: 10px 12px; display: grid; gap: 6px; }
 .slot-warning-head { display: flex; align-items: center; gap: 6px; color: #dc2626; font-size: 13px; }
 .slot-warning-head strong { font-size: 13px; }
 .slot-warning p { margin: 0; font-size: 12.5px; line-height: 1.5; color: #7f1d1d; }
+/* Names the clashing session at a glance */
+.slot-warning-clash { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; font-size: 12.5px; color: #7f1d1d; background: #ffffff; border: 1px solid #fecaca; border-radius: 8px; padding: 6px 10px; }
+.slot-warning-clash svg { color: #dc2626; flex-shrink: 0; }
+.slot-warning-clash-title { font-weight: 700; color: #b91c1c; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.slot-warning-clash-time { font-weight: 600; font-variant-numeric: tabular-nums; color: #7f1d1d; }
+.slot-warning-clash-kind { font-size: 11px; font-weight: 600; color: #b45309; background: #fef3c7; border: 1px solid #fde68a; border-radius: 999px; padding: 1px 8px; flex-shrink: 0; }
 .slot-warning-suggestions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 12px; color: #7f1d1d; }
 .slot-suggestion-chip { border: 1px solid #fecaca; background: #ffffff; color: #b91c1c; font-size: 12px; font-weight: 600; padding: 3px 9px; border-radius: 999px; cursor: pointer; transition: background 0.15s ease; }
 .slot-suggestion-chip:hover { background: #fee2e2; }
@@ -3008,23 +3404,43 @@ function deleteTaskById(id) {
 .modal-dd-field { position: relative; min-width: 0; }
 .modal-dd-field > span { display: block; font-size: 11px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: #94a3b8; margin-bottom: 6px; }
 .modal-dd { position: relative; width: 100%; }
-.modal-dd-trigger { height: 42px; width: 100%; border-radius: 12px; border: 1px solid #e2e8f0; background: #ffffff; padding: 0 12px; display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 14px; font-weight: 500; color: #1e293b; text-transform: none; letter-spacing: normal; cursor: pointer; transition: background 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease; }
-.modal-dd-trigger:hover, .modal-dd.open .modal-dd-trigger { background: #f8fafc; border-color: #cbd5e1; box-shadow: 0 2px 6px rgba(15, 23, 42, 0.04); }
-.modal-dd-value { display: inline-flex; align-items: center; gap: 8px; min-width: 0; text-transform: none; letter-spacing: normal; font-size: 14px; font-weight: 500; white-space: nowrap; overflow: hidden; }
-.modal-dd-placeholder { color: #94a3b8; }
-.modal-dd-chevron { color: #94a3b8; flex-shrink: 0; transition: transform 0.18s ease; }
-.modal-dd.open .modal-dd-chevron { transform: rotate(180deg); }
+/* ModalDropdown renders its trigger inside a child component, so the page's
+   scoped rules need :deep() to reach it — this removes the default browser
+   button look and matches the other modal inputs (36px, 10px radius). */
+.task-detail-edit :deep(.modal-dd-trigger) {
+  height: 36px;
+  width: 100%;
+  border-radius: 10px;
+  border: 1px solid #e2e8f0;
+  background: #ffffff;
+  padding: 0 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  color: #334155;
+  text-transform: none;
+  letter-spacing: normal;
+  cursor: pointer;
+  outline: none;
+  transition: background 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease;
+}
+.task-detail-edit :deep(.modal-dd-trigger:hover),
+.task-detail-edit :deep(.modal-dd.open .modal-dd-trigger) { background: #f8fafc; border-color: #cbd5e1; box-shadow: 0 2px 6px rgba(15, 23, 42, 0.04); }
+.task-detail-edit :deep(.modal-dd-trigger:focus-visible) { border-color: #8f82ee; box-shadow: 0 0 0 3px rgba(143, 130, 238, 0.16); }
+.task-detail-edit :deep(.modal-dd-value) { display: inline-flex; align-items: center; gap: 8px; min-width: 0; text-transform: none; letter-spacing: normal; font-size: 13px; font-weight: 600; color: #334155; white-space: nowrap; overflow: hidden; }
+.task-detail-edit :deep(.modal-dd-placeholder) { color: #94a3b8; font-weight: 500; }
+.task-detail-edit :deep(.modal-dd-chevron) { color: #94a3b8; flex-shrink: 0; transition: transform 0.18s ease; }
+.task-detail-edit :deep(.modal-dd.open .modal-dd-chevron) { transform: rotate(180deg); }
 @keyframes modalDdIn { from { opacity: 0; transform: scale(0.96) translateY(-4px); } to { opacity: 1; transform: scale(1) translateY(0); } }
-.modal-dd-item { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; padding: 8px 10px; border: none; background: transparent; border-radius: 8px; font-size: 13.5px; font-weight: 500; color: #334155; text-transform: none; letter-spacing: normal; cursor: pointer; text-align: left; transition: background 0.15s ease, color 0.15s ease; }
-.modal-dd-item:hover { background: #f1f5f9; }
-.modal-dd-item.selected { background: #eef2ff; color: #4338ca; font-weight: 600; }
-.modal-dd-item-main { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
-.modal-dd-item-main .modal-dd-avatar, .modal-dd-value .modal-dd-avatar { flex-shrink: 0; }
-.modal-dd-avatar { width: 20px; height: 20px; border-radius: 50%; display: inline-grid; place-items: center; font-size: 8.5px; font-weight: 700; color: #ffffff; flex-shrink: 0; }
-.modal-dd-option-icon { color: #64748b; flex-shrink: 0; }
-.modal-dd-me-badge { font-style: normal; font-size: 10.5px; font-weight: 700; color: #4338ca; background: #eef2ff; border-radius: 999px; padding: 1px 6px; flex-shrink: 0; }
-.modal-dd-check { color: #4338ca; flex-shrink: 0; }
-.modal-dd-value-dot .status-menu-dot { width: 9px; height: 9px; }
+/* Trigger slot content (value dot, member avatar, me-badge) is rendered by the
+   parent page into ModalDropdown's slot, so it needs :deep() from the modal. */
+.task-detail-edit :deep(.modal-dd-avatar) { width: 20px; height: 20px; border-radius: 50%; display: inline-grid; place-items: center; font-size: 8.5px; font-weight: 700; color: #ffffff; flex-shrink: 0; }
+.task-detail-edit :deep(.modal-dd-me-badge) { font-style: normal; font-size: 10.5px; font-weight: 700; color: #4338ca; background: #eef2ff; border-radius: 999px; padding: 1px 6px; flex-shrink: 0; }
+.task-detail-edit :deep(.modal-dd-value-dot .status-menu-dot) { width: 9px; height: 9px; }
 
 /* ===== Unsaved-changes confirmation bar (Create/Edit modal) ===== */
 .close-confirm-bar { margin: 12px 32px 0; background: #fffbeb; border: 1px solid #fde68a; border-radius: 12px; padding: 10px 14px; display: grid; gap: 8px; animation: modalDdIn 0.16s ease; }
