@@ -59,7 +59,7 @@ async function accept(token) {
       await s.selectProject(data)
       s.setOverviewStage('dashboard')
       const joinedName = s.projects.find((p) => p.id === data)?.name || 'the project'
-      s.pushNotification(`You accepted the invitation and joined "${joinedName}".`)
+      s.notify(`You joined "${joinedName}".`)
     }
     router.replace('/dashboard')
   } catch (err) {

@@ -164,22 +164,41 @@ const newWorkspaceName = ref('')
 const newInviteDraft = ref('')
 const newWorkspaceInviteEmails = ref([])
 
+function getRosterMembers(ws) {
+  const list = Array.isArray(ws?.members) ? ws.members : []
+  const seen = new Set()
+  const result = []
+  for (const m of list) {
+    const status = String(m?.status || 'active').toLowerCase()
+    if (status === 'departed' || status === 'removed' || status === 'left') continue
+    const key = String(m?.email || m?.id || m?.name || '').trim().toLowerCase()
+    if (!key || seen.has(key)) continue
+    seen.add(key)
+    result.push(m)
+  }
+  return result
+}
+
 const authorizedWorkspaces = computed(() =>
   filterWorkspacesForTeamSize(s.workspaceHierarchy || [], {
     teamSize: teamSize.value,
     user: auth.user,
     isDemoMode,
     showAll: true
+  }).map((ws) => {
+    const rosterMembers = getRosterMembers(ws)
+    const rosterCount = Math.max(1, rosterMembers.length)
+    return {
+      ...ws,
+      rosterMembers,
+      rosterCount,
+      matchesTeamSize: rosterCount === teamSize.value
+    }
   })
 )
 
 const matchingWorkspaces = computed(() =>
-  filterWorkspacesForTeamSize(s.workspaceHierarchy || [], {
-    teamSize: teamSize.value,
-    user: auth.user,
-    isDemoMode,
-    showAll: false
-  })
+  authorizedWorkspaces.value.filter((ws) => ws.matchesTeamSize)
 )
 
 const visibleWorkspaces = computed(() =>
@@ -191,7 +210,7 @@ watch(teamSize, (nextSize) => {
   syncNotice.value = ''
   if (!selectedWorkspaceId.value) return
   const selected = authorizedWorkspaces.value.find((w) => w.id === selectedWorkspaceId.value)
-  if (!selected || selected.activeMemberCount !== nextSize) {
+  if (!selected || selected.rosterCount !== nextSize) {
     selectedWorkspaceId.value = ''
     assignedWorkspaceMembers.value = []
   }
@@ -244,15 +263,15 @@ function assignWorkspace(ws) {
     syncNotice.value = ''
     return
   }
-  const activeMembers = getActiveWorkspaceMembers(ws)
-  const activeCount = countActiveWorkspaceMembers(ws)
+  const rosterMembers = Array.isArray(ws.rosterMembers) ? ws.rosterMembers : getRosterMembers(ws)
+  const rosterCount = Math.max(1, rosterMembers.length)
   selectedWorkspaceId.value = ws.id
-  assignedWorkspaceMembers.value = activeMembers.map((m) => ({ ...m }))
+  assignedWorkspaceMembers.value = rosterMembers.map((m) => ({ ...m }))
 
-  if (activeCount >= 1 && activeCount !== teamSize.value) {
+  if (rosterCount >= 1 && rosterCount !== teamSize.value) {
     const prev = teamSize.value
     syncingFromWorkspace = true
-    teamSize.value = Math.max(1, Math.min(12, activeCount))
+    teamSize.value = Math.max(1, Math.min(12, rosterCount))
     syncNotice.value = `Team size synced from ${prev} to ${teamSize.value} to match "${ws.name}" (${activeCount} active ${activeCount === 1 ? 'member' : 'members'}).`
     nextTick(() => { syncingFromWorkspace = false })
   } else {
@@ -772,9 +791,9 @@ function skipSetup() {
             <div class="setup-ws-match-head setup-ws-match-head-row">
               <div>
                 <strong>
-                  {{ showAllWorkspaces ? `All existing workspaces (${authorizedWorkspaces.length})` : `Workspaces with ${teamSize} active ${teamSize === 1 ? 'member' : 'members'} (${matchingWorkspaces.length})` }}
+                  {{ showAllWorkspaces ? `All existing workspaces (${authorizedWorkspaces.length})` : `Workspaces with ${teamSize} ${teamSize === 1 ? 'member' : 'members'} (${matchingWorkspaces.length})` }}
                 </strong>
-                <small>Reuses the workspace ID and active members — no duplicate workspace or extra invitations.</small>
+                <small>Select a workspace to include all its team members and proceed directly.</small>
               </div>
               <button
                 v-if="authorizedWorkspaces.length"
@@ -802,7 +821,7 @@ function skipSetup() {
                   <div>
                     <strong>{{ ws.name }}</strong>
                     <span>
-                      {{ ws.activeMemberCount }} active {{ ws.activeMemberCount === 1 ? 'member' : 'members' }}
+                      {{ ws.rosterCount }} {{ ws.rosterCount === 1 ? 'member' : 'members' }}
                       · {{ ws.projects.length }} {{ ws.projects.length === 1 ? 'project' : 'projects' }}
                       <em v-if="!ws.matchesTeamSize" class="setup-ws-size-diff"> · differs from {{ teamSize }} selected</em>
                     </span>
@@ -818,7 +837,7 @@ function skipSetup() {
                 </div>
                 <div class="setup-ws-members">
                   <button
-                    v-for="m in ws.activeMembers"
+                    v-for="m in ws.rosterMembers"
                     :key="m.email || m.id || m.name"
                     type="button"
                     class="setup-ws-member-chip"
@@ -835,7 +854,7 @@ function skipSetup() {
 
             <div v-else class="setup-ws-empty-state">
               <p class="setup-ws-empty-hint" style="margin: 0;">
-                No existing workspaces with {{ teamSize }} active members.
+                No existing workspaces with {{ teamSize }} {{ teamSize === 1 ? 'member' : 'members' }}.
               </p>
               <div class="setup-ws-empty-actions">
                 <button

@@ -1222,8 +1222,7 @@ export const useProjectStore = defineStore('project', {
               .maybeSingle()
             const who = prof?.display_name || prof?.email || 'A teammate'
             const projName = this.projects.find((p) => p.id === projectId)?.name || 'the project'
-            this.pushNotification(`${who} accepted the invitation and joined "${projName}".`)
-            this.notify(`${who} joined "${projName}"!`)
+            this.notify(`${who} accepted the invitation and joined "${projName}".`)
             this.invalidateProjectCache(projectId)
             await this.selectProject(projectId)
           }, 200)
@@ -1239,8 +1238,7 @@ export const useProjectStore = defineStore('project', {
           if (!ws) return
           if (nextRow.user_id && nextRow.user_id === auth.user?.id) return
           const who = nextRow.display_name || nextRow.email || 'A teammate'
-          this.pushNotification(`${who} accepted the invitation and joined workspace "${ws.name}".`)
-          this.notify(`${who} joined workspace "${ws.name}"!`)
+          this.notify(`${who} accepted the invitation and joined "${ws.name}".`)
           schedule(`ws-mem-${ws.id}`, () => this.ensureWorkspaceMembersLoaded(ws.id, { force: true }), 200)
         })
         .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'team_workspaces' }, (payload) => {
@@ -3033,8 +3031,7 @@ export const useProjectStore = defineStore('project', {
           this.setOverviewStage('dashboard')
         }
         const label = joinedWs?.name ? `workspace "${joinedWs.name}"` : 'the workspace'
-        this.pushNotification(`You accepted the invitation and joined ${label}.`)
-        this.notify(`Confirmed! You joined ${label}.`)
+        this.notify(`You joined ${label}.`)
         return true
       }
 

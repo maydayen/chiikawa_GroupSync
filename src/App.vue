@@ -1813,22 +1813,13 @@ async function leave() {
                 <span class="avatar" :style="{ background: m.color }">{{ m.initials }}</span>
                 <div class="ws-member-info">
                   <strong>{{ m.name }}</strong>
-                  <small>{{ ['invited', 'pending'].includes(m.status) ? `${m.email || 'Invited'} · Waiting to confirm` : (m.email || 'Member') }}</small>
+                  <small>{{ m.email || 'Member' }}</small>
                 </div>
-                <button
-                  v-if="['invited', 'pending'].includes(m.status) && auth.user?.email && m.email && m.email.toLowerCase() === auth.user.email.toLowerCase()"
-                  type="button"
-                  class="ws-confirm-btn"
-                  :disabled="workspaceActionBusy"
-                  @click="store.confirmMyWorkspaceInvite({ workspaceId: activeTeamWorkspace.id, member: m })"
-                >
-                  Confirm
-                </button>
                 <span
                   class="ws-status-pill"
-                  :class="['invited', 'pending'].includes(m.status) ? 'is-invited' : (m.role === 'owner' ? 'is-owner' : 'is-member')"
+                  :class="m.role === 'owner' ? 'is-owner' : 'is-member'"
                 >
-                  {{ ['invited', 'pending'].includes(m.status) ? 'Pending' : (m.role === 'owner' ? 'Owner' : 'Member') }}
+                  {{ m.role === 'owner' ? 'Owner' : 'Member' }}
                 </span>
                 <button
                   v-if="activeWsPerms.canRemoveTarget(m)"
