@@ -637,7 +637,7 @@ export const useProjectStore = defineStore('project', {
       if (clearStorage) clearAccountStorageCaches()
     },
 
-    async loadWorkspace() {
+    async loadWorkspace({ force = false } = {}) {
       if (isDemoMode) {
         await this.loadTeamWorkspaces()
         return
@@ -648,8 +648,13 @@ export const useProjectStore = defineStore('project', {
         await this.clearSessionState({ clearStorage: false })
         return
       }
+      if (force) {
+        _projectsLoadedAt = 0
+        this.workspacesLoaded = false
+        this.workspacesLoadedAt = 0
+      }
       // Deduplicate concurrent workspace initialisations (e.g., Login -> App watcher).
-      if (_inFlightLoadWorkspace && _inFlightLoadWorkspaceUid === uid) {
+      if (!force && _inFlightLoadWorkspace && _inFlightLoadWorkspaceUid === uid) {
         return _inFlightLoadWorkspace
       }
       // Never retain in-memory data when switching between accounts in the same browser.
@@ -1204,6 +1209,39 @@ export const useProjectStore = defineStore('project', {
             this.invalidateProjectCache(projectId)
             useMeetingsStore().loadFor(projectId)
           }, 250)
+        })
+        .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'project_members', filter: `project_id=eq.${projectId}` }, (payload) => {
+          const joined = payload?.new
+          const auth = useAuthStore()
+          if (!joined?.user_id || joined.user_id === auth.user?.id) return
+          schedule('project_members_join', async () => {
+            const { data: prof } = await supabase
+              .from('profiles')
+              .select('display_name,email')
+              .eq('id', joined.user_id)
+              .maybeSingle()
+            const who = prof?.display_name || prof?.email || 'A teammate'
+            const projName = this.projects.find((p) => p.id === projectId)?.name || 'the project'
+            this.pushNotification(`${who} accepted the invitation and joined "${projName}".`)
+            this.notify(`${who} joined "${projName}"!`)
+            this.invalidateProjectCache(projectId)
+            await this.selectProject(projectId)
+          }, 200)
+        })
+        .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'team_workspace_members' }, (payload) => {
+          const nextRow = payload?.new
+          const prevRow = payload?.old
+          if (!nextRow?.workspace_id) return
+          const becameActive = nextRow.status === 'active' && prevRow?.status !== 'active'
+          if (!becameActive) return
+          const auth = useAuthStore()
+          const ws = this.teamWorkspaces.find((w) => w.id === nextRow.workspace_id)
+          if (!ws) return
+          if (nextRow.user_id && nextRow.user_id === auth.user?.id) return
+          const who = nextRow.display_name || nextRow.email || 'A teammate'
+          this.pushNotification(`${who} accepted the invitation and joined workspace "${ws.name}".`)
+          this.notify(`${who} joined workspace "${ws.name}"!`)
+          schedule(`ws-mem-${ws.id}`, () => this.ensureWorkspaceMembersLoaded(ws.id, { force: true }), 200)
         })
         .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'team_workspaces' }, (payload) => {
           const updated = payload?.new
@@ -2954,7 +2992,8 @@ export const useProjectStore = defineStore('project', {
 
       if (raw.startsWith('ws-member-')) {
         const memberRowId = raw.slice('ws-member-'.length)
-        const { error: rpcErr } = await supabase.rpc('accept_workspace_invite', { invite_member_id: memberRowId })
+        const { data: acceptedWsId, error: rpcErr } = await supabase.rpc('accept_workspace_invite', { invite_member_id: memberRowId })
+        let resolvedWsId = acceptedWsId || ''
         if (rpcErr) {
           // Fallback if migration-workspaces.sql RPC isn't deployed yet
           const { data: row, error: fetchErr } = await supabase
@@ -2968,6 +3007,7 @@ export const useProjectStore = defineStore('project', {
           if (myEmail && String(row.email || '').toLowerCase() !== myEmail) {
             throw new Error(`This invitation was sent to ${row.email} — sign in with that email to confirm it.`)
           }
+          resolvedWsId = row.workspace_id || ''
           const { error: updErr } = await supabase
             .from('team_workspace_members')
             .update({
@@ -2978,8 +3018,23 @@ export const useProjectStore = defineStore('project', {
             .eq('id', memberRowId)
           if (updErr) throw new Error(updErr.message || 'Could not confirm workspace membership.')
         }
-        await this.loadTeamWorkspaces({ force: true })
-        this.notify('Confirmed workspace membership!')
+        // Reload both projects and team workspaces so the joined workspace & its projects immediately appear
+        _projectsLoadedAt = 0
+        this.workspacesLoaded = false
+        this.workspacesLoadedAt = 0
+        await this.loadWorkspace({ force: true })
+        await this.loadTeamWorkspaces({ force: true, activeWorkspaceId: resolvedWsId || undefined })
+        const joinedWs = this.teamWorkspaces.find((w) => w.id === resolvedWsId)
+        const targetProj = this.projects.find(
+          (p) => (resolvedWsId && p.workspaceId === resolvedWsId) || (joinedWs?.linkedProjectId && p.id === joinedWs.linkedProjectId)
+        )
+        if (targetProj) {
+          await this.selectProject(targetProj.id)
+          this.setOverviewStage('dashboard')
+        }
+        const label = joinedWs?.name ? `workspace "${joinedWs.name}"` : 'the workspace'
+        this.pushNotification(`You accepted the invitation and joined ${label}.`)
+        this.notify(`Confirmed! You joined ${label}.`)
         return true
       }
 

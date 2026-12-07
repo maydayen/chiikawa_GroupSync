@@ -650,18 +650,35 @@ const priorityClass = (p) =>
     <section
       v-if="!isDemoMode && !s.loadingShared && !s.projects.length"
       class="panel overview-empty-workspace"
-      aria-label="No projects yet"
+      :aria-label="s.teamWorkspaces.length ? 'Your joined workspace' : 'No projects yet'"
       style="padding: 36px 24px; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 12px; margin-top: 8px;"
     >
-      <Icon name="FolderOpen" :size="28" />
-      <h2 style="margin: 0; font-size: 18px;">No projects yet</h2>
-      <p class="muted" style="margin: 0; max-width: 440px;">
-        You do not belong to any projects yet. Create your first project workspace or accept an email invitation link from a teammate.
-      </p>
-      <RouterLink to="/setup?create=1" class="button primary" style="margin-top: 4px;">
-        <Icon name="Plus" :size="15" />
-        Create your first project
-      </RouterLink>
+      <template v-if="s.teamWorkspaces.length">
+        <Icon name="Users" :size="28" />
+        <h2 style="margin: 0; font-size: 18px;">Welcome to {{ s.teamWorkspaces[0].name }}</h2>
+        <p class="muted" style="margin: 0; max-width: 460px;">
+          You’re a member of <strong>{{ s.teamWorkspaces[0].name }}</strong>
+          ({{ s.teamWorkspaces[0].members?.length || 1 }} {{ (s.teamWorkspaces[0].members?.length || 1) === 1 ? 'member' : 'members' }}).
+          This workspace doesn’t have a project yet — create one to start planning together.
+        </p>
+        <div style="display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; margin-top: 4px;">
+          <RouterLink :to="`/setup?create=1&workspace=${s.teamWorkspaces[0].id}`" class="button primary">
+            <Icon name="Plus" :size="15" />
+            Create project in {{ s.teamWorkspaces[0].name }}
+          </RouterLink>
+        </div>
+      </template>
+      <template v-else>
+        <Icon name="FolderOpen" :size="28" />
+        <h2 style="margin: 0; font-size: 18px;">No projects yet</h2>
+        <p class="muted" style="margin: 0; max-width: 440px;">
+          You do not belong to any projects yet. Create your first project workspace or accept an email invitation link from a teammate.
+        </p>
+        <RouterLink to="/setup?create=1" class="button primary" style="margin-top: 4px;">
+          <Icon name="Plus" :size="15" />
+          Create your first project
+        </RouterLink>
+      </template>
     </section>
 
     <!-- Dashboard rows: uniform 20px vertical rhythm -->

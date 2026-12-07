@@ -53,10 +53,13 @@ async function accept(token) {
     if (error) throw error
     acceptedProjectId.value = data
     state.value = 'done'
-    await s.loadWorkspace()
+    await s.loadWorkspace({ force: true })
+    await s.loadTeamWorkspaces({ force: true })
     if (data) {
       await s.selectProject(data)
       s.setOverviewStage('dashboard')
+      const joinedName = s.projects.find((p) => p.id === data)?.name || 'the project'
+      s.pushNotification(`You accepted the invitation and joined "${joinedName}".`)
     }
     router.replace('/dashboard')
   } catch (err) {
