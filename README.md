@@ -1,4 +1,4 @@
-# Synkita (GroupSync)
+# SyncKita <img src="public/syncy-logo.svg" alt="Syncy Assistant" width="44" align="absmiddle" /> (GroupSync)
 
 **Stay connected. Stay in sync.**  
 Built for **ILMUcode: Jom Bina Hackathon** (organised by YTL AI Labs Sdn. Bhd.) using **ILMUcode**.
