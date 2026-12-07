@@ -976,6 +976,51 @@
   white-space: pre-wrap;
 }
 
+.gh-chat-md {
+  line-height: 1.5;
+  color: var(--ink, #1e293b);
+}
+
+.gh-chat-md p {
+  margin: 0 0 6px;
+  white-space: normal;
+}
+
+.gh-chat-md p:last-child,
+.gh-chat-md .md-list:last-child {
+  margin-bottom: 0;
+}
+
+.gh-chat-md .md-heading {
+  margin: 6px 0 4px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--ink, #0f2342);
+}
+
+.gh-chat-md .md-list {
+  margin: 4px 0 6px;
+  padding-left: 18px;
+  display: grid;
+  gap: 4px;
+}
+
+.gh-chat-md li {
+  line-height: 1.45;
+}
+
+.gh-chat-md strong {
+  font-weight: 700;
+  color: var(--ink, #0f2342);
+}
+
+.gh-chat-md code {
+  font-size: 12px;
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: rgba(23, 45, 80, 0.08);
+}
+
 .gh-chat-form {
   display: flex;
   gap: 8px;

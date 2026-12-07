@@ -36,7 +36,7 @@ export function useTeamAvailability(rows, events, members) {
   function freeMembers(day, hour, endHourArg = null) {
     const start = typeof hour === 'string' ? hour : String(hour).padStart(2, '0') + ':00'
     const end = typeof endHourArg === 'string' ? endHourArg : String((typeof hour === 'string' ? parseInt(hour) : hour) + 1).padStart(2, '0') + ':00'
-    const calendarBusy = eventsOnDay(events.value || [],day).some((e) => e.kind !== 'deadline' && minutes(e.start) < minutes(end) && minutes(e.end) > minutes(start))
+    const calendarBusy = eventsOnDay(events.value || [],day).some((e) => minutes(e.start) < minutes(end) && minutes(e.end) > minutes(start))
     return (members.value || []).filter((m) => {
       const state = memberHourState(m.id || m.name, day, hour, endHourArg)
       if (state === 'busy') return false

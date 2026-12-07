@@ -37,9 +37,21 @@ test('colorForUser is deterministic and in palette', () => {
   assert.match(a, /^#[0-9a-f]{6}$/)
 })
 
-test('initialsFor builds two-letter initials', () => {
+test('initialsFor builds standardized two-letter initials (shared getInitials)', () => {
+  // Multi-word names: first letter of first word + first letter of last word
   assert.equal(initialsFor('Amelia Tan'), 'AT')
-  assert.equal(initialsFor('cher'), 'C')
+  assert.equal(initialsFor('Jun wei'), 'JW')
+  assert.equal(initialsFor('May Yan'), 'MY')
+  assert.equal(initialsFor('JS Chew'), 'JC')
+  assert.equal(initialsFor('Toh SheeThong'), 'TS')
+  // Single-word: first two characters (camelCase words split internally)
+  assert.equal(initialsFor('cher'), 'CH')
+  assert.equal(initialsFor('Amelia'), 'AM')
+  assert.equal(initialsFor('SheeThong'), 'ST')
+  // Emails: local part, separators as word boundaries
+  assert.equal(initialsFor('mayyanlee3004@gmail.com'), 'MA')
+  assert.equal(initialsFor('john.doe@x.com'), 'JD')
+  // Empty/unknown: fallback
   assert.equal(initialsFor(''), '?')
 })
 

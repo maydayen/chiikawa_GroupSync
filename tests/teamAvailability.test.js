@@ -12,7 +12,7 @@ function setup() {
   ])
   const events = ref([
     { date: '2026-12-01', start: '10:00', end: '11:00', kind: 'team' },
-    { date: '2026-12-01', start: '11:00', end: '11:30', kind: 'deadline' }
+    { date: '2026-12-01', start: '11:00', end: '11:30', kind: 'busy' }
   ])
   const members = ref([
     { id: 'a', name: 'Amelia', initials: 'AT' },

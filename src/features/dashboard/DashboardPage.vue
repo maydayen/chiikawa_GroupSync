@@ -279,7 +279,7 @@ const deadlineInfo = computed(() => {
   // date when there is one, otherwise the project deadline; "No date" only
   // when neither exists. Tone tints the badge (overdue=red, soon=amber,
   // upcoming=slate blue).
-  const badgeSource = nextTask?.due || (hasDue ? mainPart : '')
+  const badgeSource = nextTask?.due || (hasDue ? raw : '')
   let badgeMonth = ''
   let badgeDay = ''
   let badgeTone = 'none'

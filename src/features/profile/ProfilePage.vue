@@ -3,6 +3,7 @@ defineOptions({ name: 'ProfilePage' })
 import { useCalendarStore } from '../../stores/calendar.js'
 import { useAvailabilityStore } from '../../stores/availability.js'
 import { resetDemoDates } from '../../stores/demoDates.js'
+import { getInitials } from '../../utils/getInitials.js'
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { Check, Moon } from 'lucide-vue-next'
 import { useAuthStore } from '../../stores/auth'
@@ -23,11 +24,7 @@ function resetSamples(){if(window.confirm('Reset the sample dates in this starte
 
 const email = computed(() => auth.user?.email || '')
 const displayName = computed(() => auth.displayName || store.displayName || 'Your workspace')
-const initials = computed(() => {
-  const source = displayName.value.trim()
-  if (!source) return 'SY'
-  return source.slice(0, 2).toUpperCase()
-})
+const initials = computed(() => getInitials(displayName.value, 'SY'))
 const accountMeta = computed(() => {
   if (!isDemoMode && auth.isSignedIn) return 'Signed in · Shared team workspace'
   return 'Local workspace session'

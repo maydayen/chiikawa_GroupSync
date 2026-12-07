@@ -18,6 +18,7 @@ import {
 
 const TASK_LINKS_KEY = 'synkita:task-event-links'
 const EVENT_COLORS_KEY = 'synkita:event-colors'
+const MEMBER_COLORS_KEY = 'synkita:member-colors'
 
 // Per-event/per-task mutation sequence guards prevent an older slow DB write or
 // stale realtime echo from overwriting a newer rapid user edit.
@@ -59,11 +60,11 @@ export const useCalendarStore=defineStore('calendar',{
   events: isDemoMode ? [
    {id:'kickoff',project:'campus',title:'Weekly team check-in',date:demoDay(1),start:'09:00',end:'10:00',kind:'team',location:'Library · Room 2',note:'Share progress and decide the next step.'},
    {id:'focus',project:'campus',title:'Research & writing',date:demoDay(1),start:'10:30',end:'12:00',kind:'personal',location:'',note:'A quiet block to bring the report together.'},
-   {id:'review',project:'campus',title:'Design review',date:demoDay(2),start:'14:00',end:'15:00',kind:'team',location:'Studio 4',note:'Review the presentation with the team.'},
-   {id:'milestone',project:'campus',title:'First draft milestone',date:demoDay(7),start:'11:00',end:'11:30',kind:'deadline',location:'',note:'Share a draft for team feedback.'}
+   {id:'review',project:'campus',title:'Design review',date:demoDay(2),start:'14:00',end:'15:00',kind:'team',location:'Studio 4',note:'Review the presentation with the team.'}
   ] : [],
   taskEventLinks: readStorageJson(TASK_LINKS_KEY),
   localEventColors: readStorageJson(EVENT_COLORS_KEY),
+  localMemberColors: readStorageJson(MEMBER_COLORS_KEY),
   duplicateReportByProject: {}
  }),
  actions:{
@@ -111,6 +112,58 @@ export const useCalendarStore=defineStore('calendar',{
     this.localEventColors = next
     writeStorageJson(EVENT_COLORS_KEY, next)
   },
+  getMemberColor(projectId, member) {
+    if (!projectId || !member) return ''
+    const map = this.localMemberColors || {}
+    const keys = []
+    if (typeof member === 'string') {
+      keys.push(member)
+    } else {
+      if (member.id) keys.push(String(member.id))
+      if (member.email) keys.push(String(member.email))
+      if (member.name) keys.push(String(member.name))
+    }
+    for (const raw of keys) {
+      const k = `${projectId}:${raw.trim().toLowerCase()}`
+      if (map[k]) return map[k]
+    }
+    return ''
+  },
+  setMemberColor(projectId, member, color) {
+    if (!projectId || !member) return
+    const next = { ...(this.localMemberColors || {}) }
+    const idKey = typeof member === 'object' && member.id ? String(member.id).trim().toLowerCase() : ''
+    const emailKey = typeof member === 'object' && member.email ? String(member.email).trim().toLowerCase() : ''
+    const nameKey = (typeof member === 'string' ? member : String(member.name || '')).trim().toLowerCase()
+    const keys = [idKey, emailKey, nameKey].filter(Boolean)
+    for (const raw of keys) {
+      const k = `${projectId}:${raw}`
+      if (color) next[k] = color
+      else delete next[k]
+    }
+    this.localMemberColors = next
+    writeStorageJson(MEMBER_COLORS_KEY, next)
+    // Apply immediately to all existing task blocks belonging to this member in the project
+    const nextEventColors = { ...(this.localEventColors || {}) }
+    let touchedEventColors = false
+    for (const ev of this.events) {
+      if (ev.project !== projectId || ev.kind !== 'team-tasks') continue
+      const evAid = String(ev.assigneeId || '').trim().toLowerCase()
+      const evOwner = String(ev.owner || '').trim().toLowerCase()
+      const matches = (idKey && evAid === idKey) || (nameKey && evOwner === nameKey)
+      if (!matches) continue
+      ev.color = color || ''
+      if (ev.id) {
+        if (color) nextEventColors[ev.id] = color
+        else delete nextEventColors[ev.id]
+        touchedEventColors = true
+      }
+    }
+    if (touchedEventColors) {
+      this.localEventColors = nextEventColors
+      writeStorageJson(EVENT_COLORS_KEY, nextEventColors)
+    }
+  },
   isAiBlockEvent(e){
     return String(e?.id || '').startsWith('ai-task-') || isTaskWorkBlockNote(e?.note)
   },
@@ -126,7 +179,10 @@ export const useCalendarStore=defineStore('calendar',{
     const taskIdByEventId = Object.fromEntries(Object.entries(projLinks).map(([tid, eid]) => [eid, tid]))
     const colors = this.localEventColors || {}
     const discoveredLinks = {}
-    const loaded=(data || []).map((row)=>{
+    // Drop rows belonging to another project before they can ever enter the
+    // store (defense-in-depth against cross-project flooding).
+    const scopedRows=(data || []).filter((row)=>!row.project_id || row.project_id===projectId)
+    const loaded=(scopedRows).map((row)=>{
       const mapped = eventFromDb(row)
       const prev = prevById[mapped.id] || {}
       const linkedTaskId = mapped.sourceTaskId || taskIdByEventId[mapped.id] || prev.sourceTaskId || ''
@@ -150,7 +206,9 @@ export const useCalendarStore=defineStore('calendar',{
     // Legitimate multiple work sessions (same task, different dates/times) are all preserved.
     const report = detectDuplicateTaskEvents(loaded, [], projectId)
     this.duplicateReportByProject = { ...this.duplicateReportByProject, [projectId]: report }
-    this.events = report.canonicalEvents
+    // Keep unrelated projects' events untouched; replace only this project's rows.
+    const otherProjects = this.events.filter((e) => e.project !== projectId)
+    this.events = [...otherProjects, ...report.canonicalEvents]
     if (Object.keys(discoveredLinks).length) {
       this.linkProjectEvents(projectId, discoveredLinks)
     }
@@ -525,6 +583,7 @@ export const useCalendarStore=defineStore('calendar',{
     this.events = []
     this.taskEventLinks = {}
     this.localEventColors = {}
+    this.localMemberColors = {}
     this.duplicateReportByProject = {}
     _eventSaveSeq.clear()
     _pendingEventKeys.clear()

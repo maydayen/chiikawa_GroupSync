@@ -40,8 +40,10 @@ export const useMeetingsStore = defineStore('meetings', {
         this.loading = false
       }
     },
-    async propose({ project, title, date, start, end }) {
+    async propose({ project, title, date, start, end, attendees = [], organizerName = '' }) {
       const auth = useAuthStore()
+      // Direct scheduling: meetings are created as active 'confirmed' events
+      // for the selected members — no proposal/RSVP confirmation step.
       if (isDemoMode) {
         const meeting = {
           id: crypto.randomUUID(),
@@ -50,34 +52,25 @@ export const useMeetingsStore = defineStore('meetings', {
           date,
           start,
           end,
-          status: 'proposed',
+          status: 'confirmed',
           proposedBy: auth.user?.id || 'me',
+          attendees: [...attendees],
           createdAt: new Date().toISOString(),
           timeZone: preferredTimeZone(),
           ...eventInstants({date,start,end,timeZone:preferredTimeZone()})
         }
         this.meetings.push(meeting)
-        // Seed pending responses for every demo member.
-        const { useProjectStore } = await import('./project.js')
-        const roster = useProjectStore()
-        // In demo the acting user is the 'You' member; responses are keyed by name.
-        const ids = new Set(auth.user?.id ? [auth.user.id] : [])
-        for (const member of roster.members) ids.add(member.id || member.name)
-        if (!auth.user?.id) { const you = roster.members.find((m) => m.name === 'You'); if (you) { ids.delete(you.id || you.name); ids.add('You') } }
-        for (const id of ids) {
-          this.responses.push({ id: crypto.randomUUID(), meetingId: meeting.id, userId: id, response: 'pending', attended: false, respondedAt: null })
-        }
         return meeting
       }
-      // Strip columns missing from the live schema (e.g. end_date before
-      // migration-date-time.sql is applied) and retry so proposals still save.
+      // Strip columns missing from the live schema (e.g. end_date/attendees
+      // before their migrations are applied) and retry so meetings still save.
       const result = await writeWithColumnFallback(
         (payload) => supabase
           .from('meetings')
-          .insert({ project_id: project, title, ...payload, status: 'proposed', proposed_by: auth.user?.id })
+          .insert({ project_id: project, title, ...payload, status: 'confirmed', proposed_by: auth.user?.id })
           .select('*')
           .single(),
-        rangeToDb({ date, start, end })
+        { ...rangeToDb({ date, start, end }), attendees: [...attendees] }
       )
       const data = result.data
       const error = result.error
@@ -86,6 +79,7 @@ export const useMeetingsStore = defineStore('meetings', {
         this.meetings.push(meeting)
         return meeting
       }
+      console.error('Meeting save failed:', error, { project, title, date, organizerName })
       return null
     },
     async respond(meetingId, response) {
@@ -153,13 +147,17 @@ export const useMeetingsStore = defineStore('meetings', {
     async reschedule(meetingId, date, start) {
       const meeting = this.meetings.find(m => m.id === meetingId)
       if (!meeting) return
-      const updated = { ...moveEvent(meeting, date, start), status: 'proposed' }
+      // Direct scheduling: rescheduling keeps the meeting active ('confirmed')
+      // and never reactivates a cancelled meeting — no RSVP reset; members are
+      // informed via notification instead.
+      const nextStatus = meeting.status === 'cancelled' ? 'cancelled' : 'confirmed'
+      const updated = { ...moveEvent(meeting, date, start), status: nextStatus }
       if (!isDemoMode) {
         const result = await writeWithColumnFallback(
           (payload) => supabase.from('meetings')
             .update(payload)
             .eq('id', meetingId).eq('project_id', meeting.project).select('*').single(),
-          { ...rangeToDb(updated), status: 'proposed' }
+          { ...rangeToDb(updated), status: nextStatus }
         )
         const { data, error } = result
         if (error) throw error
@@ -167,15 +165,6 @@ export const useMeetingsStore = defineStore('meetings', {
         Object.assign(updated, meetingFromDb(data))
       }
       Object.assign(meeting, updated)
-      const respondedAt = new Date().toISOString()
-      if (!isDemoMode) {
-        const { error } = await supabase.from('meeting_responses').update({ response: 'pending', responded_at: respondedAt }).eq('meeting_id', meetingId)
-        if (error) throw error
-      }
-      for (const row of this.responses.filter(r => r.meetingId === meetingId)) {
-        row.response = 'pending'
-        row.respondedAt = respondedAt
-      }
     },
     async cancel(meetingId) {
       if (isDemoMode) {
@@ -212,6 +201,9 @@ function meetingFromDb(row) {
     ...rangeFromDb(row),
     status: row.status,
     proposedBy: row.proposed_by,
+    // Selected member names for the direct-scheduling workflow. Legacy rows
+    // (created before the attendees column) fall back to an empty list.
+    attendees: Array.isArray(row.attendees) ? row.attendees.filter(Boolean) : [],
     createdAt: row.created_at
   }
 }

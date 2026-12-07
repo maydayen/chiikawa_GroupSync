@@ -20,7 +20,14 @@ function isMissingTableError(error) {
   if (!error) return false
   const code = String(error.code || '')
   const msg = String(error.message || '').toLowerCase()
-  return code === '42P01' || code === 'PGRST205' || msg.includes('does not exist') || msg.includes('could not find the table')
+  return (
+    code === '42P01' ||
+    code === 'PGRST205' ||
+    code === '42501' ||
+    msg.includes('does not exist') ||
+    msg.includes('could not find the table') ||
+    msg.includes('permission denied')
+  )
 }
 
 export function readUserProductivityCache(userId, storage = typeof localStorage !== 'undefined' ? localStorage : null) {

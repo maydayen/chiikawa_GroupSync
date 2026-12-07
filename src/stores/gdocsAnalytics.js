@@ -182,7 +182,7 @@ export function buildDocsMemberStats(members = [], documents = [], revisions = [
     if (!map.has(name)) {
       map.set(name, {
         memberName: name,
-        initials: defaults.initials || name.slice(0, 2).toUpperCase(),
+        initials: defaults.initials || getInitials(name),
         color: defaults.color || '#64748b',
         googleAccount: aliases?.[name] || '',
         docsEditedSet: new Set(),

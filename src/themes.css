@@ -2609,12 +2609,6 @@ html[data-workspace-theme="midnight-aurora"] select option {
   color: #E2ECFC;
 }
 
-.workspace-shell[data-theme="midnight-aurora"] .overview-page .overview-agenda-item.deadline,
-.workspace-shell[data-theme="midnight-aurora"] .overview-page .preview-event.deadline {
-  background: var(--dm-medium-bg);
-  border-color: var(--dm-medium-border);
-  color: #F8E7BF;
-}
 
 .workspace-shell[data-theme="midnight-aurora"] .overview-page .agenda-kind-tag,
 .workspace-shell[data-theme="midnight-aurora"] .overview-page .agenda-time-pill {
@@ -3040,6 +3034,30 @@ html[data-workspace-theme="midnight-aurora"] select option {
 
 .workspace-shell[data-theme="midnight-aurora"] .modal-dd-trigger:hover {
   border-color: var(--dm-border-strong);
+}
+
+/* Teleported task-detail modal lives outside .workspace-shell — repeat its
+   dark-theme rules keyed off the overlay's data-modal-theme attribute. */
+.task-detail-overlay[data-modal-theme="midnight-aurora"] .modal-dd-trigger {
+  background: var(--dm-input);
+  border-color: var(--dm-border);
+  color: var(--dm-text);
+}
+.task-detail-overlay[data-modal-theme="midnight-aurora"] .modal-dd-trigger:hover {
+  border-color: var(--dm-border-strong);
+}
+.task-detail-overlay[data-modal-theme="midnight-aurora"] .task-detail-edit .cu-inline-input,
+.task-detail-overlay[data-modal-theme="midnight-aurora"] .task-detail-edit .cu-inline-control {
+  background: var(--dm-input);
+  border-color: var(--dm-border);
+  color: var(--dm-text);
+}
+.task-detail-overlay[data-modal-theme="midnight-aurora"] .task-detail-edit .cu-inline-field > span,
+.task-detail-overlay[data-modal-theme="midnight-aurora"] .modal-dd-field > span {
+  color: var(--dm-text-muted);
+}
+.task-detail-overlay[data-modal-theme="midnight-aurora"] .task-detail-close {
+  color: var(--dm-text-secondary);
 }
 
 .workspace-shell[data-theme="midnight-aurora"] .cu-due-pill.due-overdue {
@@ -3508,6 +3526,20 @@ html[data-workspace-theme="midnight-aurora"] .task-detail-modal .button.primary:
   color: #D2DCF0;
 }
 
+/* Team tasks expandable member filter (dark theme) */
+.workspace-shell[data-theme="midnight-aurora"] .team-tasks-toggle .chevron { color: #8FA2C4; }
+.workspace-shell[data-theme="midnight-aurora"] .member-count-pill { background: rgba(125, 166, 240, 0.18); color: #A9C5FA; }
+.workspace-shell[data-theme="midnight-aurora"] .task-member-list { border-left-color: rgba(125, 166, 240, 0.28); }
+.workspace-shell[data-theme="midnight-aurora"] .task-member-row { color: #B8C5DC; }
+.workspace-shell[data-theme="midnight-aurora"] .task-member-row:hover { background: rgba(125, 166, 240, 0.14); }
+.workspace-shell[data-theme="midnight-aurora"] .task-member-row.selected { color: #E2ECFC; }
+.workspace-shell[data-theme="midnight-aurora"] .task-member-check { background: transparent; border-color: #4B608C; }
+.workspace-shell[data-theme="midnight-aurora"] .task-member-check.on { background: var(--dm-accent, #7FA7F0); border-color: var(--dm-accent, #7FA7F0); color: #0C1428; }
+.workspace-shell[data-theme="midnight-aurora"] .task-member-name .me-badge { color: #8FA2C4; }
+.workspace-shell[data-theme="midnight-aurora"] .task-member-swatch { border-color: rgba(255, 255, 255, 0.18); }
+.workspace-shell[data-theme="midnight-aurora"] .task-member-actions button { color: #8FA2C4; }
+.workspace-shell[data-theme="midnight-aurora"] .task-member-actions button:hover { background: rgba(125, 166, 240, 0.18); color: #C9D9F6; }
+
 .workspace-shell[data-theme="midnight-aurora"] .mini-month button.other {
   color: #6B7B99;
 }
@@ -3613,14 +3645,6 @@ html[data-workspace-theme="midnight-aurora"] .task-detail-modal .button.primary:
   background: var(--dm-progress-bg);
   color: #E2ECFC;
   border-color: var(--dm-progress-border);
-}
-
-.workspace-shell[data-theme="midnight-aurora"] .calendar-event.deadline,
-.workspace-shell[data-theme="midnight-aurora"] .agenda-item.deadline,
-.workspace-shell[data-theme="midnight-aurora"] .month-event.deadline {
-  background: var(--dm-medium-bg);
-  color: #F8E7BF;
-  border-left-color: #DFBC72;
 }
 
 .workspace-shell[data-theme="midnight-aurora"] .calendar-event.team-tasks,

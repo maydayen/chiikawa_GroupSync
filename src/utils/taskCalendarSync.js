@@ -1,8 +1,6 @@
-function computeInitials(name) {
-  const parts = String(name || '').trim().split(/\s+/).filter(Boolean)
-  if (!parts.length) return '?'
-  return parts.slice(0, 2).map((p) => p[0].toUpperCase()).join('')
-}
+import { getInitials } from './getInitials.js'
+// Shared global initials helper — identical 2-letter initials everywhere.
+const computeInitials = (name) => getInitials(name, '?')
 
 const TASK_LINK_TAG_RE = /\n?\[synkita-task:([^\]]+)\]\s*$/
 const AI_NOTE_PATTERNS = [

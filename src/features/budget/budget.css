@@ -627,14 +627,28 @@
   overflow: hidden;
 }
 
-/* Chart shrinks smoothly instead of pushing the legend pills off the card */
+/* Narrow containers: legend drops below the chart so neither overlaps the other */
+.bar-body.stacked {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 14px;
+}
+
+/* Chart fills the row; preserveAspectRatio="none" keeps it from overflowing.
+   Height is held by the SVG attribute so stretch doesn't distort it. */
 .bar-svg,
 .bar-body > svg {
   flex: 1 1 0;
   min-width: 0;
+  max-width: 100%;
+  display: block;
 }
 
-.bar-svg { width: 100%; height: auto; }
+.bar-body.stacked .bar-svg {
+  flex: 1 1 auto;
+  width: 100%;
+  height: auto;
+}
 
 .bar-legend {
   list-style: none;
@@ -648,6 +662,13 @@
   gap: 8px;
   align-self: center;
   box-sizing: border-box;
+  min-width: 0;
+}
+
+.bar-body.stacked .bar-legend {
+  width: 100%;
+  max-width: none;
+  align-self: stretch;
 }
 
 .donut-empty-ring { fill: #F3F4F6; }
@@ -691,7 +712,7 @@
   fill: var(--ink-secondary);
 }
 
-.equal-share-line { stroke: #94a3b8; stroke-dasharray: 4 4; stroke-width: 1.5; }
+.equal-share-line { stroke: #94a3b8; stroke-dasharray: 4 4; stroke-width: 1.5; vector-effect: non-scaling-stroke; }
 .equal-share-label { font-family: var(--font-budget); font-size: 10px; font-weight: 600; fill: #475569; }
 .bar-gridline-label {
   font-family: var(--font-budget);

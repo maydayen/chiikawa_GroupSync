@@ -99,7 +99,6 @@ body:has(.workspace-shell){background:#dfe3e6}
 .workspace-shell .calendar-footnote{font-size:12px;color:var(--theme-ink-muted,#64748b);margin-top:12px;padding:0 2px}
 .workspace-shell .team{background:#EDE9FE;color:#4C3A78}
 .workspace-shell .focus{background:#DBEAFE;color:#1E4A6E}
-.workspace-shell .deadline{background:#FEF9C3;color:#713F12}
 .workspace-shell .personal{background:rgba(224,242,254,0.85);color:#0c4a6e;border:1px solid #bae6fd}
 /* The illustrated mascot is shared across welcome, sign-in, and workspace. */
 .welcome-companion>.otter{width:190px;height:190px;margin-top:-10px}.login-art .otter{width:245px;height:245px}.assistant-intro>.otter{width:220px;height:220px}
@@ -613,7 +612,12 @@ body:has(.workspace-shell){background:#f4f5f7}
 /* Event card drag-to-reschedule & resize */
 .calendar-event{touch-action:none}
 .schedule-view .calendar-event{cursor:grab}
+.schedule-view .calendar-event:active{cursor:grabbing}
 .schedule-view .calendar-event.dragging{cursor:grabbing;opacity:.75;z-index:4;pointer-events:none}
+body.schedule-dragging-move,
+body.schedule-dragging-move *{cursor:grabbing !important;user-select:none !important}
+body.schedule-dragging-resize,
+body.schedule-dragging-resize *{cursor:ns-resize !important;user-select:none !important}
 .calendar-event .resize-handle{position:absolute;left:0;right:0;bottom:0;height:7px;cursor:ns-resize;border-radius:0 0 6px 6px;background:transparent;transition:background .15s ease}
 .calendar-event .resize-handle:hover{background:rgba(0,0,0,0.08)}
 .drag-ghost{position:absolute;z-index:5;border-radius:8px;border:1.5px dashed currentColor;background:rgba(255,255,255,0.65);backdrop-filter:blur(2px);padding:6px 7px;display:flex;flex-direction:column;gap:2px;pointer-events:none;box-shadow:0 4px 14px rgba(31,58,82,0.18)}
@@ -621,7 +625,6 @@ body:has(.workspace-shell){background:#f4f5f7}
 .drag-ghost span{font-size:11px;line-height:1.25}
 .drag-ghost.team{color:#67567b;border-color:#67567b}
 .drag-ghost.focus{color:#4c7183;border-color:#4c7183}
-.drag-ghost.deadline{color:#8d7548;border-color:#8d7548}
 .drag-ghost.personal{color:#0c4a6e;border-color:#0284c7}
 
 /* Availability Slot Details dialog */
@@ -644,6 +647,7 @@ body:has(.workspace-shell){background:#f4f5f7}
 
 /* Attendees pill row in the event modal */
 .attendees-row{margin-top:12px;padding:12px 14px;background:#f6f8fc;border:1px solid #e4eaf3;border-radius:12px}
+.attendees-hint{margin:0;font-size:11.5px;color:#64748b;line-height:1.4}
 .attendees-header{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:4px}
 .attendees-header strong{font-size:.8125rem;color:#283e4d}
 .attendees-badge{font-size:.65rem;font-weight:600;color:#4c74aa;background:#eaf0f8;border-radius:999px;padding:3px 10px}
@@ -724,13 +728,23 @@ body:has(.workspace-shell){background:#f4f5f7}
 }
 
 .agent-popover.syncy-chat .analysis-mini-otter {
+  width: 44px;
+  height: 44px;
+  padding: 3px;
+  box-sizing: border-box;
+  flex-shrink: 0;
+  border-radius: 12px;
   background: #EEF2F8;
   border: 1px solid #DCE5F2;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
 }
 
 .agent-popover.syncy-chat .analysis-mini-otter .otter {
-  width: 44px;
-  height: 44px;
+  width: 36px;
+  height: 36px;
+  display: block;
 }
 
 .agent-popover.syncy-chat .analysis-chat-title h2,

@@ -30,30 +30,37 @@ test('availability mine getter filters by project and user', () => {
   assert.equal(mine[0].kind, 'available')
 })
 
-test('meetings propose seeds pending responses and confirm/reject updates them', async () => {
+test('meetings propose directly schedules an active confirmed meeting with attendees (no RSVP)', async () => {
   setActivePinia(createPinia())
   const meetings = useMeetingsStore()
-  const { useProjectStore } = await import('../src/stores/project.js')
-  const project = useProjectStore()
-  // Seed team members so the proposal can fan out responses to attendees.
-  project.members = [
-    { id: 'u1', name: 'You', initials: 'YL', color: '#25316D' },
-    { id: 'u2', name: 'Amelia', initials: 'AT', color: '#A78BFA' },
-    { id: 'u3', name: 'Marcus', initials: 'ML', color: '#34D399' }
-  ]
-  const meeting = await meetings.propose({ project: 'campus', title: 'Sprint planning', date: '2026-12-05', start: '14:00', end: '15:00' })
-  assert.equal(meeting.status, 'proposed')
-  const responses = meetings.responsesFor(meeting.id)
-  assert.ok(responses.length >= 1)
-  assert.ok(responses.every((r) => r.response === 'pending'))
+  const meeting = await meetings.propose({
+    project: 'campus',
+    title: 'Sprint planning',
+    date: '2026-12-05',
+    start: '14:00',
+    end: '15:00',
+    attendees: ['You', 'Amelia', 'Marcus'],
+    organizerName: 'You'
+  })
+  // Direct scheduling: the meeting is immediately active — no pending state,
+  // and no RSVP rows are seeded on anyone's behalf.
+  assert.equal(meeting.status, 'confirmed')
+  assert.deepEqual([...meeting.attendees].sort(), ['Amelia', 'Marcus', 'You'])
+  assert.equal(meetings.responsesFor(meeting.id).length, 0)
 
-  await meetings.respond(meeting.id, 'confirmed')
-  const mine = meetings.responses.find((r) => r.meetingId === meeting.id && r.userId === 'You')
-  assert.ok(mine, 'a response row exists for the acting user')
-  assert.equal(mine.response, 'confirmed')
+  // Rescheduling keeps the meeting active and preserves attendees.
+  await meetings.reschedule(meeting.id, '2026-12-06', '10:00')
+  const rescheduled = meetings.meetings.find((m) => m.id === meeting.id)
+  assert.equal(rescheduled.status, 'confirmed')
+  assert.equal(rescheduled.date, '2026-12-06')
+  assert.equal(rescheduled.start, '10:00')
+  assert.deepEqual([...rescheduled.attendees].sort(), ['Amelia', 'Marcus', 'You'])
 
-  await meetings.markAttendance(meeting.id, mine.userId, true)
-  assert.equal(mine.attended, true)
+  // Cancelling still works and cancelled meetings are not reactivated.
+  await meetings.cancel(meeting.id)
+  assert.equal(meetings.meetings.find((m) => m.id === meeting.id).status, 'cancelled')
+  await meetings.reschedule(meeting.id, '2026-12-07', '09:00')
+  assert.equal(meetings.meetings.find((m) => m.id === meeting.id).status, 'cancelled')
 })
 
 test('meeting cancel sets cancelled status', async () => {

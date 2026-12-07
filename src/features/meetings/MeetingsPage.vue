@@ -2,7 +2,7 @@
 defineOptions({ name: 'MeetingsPage' })
 import { clock } from '../../stores/clock.js'
 import { formatDate, formatTimeZoneSummary, isDateOnly, isPastEvent, preferredTimeZone, eventsOnDay, moveEvent, eventInstants } from '../../utils/dateTime.js'
-import { computed, nextTick, onActivated, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, nextTick, onActivated, onDeactivated, onMounted, onUnmounted, ref, watch } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
 import { useProjectStore } from '../../stores/project'
 import { useCalendarStore } from '../../stores/calendar'
@@ -28,6 +28,7 @@ import { useAvailabilityStore } from '../../stores/availability.js'
 import { useMeetingsStore } from '../../stores/meetings.js'
 import { useTeamAvailability } from './useTeamAvailability.js'
 import { useAuthStore } from '../../stores/auth.js'
+import { getInitials } from '../../utils/getInitials.js'
 import MeetingProposalForm from './MeetingProposalForm.vue'
 import {
   buildLinkedTaskEventView,
@@ -54,7 +55,109 @@ const userPickedMode=ref(false)
 const selected=ref(queryDate),mode=ref(defaultCalendarMode()),filters=ref(['team','personal','team-tasks']),dialog=ref(null),error=ref(''),drawer=ref(null),eventMode=ref('event'),scheduleView=ref('events')
 function onModeChange(next){userPickedMode.value=true;mode.value=next}
 function syncResponsiveMode(){if(userPickedMode.value)return;const target=defaultCalendarMode();if(mode.value!==target)mode.value=target}
+// Deep-link from Task Distribution ("View in Schedule"): ?taskSession=<taskId>&date=<YYYY-MM-DD>
+// Ensures the Team tasks calendar is enabled and lands on the week containing the task's sessions.
+const deepLinkTaskSession=typeof route.query.taskSession==='string'?route.query.taskSession:''
+if(deepLinkTaskSession&&!filters.value.includes('team-tasks'))filters.value.push('team-tasks')
+if(deepLinkTaskSession&&mode.value!=='Day'&&queryDate&&isDateOnly(queryDate))mode.value='Day'
 watch(()=>project.today,(day,previous)=>{if(selected.value===previous)selected.value=day})
+
+/* ===== Team tasks per-member display filter (local display preference) =====
+   Purely visual: hiding a member's sessions never mutates calendar_events. */
+const MEMBER_FILTER_KEY='synkita:calendar-member-filters'
+function readMemberFilterPrefs(){
+ if(typeof window==='undefined'||!window.localStorage)return {expandedByProject:{},selectedByProject:{}}
+ try{
+  const raw=window.localStorage.getItem(MEMBER_FILTER_KEY)
+  const parsed=raw?JSON.parse(raw):null
+  return parsed&&typeof parsed==='object'?parsed:{expandedByProject:{},selectedByProject:{}}
+ }catch{return {expandedByProject:{},selectedByProject:{}}}
+}
+const memberFilterPrefs=readMemberFilterPrefs()
+function writeMemberFilterPrefs(){
+ if(typeof window==='undefined'||!window.localStorage)return
+ try{window.localStorage.setItem(MEMBER_FILTER_KEY,JSON.stringify(memberFilterPrefs))}catch{/* quota issues are non-fatal */}
+}
+// Per-project state so switching workspaces loads that project's own member list.
+const taskMembersExpanded=ref(Boolean(memberFilterPrefs.expandedByProject?.[project.selected]))
+const selectedTaskMemberIds=ref(new Set(Array.isArray(memberFilterPrefs.selectedByProject?.[project.selected])?memberFilterPrefs.selectedByProject[project.selected].map(String):[]))
+watch(()=>project.selected,()=>{
+ taskMembersExpanded.value=Boolean(memberFilterPrefs.expandedByProject?.[project.selected])
+ const stored=memberFilterPrefs.selectedByProject?.[project.selected]
+ selectedTaskMemberIds.value=new Set(Array.isArray(stored)?stored.map(String):[])
+},{immediate:true})
+watch([taskMembersExpanded,selectedTaskMemberIds],()=>{
+ if(!memberFilterPrefs.expandedByProject)memberFilterPrefs.expandedByProject={}
+ if(!memberFilterPrefs.selectedByProject)memberFilterPrefs.selectedByProject={}
+ memberFilterPrefs.expandedByProject[project.selected]=taskMembersExpanded.value
+ memberFilterPrefs.selectedByProject[project.selected]=[...selectedTaskMemberIds.value]
+ writeMemberFilterPrefs()
+})
+// Stable member identity: prefer the Supabase member UUID, fall back to the name.
+function taskMemberId(m){return String(m?.id||m?.name||'')}
+const taskMembers=computed(()=>project.members)
+const selectedTaskMembersCount=computed(()=>taskMembers.value.filter(m=>selectedTaskMemberIds.value.has(taskMemberId(m))).length)
+// Parent checkbox state: all checked, none, or indeterminate (some).
+const taskMembersCheckState=computed(()=>{
+ if(!taskMembers.value.length)return 'none'
+ if(selectedTaskMembersCount.value===0)return 'none'
+ return selectedTaskMembersCount.value===taskMembers.value.length?'all':'some'
+})
+function toggleAllTaskMembers(){
+ if(taskMembersCheckState.value==='all')selectedTaskMemberIds.value=new Set()
+ else selectedTaskMemberIds.value=new Set(taskMembers.value.map(taskMemberId))
+}
+function toggleTaskMember(m){
+ const id=taskMemberId(m)
+ const next=new Set(selectedTaskMemberIds.value)
+ if(next.has(id))next.delete(id);else next.add(id)
+ selectedTaskMemberIds.value=next
+}
+function selectOnlyMe(){
+ const me=taskMembers.value.find(m=>m.id&&m.id===auth.user?.id)||taskMembers.value.find(m=>m.name===currentUserName.value)
+ selectedTaskMemberIds.value=new Set(me?[taskMemberId(me)]:[])
+}
+function clearTaskMemberSelection(){selectedTaskMemberIds.value=new Set()}
+// Parent checkbox = category on/off (independent of which members are picked);
+// the chevron expands/collapses the member list without resetting selection.
+function toggleTeamTasksCategory(){
+ const i=filters.value.indexOf('team-tasks')
+ if(i>=0)filters.value.splice(i,1);else filters.value.push('team-tasks')
+}
+function toggleTaskMembersExpanded(){taskMembersExpanded.value=!taskMembersExpanded.value}
+// First visit for a project (no stored preference yet): default to showing
+// every member's sessions. An explicit "Clear" (stored as an empty list) is
+// respected and never silently refilled.
+function ensureDefaultMemberSelection(){
+ if(Array.isArray(memberFilterPrefs.selectedByProject?.[project.selected]))return
+ if(!filters.value.includes('team-tasks'))return
+ if(selectedTaskMemberIds.value.size||!taskMembers.value.length)return
+ selectedTaskMemberIds.value=new Set(taskMembers.value.map(taskMemberId))
+}
+watch([taskMembers,()=>filters.value.includes('team-tasks')],()=>{ensureDefaultMemberSelection()},{immediate:true})
+// Task Distribution "View in Schedule" must always land on visible sessions:
+// if the user's stored preference hides everyone, select all once members load.
+if(deepLinkTaskSession){
+ const stopDeepLinkWatch=watch(taskMembers,(list)=>{
+  if(list.length&&selectedTaskMemberIds.value.size===0){
+   selectedTaskMemberIds.value=new Set(list.map(taskMemberId))
+  }
+  stopDeepLinkWatch()
+ },{immediate:true})
+}
+function isTaskMemberMe(m){
+ if(m.id&&auth.user?.id)return String(m.id)===String(auth.user.id)
+ if(m.email&&auth.user?.email)return m.email.toLowerCase()===auth.user.email.toLowerCase()
+ return m.name===currentUserName.value
+}
+// Does this task belong to one of the selected members? Matched by stable
+// member ID first, with the assignee name as the fallback identity.
+function taskAssigneeMatchesSelection(t){
+ if(!selectedTaskMemberIds.value.size)return false
+ const assignee=resolveTaskAssignee(t,project.members)
+ const keys=[String(t.assigneeId||assignee.id||''),String(t.owner||assignee.name||'')].filter(Boolean)
+ return keys.some(k=>selectedTaskMemberIds.value.has(k))
+}
 // "Personal" calendar label shows the signed-in user's name (e.g. "Jun wei (Me)").
 // The internal key stays 'personal' so DB rows and filter logic are untouched.
 const personalCalendarLabel=computed(()=>`${currentUserName.value} (Me)`)
@@ -82,10 +185,18 @@ const draftTaskAssignee=computed(()=>{
  return resolveTaskAssignee({owner:draft.value?.owner,assigneeId:draft.value?.assigneeId},project.members)
 })
 const allowConflictOverride=ref(false)
+// STRICT active-project event scope shared by every consumer on this page:
+// events must carry the active workspace's project id (camelCase or
+// snake_case). Rows with a missing project id or a foreign one (legacy
+// 'chijifan'/'makan'/'TKK' test records) are excluded everywhere.
+const activeProjectEvents=computed(()=>calendar.events.filter(e=>{
+ const pid=e.projectId||e.project_id||e.project||''
+ return Boolean(pid)&&String(pid)===String(project.selected)
+}))
 // Per-event session numbering ("Session 1/3") & non-overlapping task workload metrics
 const taskSessionLookup=computed(()=>{
  const map=new Map()
- const rawProjectEvents=calendar.events.filter(e=>e.project===project.selected)
+ const rawProjectEvents=activeProjectEvents.value
  const {canonicalEvents}=detectDuplicateTaskEvents(rawProjectEvents,project.projectTasks,project.selected)
  for(const task of project.projectTasks){
   const summary=computeTaskSessionSummary(task,canonicalEvents,project.members,project.selected,project.projectTasks)
@@ -107,7 +218,7 @@ function formatHoursCompact(h){
 const draftSessionSummary=computed(()=>{
  const task=draftLinkedTask.value
  if(!task)return null
- const rawProjectEvents=calendar.events.filter(e=>e.project===project.selected)
+ const rawProjectEvents=activeProjectEvents.value
  const {canonicalEvents}=detectDuplicateTaskEvents(rawProjectEvents,project.projectTasks,project.selected)
  const summary=computeTaskSessionSummary(task,canonicalEvents,project.members,project.selected,project.projectTasks)
  const matched=draft.value?.id?summary.sessions.find(s=>s.eventId===draft.value.id):null
@@ -144,7 +255,7 @@ const draftScheduleConflict=computed(()=>{
    sourceTaskId:linkedTask?String(linkedTask.id):'',
    officialDeadline:linkedTask?.due||''
   },
-  projectEvents:calendar.events.filter(e=>e.project===project.selected),
+  projectEvents:activeProjectEvents.value,
   tasks:project.projectTasks,
   members:project.members,
   availabilityRows:availabilityStore.forProject(project.selected),
@@ -177,20 +288,94 @@ function normalizeDateInput(value){
 const TASK_DEFAULT_START='09:00',TASK_DEFAULT_END='10:00'
 function taskSlotTimes(task){
  const ok=v=>/^([01]\d|2[0-3]):[0-5]\d$/.test(String(v||''))
- return {start:ok(task.startTime)?task.startTime:TASK_DEFAULT_START,end:ok(task.endTime)?task.endTime:TASK_DEFAULT_END}
+ // Accept camelCase (store) and snake_case (raw DB row) shapes; fall back to
+ // the default 09:00–10:00 slot when the task has no persisted times.
+ const start=ok(task.startTime)?task.startTime:(ok(task.start_time)?task.start_time:TASK_DEFAULT_START)
+ const end=ok(task.endTime)?task.endTime:(ok(task.end_time)?task.end_time:TASK_DEFAULT_END)
+ return {start,end}
 }
 
 /* ===== Block color customization & owner initials ===== */
 const BLOCK_COLORS=[
- {hex:'#DBEAFE',name:'Sky Blue'},
- {hex:'#DCFCE7',name:'Mint Green'},
- {hex:'#FEE2E2',name:'Soft Rose'},
- {hex:'#EDE9FE',name:'Lavender'},
- {hex:'#CCFBF1',name:'Soft Teal'},
- {hex:'#FEF9C3',name:'Warm Lemon'},
- {hex:'#FFEDD5',name:'Soft Peach'},
- {hex:'#E0E7FF',name:'Periwinkle'}
+ {hex:'#DBEAFE',border:'#93C5FD',name:'Sky Blue'},
+ {hex:'#DCFCE7',border:'#86EFAC',name:'Mint Green'},
+ {hex:'#FEE2E2',border:'#FCA5A5',name:'Soft Rose'},
+ {hex:'#EDE9FE',border:'#C4B5FD',name:'Lavender'},
+ {hex:'#CCFBF1',border:'#5EEAD4',name:'Soft Teal'},
+ {hex:'#FEF9C3',border:'#FDE047',name:'Warm Lemon'},
+ {hex:'#FFEDD5',border:'#FDBA74',name:'Soft Peach'},
+ {hex:'#E0E7FF',border:'#A5B4FC',name:'Periwinkle'}
 ]
+const BLOCK_COLOR_BY_HEX=Object.fromEntries(BLOCK_COLORS.map(c=>[c.hex.toUpperCase(),c]))
+function sameMemberIdentity(a,b){
+ if(!a||!b)return false
+ const aId=String(a.id||'').trim(),bId=String(b.id||'').trim()
+ if(aId&&bId&&aId===bId)return true
+ const aEmail=String(a.email||'').trim().toLowerCase(),bEmail=String(b.email||'').trim().toLowerCase()
+ if(aEmail&&bEmail&&aEmail===bEmail)return true
+ const aName=String(a.name||'').trim().toLowerCase(),bName=String(b.name||'').trim().toLowerCase()
+ return Boolean(aName&&bName&&aName===bName)
+}
+const resolvedMemberColors=computed(()=>{
+ const members=project.members||[]
+ const taken=new Set()
+ const assigned=new Array(members.length).fill('')
+ // Pass 1: honor saved custom colors without duplicates
+ members.forEach((m,i)=>{
+  const raw=String(calendar.getMemberColor(project.selected,m)||'').trim().toUpperCase()
+  const hit=BLOCK_COLOR_BY_HEX[raw]
+  if(hit&&!taken.has(hit.hex)){
+   assigned[i]=hit.hex
+   taken.add(hit.hex)
+  }
+ })
+ // Pass 2: assign each remaining member a unique unused swatch
+ members.forEach((m,i)=>{
+  if(assigned[i])return
+  const preferred=BLOCK_COLORS[i%BLOCK_COLORS.length].hex
+  if(!taken.has(preferred)){
+   assigned[i]=preferred
+   taken.add(preferred)
+   return
+  }
+  const unused=BLOCK_COLORS.find(c=>!taken.has(c.hex))
+  const pick=unused?unused.hex:preferred
+  assigned[i]=pick
+  taken.add(pick)
+ })
+ return members.map((member,i)=>({member,hex:assigned[i]}))
+})
+function memberBlockColor(member){
+ const entry=resolvedMemberColors.value.find(e=>sameMemberIdentity(e.member,member))
+ if(entry)return entry.hex
+ const custom=calendar.getMemberColor(project.selected,member)
+ if(custom)return custom
+ const used=new Set(resolvedMemberColors.value.map(e=>e.hex))
+ const unused=BLOCK_COLORS.find(c=>!used.has(c.hex))
+ if(unused)return unused.hex
+ const seed=String(member?.id||member?.name||'member').trim().toLowerCase()
+ let hash=0
+ for(let i=0;i<seed.length;i++)hash=(hash*31+seed.charCodeAt(i))>>>0
+ return BLOCK_COLORS[hash%BLOCK_COLORS.length].hex
+}
+const availableBlockColors=computed(()=>{
+ const target=draftTaskAssignee.value
+ if(!target)return BLOCK_COLORS
+ const usedByOthers=new Set(
+  resolvedMemberColors.value
+   .filter(e=>!sameMemberIdentity(e.member,target))
+   .map(e=>e.hex.toUpperCase())
+ )
+ return BLOCK_COLORS.filter(c=>!usedByOthers.has(c.hex.toUpperCase()))
+})
+function blockBorderColor(hex){
+ const hit=BLOCK_COLOR_BY_HEX[String(hex||'').toUpperCase()]
+ if(hit)return hit.border
+ const m=/^#?([0-9a-f]{6})$/i.exec(String(hex||''))
+ if(!m)return '#BFDBFE'
+ const n=parseInt(m[1],16),r=Math.max(0,((n>>16)&255)-48),g=Math.max(0,((n>>8)&255)-48),b=Math.max(0,(n&255)-48)
+ return '#'+[r,g,b].map(v=>v.toString(16).padStart(2,'0')).join('')
+}
 function memberByIdOrName(idOrName){
  if(!idOrName)return null
  return resolveMember(project.members,{assigneeId:idOrName,owner:idOrName})
@@ -225,7 +410,7 @@ function memberForEvent(e){
  // Personal events: resolve the creator (owner, createdById, createdBy) and fall back to signed-in user.
  const direct=resolveMember(project.members,{assigneeId:e.createdById||e.created_by||'',owner:e.owner||e.createdBy||''})
  const name=direct?.name||e.owner||e.createdBy||currentUserName.value
- if(name)return direct||{initials:(name||'?').slice(0,2).toUpperCase(),color:'#7DA6F0',name}
+ if(name)return direct||{initials:getInitials(name),color:'#7DA6F0',name}
  return {initials:'?',color:'#7DA6F0',name:''}
 }
 // Badge identity for a task calendar block (linked event or derived block)
@@ -236,17 +421,27 @@ function assigneeForEvent(e){
 function aiBlockOwner(e){
  return extractAiNoteOwner(e?.note||'')
 }
-// Lighten any hex color into a soft pastel tint (schedule blocks stay airy)
+// Lighten dark/saturated hex colors into a soft pastel tint; keep BLOCK_COLORS exact
 function pastelTint(hex){
- const m=/^#?([0-9a-f]{6})$/i.exec(String(hex||''))
- if(!m)return '#E8F1FA'
+ const clean=String(hex||'').trim()
+ if(BLOCK_COLOR_BY_HEX[clean.toUpperCase()])return BLOCK_COLOR_BY_HEX[clean.toUpperCase()].hex
+ const m=/^#?([0-9a-f]{6})$/i.exec(clean)
+ if(!m)return '#DBEAFE'
  const n=parseInt(m[1],16),r=n>>16,g=(n>>8)&255,b=n&255
+ const lum=(0.2126*r+0.7152*g+0.0722*b)/255
+ if(lum>=0.74)return '#'+m[1].toUpperCase()
  const mix=c=>Math.round(c+(255-c)*0.78)
  return '#'+[mix(r),mix(g),mix(b)].map(v=>v.toString(16).padStart(2,'0')).join('')
 }
 function blockColor(e){
- // Always render as a light pastel tint so dark block text stays readable
- return pastelTint(e.color||memberForEvent(e).color||'#7DA6F0')
+ // Team tasks always follow their assigned person's distinct palette color (or their chosen custom color)
+ if(e.kind==='team-tasks'){
+  const assignee=assigneeForEvent(e)
+  return pastelTint(memberBlockColor(assignee))
+ }
+ if(e.color)return pastelTint(e.color)
+ if(e.kind==='team')return '#DBEAFE'
+ return pastelTint(memberBlockColor(memberForEvent(e)))
 }
 function blockInk(hex){
  const clean=String(hex||'').replace('#','')
@@ -279,17 +474,17 @@ function isPersonalVisible(e){
  if(!auth.user?.id&&owner==='you')return true
  return Boolean(me&&owner===me)
 }
-function isTaskMine(e){
- const lid=e.id?taskIdByEventId.value[e.id]:''
- const task=findTaskForEvent(e,project.projectTasks,lid)
- if(task)return isTaskAssignedToUser(task,currentUserIdentity.value,project.members)
- const fallbackOwner=String(e.owner||aiBlockOwner(e)||'').trim()
- return isTaskAssignedToUser({owner:fallbackOwner,assigneeId:e.assigneeId||''},currentUserIdentity.value,project.members)
-}
 function isTaskVisible(e){
- const showMine=filters.value.includes('personal')&&isTaskMine(e)
- const showAll=filters.value.includes('team-tasks')
- return showMine||showAll
+ // Team tasks filter (member-scoped): show work sessions assigned to any of
+ // the currently selected project members.
+ if(filters.value.includes('team-tasks')){
+  const lid=e.id?taskIdByEventId.value[e.id]:''
+  const task=findTaskForEvent(e,project.projectTasks,lid)
+  if(task)return taskAssigneeMatchesSelection(task)
+  const fallbackOwner=String(e.owner||aiBlockOwner(e)||'').trim()
+  return taskAssigneeMatchesSelection({owner:fallbackOwner,assigneeId:e.assigneeId||''})
+ }
+ return false
 }
 // Timeframe: 'day' (7AM–9PM) or 'full' (12AM–12AM); persisted in localStorage
 const TIMEFRAME_KEY='synkita-timeframe'
@@ -350,11 +545,14 @@ const attendees=ref([]) // member names invited to the event being drafted
 const isTeamDraft=computed(()=>draft.value.kind==='team')
 function syncAttendees(kind){attendees.value=kind==='team'?project.members.map(m=>m.name):[]}
 function toggleAttendee(name){if(name==='You')return;const i=attendees.value.indexOf(name);if(i>=0)attendees.value.splice(i,1);else attendees.value.push(name)}
+// Simple attendee selection for direct scheduling (no RSVP): members start
+// selected for team meetings; the organizer can deselect anyone.
+function toggleAttendeeSimple(name){const i=attendees.value.indexOf(name);if(i>=0)attendees.value.splice(i,1);else attendees.value.push(name)}
 function attendeeResponsesFor(e){if(e.attendeeResponses)return e.attendeeResponses;const names=attendees.value.length?attendees.value:project.members.map(m=>m.name);return Object.fromEntries(names.map(n=>[n,n==='You'?'confirmed':'pending']))}
 function confirmedCount(e){const r=attendeeResponsesFor(e);return Object.values(r).filter(v=>v==='confirmed').length}
 function maybeAutoConfirm(e){if(e.status==='pending'&&e.attendeeResponses){const all=Object.keys(e.attendeeResponses).length;const yes=Object.values(e.attendeeResponses).filter(v=>v==='confirmed').length;if(all>0&&yes===all){const cleanTitle=e.title.replace(/ \(pending\)$/,'');const updated={...e,status:'confirmed',title:cleanTitle,note:e.note==='Meeting proposal — awaiting responses'?'All members confirmed.':e.note};calendar.save(updated);project.pushNotification(`All members confirmed — '${cleanTitle}' is now locked in.`);project.notify(`All members confirmed — '${cleanTitle}' is now locked in.`);return updated}}return null}
 function confirmAttendance(e,member){if(!e.attendeeResponses||e.attendeeResponses[member]==='confirmed')return;const responses={...e.attendeeResponses,[member]:'confirmed'};const count=Object.values(responses).filter(v=>v==='confirmed').length;project.pushNotification(`${member} confirmed '${e.title.replace(/ \(pending\)$/,'')}' (${count}/${Object.keys(responses).length} confirmed).`);const updated=maybeAutoConfirm({...e,attendeeResponses:responses});const finalEvent=updated||{...e,attendeeResponses:responses};draft.value={...finalEvent};const storeEvent=calendar.events.find(ev=>ev.id===finalEvent.id);if(storeEvent)Object.assign(storeEvent,finalEvent)}
-function declineAttendance(e,member){if(!e.attendeeResponses||member!=='You'||e.attendeeResponses[member]!=='pending')return;const responses={...e.attendeeResponses,[member]:'declined'};const storeEvent=calendar.events.find(ev=>ev.id===e.id);if(storeEvent){Object.assign(storeEvent,{attendeeResponses:responses});draft.value={...e,attendeeResponses:responses}}project.notify('You declined '+e.title.replace(/ (pending)$/,'')+'.')}
+function declineAttendance(e,member){if(!e.attendeeResponses||member!=='You'||e.attendeeResponses[member]!=='confirmed')return;const responses={...e.attendeeResponses,[member]:'declined'};draft.value={...e,attendeeResponses:responses};const storeEvent=calendar.events.find(ev=>ev.id===e.id);if(storeEvent)Object.assign(storeEvent,{...e,attendeeResponses:responses})}
 function toggleMemberFilter(member){const id=member.id||member.name;const i=memberFilter.value.indexOf(id);if(i>=0)memberFilter.value.splice(i,1);else memberFilter.value.push(id)}
 const rangeStart=computed(()=>weekStart(selected.value,clock.value.weekStartDay??1))
 const days=computed(()=>mode.value==='Day'?[selected.value]:mode.value==='3 Days'?Array.from({length:3},(_,i)=>shiftDay(selected.value,i)):Array.from({length:7},(_,i)=>shiftDay(rangeStart.value,i)))
@@ -370,7 +568,10 @@ const monthDays=computed(()=>{const first=selected.value.slice(0,7)+'-01',start=
 const resolvedCalendarState=computed(()=>{
  const persisted=[]
  const coveredTaskIds=new Set()
- const rawProjectEvents=calendar.events.filter(e=>e.project===project.selected)
+ // STRICT active-project scoping via the shared activeProjectEvents computed
+ // (camelCase/snake_case project-id match; missing or foreign project ids —
+ // legacy test/seed records like 'chijifan', 'makan', 'TKK' — never enter).
+ const rawProjectEvents=activeProjectEvents.value
  // Read-only projection: preserves all legitimate multi-session work blocks (different dates/times)
  // and unrelated personal/team events while collapsing exact-slot legacy duplicates without touching DB.
  const {canonicalEvents}=detectDuplicateTaskEvents(rawProjectEvents,project.projectTasks,project.selected)
@@ -384,9 +585,11 @@ const resolvedCalendarState=computed(()=>{
     if(!isTaskBlockVisible(task))continue
     persisted.push(buildLinkedTaskEventView(e,task,project.members))
    }else{
-    if(!isTaskVisible(e))continue
-    const normalized=e.kind==='team-tasks'?e:{...e,kind:'team-tasks'}
-    persisted.push(normalized)
+    // Orphan task block: no live task in THIS project matches it (deleted
+    // task, task from another workspace, or an unlinked legacy 'UN' row).
+    // Such rows must never render as team tasks on the active project's
+    // schedule — drop them entirely.
+    continue
    }
   }else if(filters.value.includes(e.kind)&&(e.kind!=='personal'||isPersonalVisible(e))){
    persisted.push(e)
@@ -400,25 +603,38 @@ const events=computed(()=>resolvedCalendarState.value.persisted)
 function isTaskAssignedToCurrentUser(t){
  return isTaskAssignedToUser(t,currentUserIdentity.value,project.members)
 }
-// Should this task block be visible? Team tasks filter shows all; the
-// Personal (Me) filter includes only tasks assigned to the current user.
+// Should this task block be visible? The Team tasks filter shows sessions
+// assigned to the selected members; the Personal (Me) filter shows the
+// current user's sessions. The two categories stay independent, so both
+// together must never render the same session twice (dedupeBlocks handles it).
 function isTaskBlockVisible(t){
- return filters.value.includes('team-tasks')||
-  (filters.value.includes('personal')&&isTaskAssignedToCurrentUser(t))
+ if(filters.value.includes('team-tasks'))return taskAssigneeMatchesSelection(t)
+ return filters.value.includes('personal')&&isTaskAssignedToCurrentUser(t)
 }
 const taskCalendarBlocks=computed(()=>{
  if(!filters.value.includes('team-tasks')&&!filters.value.includes('personal'))return []
  const covered=resolvedCalendarState.value.coveredTaskIds
- return project.projectTasks
-  .filter(t=>t.status!=='Done'&&!covered.has(String(t.id))&&(t.assigneeId||(t.owner&&t.owner!=='Unassigned'))&&isTaskBlockVisible(t))
-  .map(t=>{
-   const date=isDateOnly(t.due)?t.due:(t.due?normalizeDateInput(t.due):'')
-   if(!date)return null
+ // Derived 'team-tasks' fallback work-session block per task: only when the
+ // task has NO persisted calendar session (uses its scheduled slot or the
+ // default). The actual due date stays on the task record — it is surfaced in
+ // task details, Task Distribution and the Overview dashboard, not as a
+ // standalone calendar block.
+ const blocks=[]
+ for(const t of project.projectTasks){
+  if(t.status==='Done')continue
+  if(covered.has(String(t.id)))continue
+  if(!isTaskBlockVisible(t))continue
+  const rawDue=t.due||t.dueDate||t.due_date||''
+  const dueDate=isDateOnly(rawDue)?rawDue:normalizeDateInput(rawDue)
+  const hasSession=Boolean(t.startTime||t.start_time)
+  // Fallback work-session block (no persisted session exists for this task)
+  if(dueDate){
    const {start,end}=taskSlotTimes(t)
    const assignee=assigneeForTask(t)
-   return {id:`derived-task-${t.id}`,sourceTaskId:String(t.id),derivedFromTaskId:String(t.id),project:project.selected,title:t.title,date,start,end,kind:'team-tasks',owner:assignee.name,assigneeId:assignee.id,initials:assignee.initials,memberColor:assignee.color,note:'Task due — from Task Progress'}
-  })
-  .filter(Boolean)
+   blocks.push({id:`derived-task-${t.id}`,sourceTaskId:String(t.id),derivedFromTaskId:String(t.id),project:project.selected,title:t.title,date:dueDate,start,end,kind:'team-tasks',owner:assignee.name,assigneeId:assignee.id,initials:assignee.initials,memberColor:assignee.color,note:hasSession?'Task due — from Task Progress':'Task due — no work session scheduled yet'})
+  }
+ }
+ return blocks
 })
 function openTaskBlockTask(block){
  const task=project.projectTasks.find(t=>String(t.id)===String(block.derivedFromTaskId))
@@ -426,11 +642,31 @@ function openTaskBlockTask(block){
 }
 const monthTitle=computed(()=>formatDate(selected.value,{month:'long',year:'numeric'}))
 const rangeTitle=computed(()=>mode.value==='Month'?monthTitle.value:mode.value==='Day'?label(selected.value,{weekday:'long',month:'short',day:'numeric'}):`${label(days.value[0],{month:'short',day:'numeric'})} – ${label(days.value[days.value.length-1],{month:'short',day:'numeric',year:'numeric'})}`)
-const agenda=computed(()=>eventsOnDay([...events.value,...taskCalendarBlocks.value],selected.value).sort((a,b)=>a.start.localeCompare(b.start)))
+// Final dedupe of the COMBINED block list (persisted events + derived task
+// blocks) before it reaches the week/day grid, month view, and the sidebar
+// day summary. A block is a duplicate when another block shares the same
+// task id, or the same normalized title + date + start/end slot.
+function dedupeBlocks(blocks){
+ // Dedupe key: work sessions collapse per task id + slot so a work session
+ // shared by the Personal (Me) and Team tasks calendars never renders twice.
+ const seen=new Set()
+ const out=[]
+ for(const b of blocks){
+  const key=String(b.sourceTaskId||b.derivedFromTaskId||'')
+   ?`ws:${String(b.sourceTaskId||b.derivedFromTaskId)}|${b.date}|${b.start}|${b.end}`
+   :`ev:${b.id}|${b.date}|${b.start}`
+  if(seen.has(key))continue
+  seen.add(key)
+  out.push(b)
+ }
+ return out
+}
+const calendarBlocks=computed(()=>dedupeBlocks([...events.value,...taskCalendarBlocks.value]))
+const agenda=computed(()=>eventsOnDay(calendarBlocks.value,selected.value).sort((a,b)=>a.start.localeCompare(b.start)))
 function label(date,options){return formatDate(date,options)}
 function navigate(step){if(mode.value==='Month'){const d=parseDay(selected.value);d.setUTCDate(1);d.setUTCMonth(d.getUTCMonth()+step);selected.value=dateKey(d)}else selected.value=shiftDay(selected.value,step*(mode.value==='Day'?1:mode.value==='3 Days'?3:7))}
 function monthNavigate(step){const d=parseDay(selected.value);d.setUTCDate(1);d.setUTCMonth(d.getUTCMonth()+step);selected.value=dateKey(d)}
-function dayEvents(day){const all=[...events.value,...taskCalendarBlocks.value];return eventsOnDay(all,day)}
+function dayEvents(day){return eventsOnDay(calendarBlocks.value,day)}
 // Responsive overlap lane cap: keeps every visible block readable (~74px+ wide)
 // instead of dividing narrow day columns into 1-letter slivers.
 const weekBodyRef=ref(null)
@@ -515,7 +751,7 @@ function statusLabelForEvent(ev){
   return task?.status||''
  }
  if(ev.kind==='team'){
-  return ev.status==='pending'?'Pending RSVP':'Confirmed'
+  return ev.status==='cancelled'?'Cancelled':'Scheduled'
  }
  return ''
 }
@@ -533,7 +769,7 @@ function agendaDurationLabel(event){
 }
 const team=useTeamAvailability(
   computed(()=>availabilityStore.forProject(project.selected)),
-  computed(()=>calendar.events.filter(e=>e.project===project.selected)),
+  activeProjectEvents,
   computed(()=>project.members.filter(m=>!memberFilter.value.includes(m.id||m.name)))
 )
 function slotState(day,start,end){const free=team.freeMembers(day,start,end);const total=(project.members.filter(m=>!memberFilter.value.includes(m.id||m.name))).length||1;const explicit=team.hasExplicitFree(day,start,end);if(free===total)return 'all-free';if(free>0&&(explicit||free>=total-1))return 'some-free';if(free>0)return 'few-free';return 'none'}
@@ -562,7 +798,7 @@ function eventStyle(e){
  const geom=computeEventBoxGeometry(e,gridStart.value*60,gridEndHour.value*60,GRID_ROW)
  const lane=e.displayLane??e.lane??0
  const cols=e.displayColumns??e.columns??1
- return {top:geom.top+'px',height:geom.height+'px',left:`calc(${lane/cols*100}% + 3px)`,width:`calc(${100/cols}% - 6px)`,background:bg,color:blockInk(bg)}
+ return {top:geom.top+'px',height:geom.height+'px',left:`calc(${lane/cols*100}% + 3px)`,width:`calc(${100/cols}% - 6px)`,background:bg,borderColor:blockBorderColor(bg),color:blockInk(bg)}
 }
 function dragGhostStyle(d){
  const rStart=gridStart.value*60,rEnd=gridEndHour.value*60
@@ -577,7 +813,12 @@ const slotDialog=ref(null)
 async function showSlotDetails(block,day){slotDetails.value={day,start:block.start,end:block.end,free:block.members.slice()};await nextTick();slotDialog.value.showModal()}
 const DRAG_THRESHOLD=4, SNAP_MIN=15
 function eventDateIndex(date){const i=days.value.indexOf(date);return i<0?0:i}
-function startEventDrag(event,mode,pointerEvent){if(pointerEvent.pointerType==='touch')return;event=event.sourceEvent||event;if(mode!=='resize'&&mode!=='move')return;const s=gridStart.value*60;const dayEls=[...pointerEvent.currentTarget.closest('.week-body').querySelectorAll('.calendar-day')];let nearest=0,best=1e9;dayEls.forEach((el,i)=>{const r=el.getBoundingClientRect();const c=r.left+r.width/2;const d=Math.abs(c-pointerEvent.clientX);if(d<best){best=d;nearest=i}});let durationMin=Math.max(15,minutes(event.end)-minutes(event.start));try{const inst=eventInstants(event);durationMin=Math.max(15,Math.round((Date.parse(inst.endsAt)-Date.parse(inst.startsAt))/60000))}catch{}drag.value={event,mode,pointerId:pointerEvent.pointerId,originX:pointerEvent.clientX,originY:pointerEvent.clientY,startTop:(minutes(event.start)-s)/60*GRID_ROW,startStart:event.start,startEnd:event.end,durationMin,dateIndex:nearest,date:event.date,endDate:event.date,endStart:event.start,endEnd:event.end,moved:false};window.addEventListener('pointermove',onEventDragMove);window.addEventListener('pointerup',onEventDragEnd);window.addEventListener('pointercancel',onEventDragEnd)}
+function setDragCursorClass(mode){
+ if(typeof document==='undefined'||!document.body)return
+ document.body.classList.toggle('schedule-dragging-move',mode==='move')
+ document.body.classList.toggle('schedule-dragging-resize',mode==='resize')
+}
+function startEventDrag(event,mode,pointerEvent){if(pointerEvent.pointerType==='touch')return;event=event.sourceEvent||event;if(mode!=='resize'&&mode!=='move')return;const s=gridStart.value*60;const dayEls=[...pointerEvent.currentTarget.closest('.week-body').querySelectorAll('.calendar-day')];let nearest=0,best=1e9;dayEls.forEach((el,i)=>{const r=el.getBoundingClientRect();const c=r.left+r.width/2;const d=Math.abs(c-pointerEvent.clientX);if(d<best){best=d;nearest=i}});let durationMin=Math.max(15,minutes(event.end)-minutes(event.start));try{const inst=eventInstants(event);durationMin=Math.max(15,Math.round((Date.parse(inst.endsAt)-Date.parse(inst.startsAt))/60000))}catch{}drag.value={event,mode,pointerId:pointerEvent.pointerId,originX:pointerEvent.clientX,originY:pointerEvent.clientY,startTop:(minutes(event.start)-s)/60*GRID_ROW,startStart:event.start,startEnd:event.end,durationMin,dateIndex:nearest,date:event.date,endDate:event.date,endStart:event.start,endEnd:event.end,moved:false};setDragCursorClass(mode);window.addEventListener('pointermove',onEventDragMove);window.addEventListener('pointerup',onEventDragEnd);window.addEventListener('pointercancel',onEventDragEnd)}
 function onEventDragMove(e){const d=drag.value;if(!d||e.pointerId!==d.pointerId)return;if(!d.moved&&Math.abs(e.clientX-d.originX)<DRAG_THRESHOLD&&Math.abs(e.clientY-d.originY)<DRAG_THRESHOLD)return;d.moved=true;const hi=gridEndHour.value*60;if(d.mode==='move'){const dy=e.clientY-d.originY;const dMin=Math.round(dy/GRID_ROW*60/SNAP_MIN)*SNAP_MIN;let idx=d.dateIndex;const dayEls=[...document.querySelectorAll('.calendar-day')];dayEls.forEach((el,i)=>{const r=el.getBoundingClientRect();if(e.clientX>=r.left&&e.clientX<=r.right)idx=i});const nd=days.value[Math.min(Math.max(idx,0),days.value.length-1)]||d.date;const sMin=Math.max(0,Math.min(1440-15,minutes(d.startStart)+dMin));const rawEndMin=sMin+d.durationMin;d.deltaMin=dMin;d.endDate=nd;d.endStart=fmt(sMin);d.endEnd=rawEndMin>=1440?fmt(rawEndMin%1440):fmt(rawEndMin)}else{const dy=e.clientY-d.originY;const dMin=Math.round(dy/GRID_ROW*60/SNAP_MIN)*SNAP_MIN;let eMin=Math.max(minutes(d.startStart)+30,Math.min(hi===1440?1439:hi,minutes(d.startEnd)+dMin));d.endEnd=fmt(eMin)}}
 function fmt(m){return String(Math.floor(m/60)).padStart(2,'0')+':'+String(m%60).padStart(2,'0')}
 let suppressClickUntil=0
@@ -625,23 +866,62 @@ async function syncLinkedTaskAfterScheduleEdit(savedEvent,{allowTitleSync=false}
  // Keep official task deadline (`task.due`) strictly intact when moving/resizing a working session!
  await recalculateLinkedTaskPlan(task, { savedEvent, allowTitleSync })
 }
-async function onEventDragEnd(e){const d=drag.value;drag.value=null;window.removeEventListener('pointermove',onEventDragMove);window.removeEventListener('pointerup',onEventDragEnd);window.removeEventListener('pointercancel',onEventDragEnd);if(!d||e.type==='pointercancel')return;if(d.moved){suppressClickUntil=Date.now()+300;const patch={date:d.endDate,start:d.endStart,end:d.endEnd};if(patch.date===d.event.date&&patch.start===d.event.start&&patch.end===d.event.end)return;const lid=d.event.id?taskIdByEventId.value[d.event.id]:'';const linkedTask=isLinkedTaskEvent(d.event,lid)?findTaskForEvent(d.event,project.projectTasks,lid):null;const baseEvent=linkedTask?buildLinkedTaskEventView(d.event,linkedTask,project.members):d.event;const nextEvent=d.mode==='move'?moveEvent(baseEvent,patch.date,patch.start):{...baseEvent,...patch,endDate:patch.date,timeZone:preferredTimeZone()};const dragConflict=detectMemberScheduleConflicts({candidate:{date:nextEvent.date,start:nextEvent.start,end:nextEvent.end,title:baseEvent.title,owner:baseEvent.owner||currentUserName.value,assigneeId:baseEvent.assigneeId||'',sourceTaskId:linkedTask?String(linkedTask.id):'',officialDeadline:linkedTask?.due||''},projectEvents:calendar.events.filter(ev=>ev.project===project.selected),tasks:project.projectTasks,members:project.members,availabilityRows:availabilityStore.forProject(project.selected),excludeEventId:baseEvent.id||''});let saved;try{saved=await calendar.save(nextEvent)}catch(cause){project.notify(cause.message);return}await syncLinkedTaskAfterScheduleEdit(saved||nextEvent);selected.value=nextEvent.date;if(dragConflict.hasConflict){project.notify(`Moved session with schedule conflict: ${dragConflict.conflicts[0].message}`)}}}
-async function openEvent(event=null,date=selected.value,hour=9,endTime=null){event=event?.sourceEvent||event;error.value='';allowConflictOverride.value=false;if(event){const lid=event.id?taskIdByEventId.value[event.id]:'';const liveEvent=calendar.events.find(e=>e.id===event.id)||event;const task=isLinkedTaskEvent(liveEvent,lid)?findTaskForEvent(liveEvent,project.projectTasks,lid):null;draft.value=task?buildLinkedTaskEventView(liveEvent,task,project.members):(isLinkedTaskEvent(liveEvent,lid)?{...liveEvent,kind:'team-tasks'}:{...liveEvent})}else{draft.value={id:null,project:project.selected,title:'',date,start:typeof hour==='string'?hour:String(hour).padStart(2,'0')+':00',end:endTime||fmt(Math.min((typeof hour==='string'?minutes(hour):Number(hour)*60)+60,1439)),kind:eventMode.value==='propose'?'team':'personal',location:'',note:'',color:''}}syncAttendees(draft.value.kind);attendees.value=draft.value.id&&draft.value.kind==='team'&&attendees.value.length?attendees.value:(draft.value.kind==='team'?project.members.map(m=>m.name):[]);await nextTick();dialog.value.showModal()}
-async function save(){if(eventMode.value==='propose'&&!draft.value.id){await meetingsProposalSave();return}error.value=eventError(draft.value);if(error.value)return;const wasExisting=Boolean(draft.value.id);const normalizedDate=normalizeDateInput(draft.value.date);if(!normalizedDate){error.value='Choose a valid date (DD/MM/YYYY or YYYY-MM-DD).';return}draft.value.date=normalizedDate;const hardConflicts=draftScheduleConflict.value.conflicts.filter(c=>c.severity==='error');if(hardConflicts.length&&!allowConflictOverride.value){error.value=`Schedule conflict: ${hardConflicts[0].message} Adjust the time or tick "Save anyway" to override.`;return}const linkedTask=draftLinkedTask.value;const assignee=linkedTask?resolveTaskAssignee(linkedTask,project.members):null;const toSave={...draft.value,project:project.selected,createdBy:draft.value.createdBy||currentUserName.value,endDate:normalizeDateInput(draft.value.endDate)||normalizedDate,timeZone:preferredTimeZone(),...(linkedTask?{kind:'team-tasks',sourceTaskId:String(linkedTask.id),owner:assignee.name,assigneeId:assignee.id,note:syncTaskNoteAssignee(draft.value.note||'',assignee.name)}:{})};if(!toSave.status||toSave.status==='pending'&&toSave.kind!=='team')toSave.status='confirmed';if(toSave.kind==='team'){if(!wasExisting||!toSave.attendeeResponses){toSave.attendees=[...attendees.value];toSave.attendeeResponses=Object.fromEntries(attendees.value.map(n=>[n,n==='You'?'confirmed':'pending']));toSave.status='pending'}}else delete toSave.attendeeResponses;let saved;try{saved=await calendar.save(toSave)}catch(cause){error.value=cause.message;return}const savedPastDeadline=Boolean(draftScheduleConflict.value.pastDeadline&&linkedTask?.due);await syncLinkedTaskAfterScheduleEdit(saved||toSave,{allowTitleSync:true});draft.value={...(saved||toSave)};allowConflictOverride.value=false;scheduleView.value='events';selected.value=draft.value.date;dialog.value.close();await nextTick();if(draft.value.kind==='team'&&!wasExisting){const who=attendees.value.join(', ');project.pushNotification(`You scheduled '${draft.value.title}' for ${label(draft.value.date,{month:'short',day:'numeric'})}, ${draft.value.start}–${draft.value.end} — invited: ${who}.`);project.notify(`Meeting saved — all ${attendees.value.length} team members added and notified.`)}else if(savedPastDeadline){project.notify(`Event saved — warning: scheduled after the official task deadline (${linkedTask.due}).`)}else project.notify(wasExisting?'Event updated.':'Event added.')}
-async function meetingsProposalSave(){if(!draft.value.title.trim()){error.value='Give the meeting a title.';return}if(draft.value.end<=draft.value.start){error.value='The end time must be after the start time.';return}
- const proposalDate=normalizeDateInput(draft.value.date)
- if(!proposalDate){error.value='Choose a valid date (DD/MM/YYYY or YYYY-MM-DD).';return}
- draft.value.date=proposalDate
- project.pushNotification(`You proposed '${draft.value.title}' for ${label(proposalDate,{month:'short',day:'numeric'})}, ${draft.value.start}–${draft.value.end} — invited: ${attendees.value.join(', ')}.`)
- const meeting=await meetings.propose({project:project.selected,title:draft.value.title.trim(),date:proposalDate,start:draft.value.start,end:draft.value.end});
- if(!meeting){error.value='Could not save the meeting proposal. Please try again.';return}
- if(meeting){
-  // Reflect the proposal on the calendar as a tentative pending event.
-  await calendar.save({id:'proposal-'+meeting.id,project:project.selected,title:draft.value.title.trim()+' (pending)',date:proposalDate,start:draft.value.start,end:draft.value.end,kind:'team',location:draft.value.location||'',note:'Meeting proposal — awaiting responses',status:'pending',createdBy:currentUserName.value,meetingId:meeting.id,attendees:[...attendees.value],attendeeResponses:Object.fromEntries(attendees.value.map(n=>[n,n==='You'?'confirmed':'pending']))});
-  // Keep pending marker + link in meetings store for confirm/reject actions.
-  meetings.pendingMarkers.push({meetingId:meeting.id,eventId:'proposal-'+meeting.id});
+// ---- Schedule Undo stack (Ctrl+Z / Cmd+Z) ----
+const undoStack=ref([])
+const undoBusy=ref(false)
+function pushUndoEntry(entry){
+ if(!entry?.previous)return
+ undoStack.value=[...undoStack.value.slice(-29),entry]
+}
+async function undoLastScheduleChange(){
+ if(undoBusy.value||!undoStack.value.length)return
+ const entry=undoStack.value[undoStack.value.length-1]
+ undoStack.value=undoStack.value.slice(0,-1)
+ undoBusy.value=true
+ try{
+  const restorePayload={
+   ...entry.previous,
+   ...(entry.eventId?{id:entry.eventId}:{}),
+   project:entry.previous.project||project.selected
+  }
+  const restored=await calendar.save(restorePayload)
+  await syncLinkedTaskAfterScheduleEdit(restored||restorePayload)
+  if(isDateOnly(restorePayload.date))selected.value=restorePayload.date
+  project.notify(`Undid change to “${entry.label||restorePayload.title||'event'}” (${restorePayload.start}–${restorePayload.end}).`)
+ }catch(cause){
+  project.notify(cause?.message||'Could not undo the last schedule change.')
+ }finally{
+  undoBusy.value=false
  }
- scheduleView.value='events';selected.value=proposalDate;dialog.value.close();project.notify(`Meeting saved — all ${attendees.value.length} team members added and notified.`)}
+}
+function onScheduleKeydown(e){
+ if(!(e.ctrlKey||e.metaKey)||e.shiftKey||e.altKey)return
+ if(String(e.key||'').toLowerCase()!=='z')return
+ const tag=String(e.target?.tagName||'').toLowerCase()
+ if(tag==='input'||tag==='textarea'||tag==='select'||e.target?.isContentEditable)return
+ if(dialog.value?.open||slotDialog.value?.open||overlapDialog.value?.open||agendaDialog.value?.open)return
+ if(!undoStack.value.length)return
+ e.preventDefault()
+ undoLastScheduleChange()
+}
+watch(()=>project.selected,()=>{undoStack.value=[]})
+
+async function onEventDragEnd(e){const d=drag.value;drag.value=null;setDragCursorClass('');window.removeEventListener('pointermove',onEventDragMove);window.removeEventListener('pointerup',onEventDragEnd);window.removeEventListener('pointercancel',onEventDragEnd);if(!d||e.type==='pointercancel')return;if(d.moved){suppressClickUntil=Date.now()+300;const patch={date:d.endDate,start:d.endStart,end:d.endEnd};if(patch.date===d.event.date&&patch.start===d.event.start&&patch.end===d.event.end)return;const lid=d.event.id?taskIdByEventId.value[d.event.id]:'';const linkedTask=isLinkedTaskEvent(d.event,lid)?findTaskForEvent(d.event,project.projectTasks,lid):null;const baseEvent=linkedTask?buildLinkedTaskEventView(d.event,linkedTask,project.members):d.event;const prevSnapshot={...baseEvent};const nextEvent=d.mode==='move'?moveEvent(baseEvent,patch.date,patch.start):{...baseEvent,...patch,endDate:patch.date,timeZone:preferredTimeZone()};const dragConflict=detectMemberScheduleConflicts({candidate:{date:nextEvent.date,start:nextEvent.start,end:nextEvent.end,title:baseEvent.title,owner:baseEvent.owner||currentUserName.value,assigneeId:baseEvent.assigneeId||'',sourceTaskId:linkedTask?String(linkedTask.id):'',officialDeadline:linkedTask?.due||''},projectEvents:activeProjectEvents.value,tasks:project.projectTasks,members:project.members,availabilityRows:availabilityStore.forProject(project.selected),excludeEventId:baseEvent.id||''});let saved;try{saved=await calendar.save(nextEvent)}catch(cause){project.notify(cause.message);return}pushUndoEntry({kind:'update',label:prevSnapshot.title,eventId:saved?.id||nextEvent.id,previous:prevSnapshot});await syncLinkedTaskAfterScheduleEdit(saved||nextEvent);selected.value=nextEvent.date;if(dragConflict.hasConflict){project.notify(`Moved session with schedule conflict: ${dragConflict.conflicts[0].message}`)}else{project.notify(`Moved “${nextEvent.title}” to ${nextEvent.start}–${nextEvent.end}. Press Ctrl+Z to undo.`)}}}
+async function openEvent(event=null,date=selected.value,hour=9,endTime=null){event=event?.sourceEvent||event;error.value='';allowConflictOverride.value=false;if(event){const lid=event.id?taskIdByEventId.value[event.id]:'';const liveEvent=calendar.events.find(e=>e.id===event.id)||event;const task=isLinkedTaskEvent(liveEvent,lid)?findTaskForEvent(liveEvent,project.projectTasks,lid):null;draft.value=task?buildLinkedTaskEventView(liveEvent,task,project.members):(isLinkedTaskEvent(liveEvent,lid)?{...liveEvent,kind:'team-tasks'}:{...liveEvent});if(draft.value.kind==='team-tasks'){const assignee=task?assigneeForTask(task):assigneeForEvent(draft.value);draft.value.color=memberBlockColor(assignee)}}else{draft.value={id:null,project:project.selected,title:'',date,start:typeof hour==='string'?hour:String(hour).padStart(2,'0')+':00',end:endTime||fmt(Math.min((typeof hour==='string'?minutes(hour):Number(hour)*60)+60,1439)),kind:eventMode.value==='propose'?'team':'personal',location:'',note:'',color:''}}syncAttendees(draft.value.kind);attendees.value=draft.value.id&&draft.value.kind==='team'&&attendees.value.length?attendees.value:(draft.value.kind==='team'?project.members.map(m=>m.name):[]);await nextTick();dialog.value.showModal()}
+async function save(){if(eventMode.value==='propose'&&!draft.value.id){await meetingsProposalSave();return}error.value=eventError(draft.value);if(error.value)return;const wasExisting=Boolean(draft.value.id);const prevExisting=wasExisting?calendar.events.find(e=>e.id===draft.value.id):null;const prevSnapshot=prevExisting?{...prevExisting}:null;const normalizedDate=normalizeDateInput(draft.value.date);if(!normalizedDate){error.value='Choose a valid date (DD/MM/YYYY or YYYY-MM-DD).';return}draft.value.date=normalizedDate;const hardConflicts=draftScheduleConflict.value.conflicts.filter(c=>c.severity==='error');if(hardConflicts.length&&!allowConflictOverride.value){error.value=`Schedule conflict: ${hardConflicts[0].message} Adjust the time or tick "Save anyway" to override.`;return}const linkedTask=draftLinkedTask.value;const assignee=linkedTask?resolveTaskAssignee(linkedTask,project.members):(draft.value.kind==='team-tasks'?assigneeForEvent(draft.value):null);const toSave={...draft.value,project:project.selected,createdBy:draft.value.createdBy||currentUserName.value,endDate:normalizeDateInput(draft.value.endDate)||normalizedDate,timeZone:preferredTimeZone(),...(linkedTask?{kind:'team-tasks',sourceTaskId:String(linkedTask.id),owner:assignee.name,assigneeId:assignee.id,note:syncTaskNoteAssignee(draft.value.note||'',assignee.name)}:{})};if(!toSave.status||toSave.status==='pending'&&toSave.kind!=='team')toSave.status='confirmed';if(toSave.kind==='team'){toSave.attendees=[...attendees.value];delete toSave.attendeeResponses;toSave.status='confirmed'}else delete toSave.attendeeResponses;let saved;try{saved=await calendar.save(toSave)}catch(cause){error.value=cause.message;return}if(prevSnapshot){pushUndoEntry({kind:'update',label:prevSnapshot.title,eventId:saved?.id||prevSnapshot.id,previous:prevSnapshot})}if(toSave.kind==='team-tasks'&&assignee){calendar.setMemberColor(project.selected,assignee,draft.value.color||'')}await syncLinkedTaskAfterScheduleEdit(saved||toSave,{allowTitleSync:true});draft.value={...(saved||toSave)};allowConflictOverride.value=false;scheduleView.value='events';selected.value=draft.value.date;dialog.value.close();await nextTick();if(draft.value.kind==='team'&&!wasExisting){const who=attendees.value.join(', ');project.pushNotification(`Meeting scheduled: '${draft.value.title}' on ${label(draft.value.date,{month:'short',day:'numeric'})}, ${draft.value.start}–${draft.value.end} — ${attendees.value.length} member(s): ${who}.`);project.notify(`Meeting scheduled — added directly to ${attendees.value.length} member(s)’ schedule(s).`)}else if(draft.value.kind==='team'){project.pushNotification(`Meeting updated: '${draft.value.title}' on ${label(draft.value.date,{month:'short',day:'numeric'})}, ${draft.value.start}–${draft.value.end}.`);project.notify('Meeting updated for all selected members.')}else project.notify(wasExisting?'Event updated.':'Event added.')}
+async function meetingsProposalSave(){if(!draft.value.title.trim()){error.value='Give the meeting a title.';return}if(draft.value.end<=draft.value.start){error.value='The end time must be after the start time.';return}
+ const meetingDate=normalizeDateInput(draft.value.date)
+ if(!meetingDate){error.value='Choose a valid date (DD/MM/YYYY or YYYY-MM-DD).';return}
+ draft.value.date=meetingDate
+ project.pushNotification(`You scheduled '${draft.value.title}' for ${label(meetingDate,{month:'short',day:'numeric'})}, ${draft.value.start}–${draft.value.end} — ${attendees.value.length} member(s): ${attendees.value.join(', ')}.`)
+ const meeting=await meetings.propose({project:project.selected,title:draft.value.title.trim(),date:meetingDate,start:draft.value.start,end:draft.value.end,attendees:[...attendees.value],organizerName:currentUserName.value});
+ if(!meeting){error.value='Could not save the meeting. Please try again.';return}
+ // Direct scheduling: immediately create the shared calendar event for the
+ // selected members — active (confirmed), no proposal/pending step.
+ await calendar.save({id:'meeting-'+meeting.id,project:project.selected,title:draft.value.title.trim(),date:meetingDate,start:draft.value.start,end:draft.value.end,kind:'team',location:draft.value.location||'',note:draft.value.note||'',status:'confirmed',createdBy:currentUserName.value,meetingId:meeting.id,attendees:[...attendees.value]});
+ meetings.pendingMarkers.push({meetingId:meeting.id,eventId:'meeting-'+meeting.id});
+ scheduleView.value='events';selected.value=meetingDate;dialog.value.close();project.notify(`Meeting scheduled — added directly to ${attendees.value.length} member(s)' schedule(s).`)
+}
 const meetingsProposal=ref(null)
 // Starts/Ends time row inside the event dialog: scrolled into view + pulsed
 // after the user picks an AI-suggested slot in the Propose meeting modal.
@@ -655,11 +935,20 @@ async function onSlotApplied(){
  clearTimeout(pulseTimer)
  pulseTimer=setTimeout(()=>{timeRowPulsing.value=false},900)
 }
-onUnmounted(()=>{clearTimeout(pulseTimer);weekResizeObserver?.disconnect();weekResizeObserver=null;window.removeEventListener('resize',syncResponsiveMode)})
-async function remove(){const linked=draftLinkedTask.value;await calendar.remove(draft.value.id);if(linked)await recalculateLinkedTaskPlan(linked);dialog.value.close();project.notify('Event removed from schedule.')}
-function syncRouteQueryFocus(){if(typeof route.query.date==='string'&&isDateOnly(route.query.date))selected.value=route.query.date;if(route.query.event){const linked=calendar.events.find(e=>e.id===route.query.event&&e.project===project.selected);if(linked)openEvent(linked)}}
-onMounted(()=>{syncRouteQueryFocus();window.addEventListener('resize',syncResponsiveMode);nextTick(()=>{measureDayColWidth();if(typeof ResizeObserver!=='undefined'&&weekBodyRef.value){weekResizeObserver=new ResizeObserver(measureDayColWidth);weekResizeObserver.observe(weekBodyRef.value)}})})
-onActivated(()=>{syncRouteQueryFocus();nextTick(measureDayColWidth)})
+onUnmounted(()=>{clearTimeout(pulseTimer);setDragCursorClass('');window.removeEventListener('keydown',onScheduleKeydown);window.removeEventListener('resize',syncResponsiveMode);weekResizeObserver?.disconnect();weekResizeObserver=null})
+onDeactivated(()=>{setDragCursorClass('');window.removeEventListener('keydown',onScheduleKeydown)})
+async function remove(){const prevExisting=calendar.events.find(e=>e.id===draft.value.id);if(prevExisting){pushUndoEntry({kind:'restore',label:prevExisting.title,previous:{...prevExisting,id:null}})}calendar.remove(draft.value.id);if(draftLinkedTask.value)await recalculateLinkedTaskPlan(draftLinkedTask.value);dialog.value.close();project.notify('Event removed from schedule. Press Ctrl+Z to undo.')}
+function syncRouteQueryFocus(){if(typeof route.query.date==='string'&&isDateOnly(route.query.date))selected.value=route.query.date;if(route.query.event){const linked=calendar.events.find(e=>e.id===route.query.event&&e.project===project.selected);if(linked)openEvent(linked)}
+ // Task Distribution "View in Schedule" deep-link: make sure the Team tasks
+ // filter is on and land on the week containing the task's first session.
+ if(typeof route.query.taskSession==='string'&&route.query.taskSession){
+  if(!filters.value.includes('team-tasks'))filters.value.push('team-tasks')
+  const taskId=String(route.query.taskSession)
+  const sessions=calendar.events.filter((e)=>e.project===project.selected&&String(e.sourceTaskId||'')===taskId&&isDateOnly(e.date)).map((e)=>e.date).sort()
+  if(sessions.length)selected.value=sessions[0]
+ }}
+onMounted(()=>{window.addEventListener('keydown',onScheduleKeydown);window.addEventListener('resize',syncResponsiveMode);syncRouteQueryFocus();nextTick(()=>{measureDayColWidth();if(typeof ResizeObserver!=='undefined'&&weekBodyRef.value){weekResizeObserver=new ResizeObserver(measureDayColWidth);weekResizeObserver.observe(weekBodyRef.value)}})})
+onActivated(()=>{window.addEventListener('keydown',onScheduleKeydown);syncRouteQueryFocus();nextTick(measureDayColWidth)})
 watch([mode,timeframe],()=>nextTick(measureDayColWidth))
 watch(()=>draft.value.kind,(kind)=>{if(!draft.value.id&&eventMode.value!=='propose')eventMode.value=kind==='team'?'propose':'event';if(!draft.value.id)syncAttendees(kind)})
 function meetingProposed(meeting){selected.value=meeting.date;dialog.value.close()}
@@ -667,10 +956,31 @@ function pickDay(day){selected.value=day;if(mode.value==='Month')mode.value='Day
 const viewOptions=[{value:'Day',label:'Day'},{value:'3 Days',label:'3 Days'},{value:'Week',label:'Week'},{value:'Month',label:'Month'}]
 </script>
 <template>
- <div class="page-heading calendar-heading"><div><p class="eyebrow">MAKE ROOM FOR GOOD WORK</p><h1>Schedule</h1><p>A little structure. Space for everything else.</p></div><div class="schedule-actions"><button class="button secondary" @click="drawer='availability'"><Icon name="Clock" :size="15"/>My Availability</button><button class="button primary" @click="openEvent()"><Icon name="Plus" :size="17"/>Schedule</button></div></div>
+ <div class="page-heading calendar-heading"><div><p class="eyebrow">MAKE ROOM FOR GOOD WORK</p><h1>Schedule</h1><p>A little structure. Space for everything else.</p></div><div class="schedule-actions"><button v-if="undoStack.length" type="button" class="button secondary" :disabled="undoBusy" title="Undo last schedule change (Ctrl+Z)" @click="undoLastScheduleChange"><Icon name="RotateCcw" :size="15"/>Undo</button><button class="button secondary" @click="drawer='availability'"><Icon name="Clock" :size="15"/>My Availability</button><button class="button primary" @click="openEvent()"><Icon name="Plus" :size="17"/>Schedule</button></div></div>
  <section class="calendar-shell">
   <aside class="calendar-sidebar" aria-label="Calendar navigation"><div class="mini-heading"><strong>{{monthTitle}}</strong><span><button class="icon-button" aria-label="Previous month" @click="monthNavigate(-1)">‹</button><button class="icon-button" aria-label="Next month" @click="monthNavigate(1)">›</button></span></div><div class="mini-month"><span v-for="day in weekdays">{{day[0]}}</span><button v-for="day in monthDays" :key="day" :class="{picked:day===selected,other:day.slice(0,7)!==selected.slice(0,7),today:day===project.today}" :aria-label="label(day,{weekday:'long',month:'long',day:'numeric',year:'numeric'})" :aria-pressed="day===selected" @click="selected=day">{{Number(day.slice(-2))}}</button></div>
-  <div class="calendar-filter-title">MY CALENDARS</div><label v-for="category in categories" class="calendar-filter"><input type="checkbox" v-model="filters" :value="category.id" :class="category.id"><span>{{category.label}}</span></label>
+  <div class="calendar-filter-title">MY CALENDARS</div>
+  <label v-for="category in categories.filter(c=>c.id!=='team-tasks')" :key="category.id" class="calendar-filter"><input type="checkbox" v-model="filters" :value="category.id" :class="category.id"><span>{{category.label}}</span></label>
+  <!-- Team tasks: expandable parent filter with per-member display toggles -->
+  <div class="calendar-filter team-tasks-row" :class="{'is-open':taskMembersExpanded}">
+   <label class="calendar-filter-main"><input type="checkbox" :class="'team-tasks'" :checked="taskMembersCheckState!=='none'" :indeterminate="taskMembersCheckState==='some'" :aria-label="`Team tasks — ${selectedTaskMembersCount}/${taskMembers.length} members shown`" @change="toggleTeamTasksCategory"><span class="team-tasks-toggle" @click.stop.prevent="toggleTaskMembersExpanded">
+    <span>Team tasks<em v-if="taskMembers.length" class="member-count-pill">{{selectedTaskMembersCount}}/{{taskMembers.length}}</em></span>
+    <Icon name="ChevronDown" :size="13" class="chevron"/>
+   </span></label>
+  </div>
+  <div v-show="taskMembersExpanded" class="task-member-list">
+   <button v-for="m in taskMembers" :key="m.id||m.name" type="button" class="task-member-row" :class="{selected:selectedTaskMemberIds.has(taskMemberId(m))}" :aria-pressed="selectedTaskMemberIds.has(taskMemberId(m))" :title="`${selectedTaskMemberIds.has(taskMemberId(m))?'Hide':'Show'} ${m.name}'s work sessions`" @click="toggleTaskMember(m)">
+    <span class="task-member-check" :class="{on:selectedTaskMemberIds.has(taskMemberId(m))}"><Icon v-if="selectedTaskMemberIds.has(taskMemberId(m))" name="Check" :size="11"/></span>
+    <span class="avatar" :style="{background:m.color}">{{m.initials}}</span>
+    <span class="task-member-name">{{m.name}}<em v-if="isTaskMemberMe(m)" class="me-badge">(Me)</em></span>
+    <i class="task-member-swatch" :style="{background:memberBlockColor(m),borderColor:blockBorderColor(memberBlockColor(m))}" :aria-hidden="true"></i>
+   </button>
+   <div class="task-member-actions">
+    <button type="button" @click="toggleAllTaskMembers">Select all</button>
+    <button type="button" @click="selectOnlyMe">Only me</button>
+    <button type="button" @click="clearTaskMemberSelection">Clear</button>
+   </div>
+  </div>
   <template v-if="scheduleView==='team'">
   <div class="calendar-filter-title">TEAM MEMBERS</div>
   <label v-for="member in project.members" :key="member.id||member.name" class="calendar-filter">
@@ -698,7 +1008,7 @@ const viewOptions=[{value:'Day',label:'Day'},{value:'3 Days',label:'3 Days'},{va
  <dialog ref="slotDialog" class="event-dialog slot-details-dialog" @click="e=>{if(e.target===slotDialog)closeSlotDetails()}"><form @submit.prevent="proposeFromSlot"><header><div class="event-dialog-title"><div><p class="eyebrow">TEAM AVAILABILITY</p><h2>{{slotDetails?label(slotDetails.day,{weekday:'short',month:'short',day:'numeric'}):''}} · {{slotDetails?slotDetails.start+' – '+slotDetails.end:''}}</h2></div><button type="button" class="icon-button" aria-label="Close slot details" @click="closeSlotDetails"><Icon name="X"/></button></div></header><span class="slot-badge" :class="slotFree().length===0?'none':slotFree().length===project.members.length?'all':'some'">{{slotBadge()}}</span>
  <div class="slot-members-section"><h3>Available members</h3><div v-if="slotFree().length" class="slot-member-list"><div v-for="m in slotFree()" :key="'f'+(m.id||m.name)" class="slot-member"><span class="avatar" :style="{background:m.color}">{{m.initials}}</span><span>{{m.name}}</span></div></div><p v-else class="slot-empty">Nobody is free in this window.</p></div>
  <div class="slot-members-section"><h3>Busy / unavailable</h3><div v-if="slotBusy().length" class="slot-member-list"><div v-for="m in slotBusy()" :key="'b'+(m.id||m.name)" class="slot-member"><span class="avatar" :style="{background:m.color}">{{m.initials}}</span><div class="slot-member-status"><span>{{m.name}}</span><small>{{busyReason(m)}}</small></div></div></div><p v-else class="slot-empty">Everyone is free — no conflicts.</p></div>
- <footer><button type="button" class="button secondary" @click="closeSlotDetails">Close</button><button class="button primary" :disabled="!slotFree().length">{{slotFree().length?'Propose meeting':'Unavailable'}}</button></footer></form></dialog>
+ <footer><button type="button" class="button secondary" @click="closeSlotDetails">Close</button><button class="button primary" :disabled="!slotFree().length">{{slotFree().length?'Create meeting':'Unavailable'}}</button></footer></form></dialog>
  <dialog ref="overlapDialog" class="event-dialog overlap-popover-dialog" @click="e=>{if(e.target===overlapDialog)closeOverlapPopover()}"><div class="event-dialog-form overlap-dialog-body"><header class="event-dialog-header"><div class="event-dialog-title"><div><p class="eyebrow">OVERLAPPING EVENTS</p><h2>{{activeOverlap?label(activeOverlap.date,{weekday:'short',month:'short',day:'numeric'}):''}} · {{activeOverlap?.allEvents?.length||0}} events</h2></div><button type="button" class="icon-button" aria-label="Close overlapping events" @click="closeOverlapPopover"><Icon name="X"/></button></div></header><div v-if="activeOverlap" class="overlap-event-list"><button v-for="ev in activeOverlap.allEvents" :key="ev.id" type="button" class="overlap-event-row" :class="ev.kind" @click="selectOverlapEvent(ev)"><span class="overlap-color-dot" :style="{background:blockColor(ev)}"></span><div class="overlap-event-copy"><strong>{{ev.title}}<em v-if="sessionInfoForEvent(ev)?.sessionLabel" class="session-badge agenda-session-badge">{{sessionInfoForEvent(ev).sessionLabel}}</em></strong><span class="overlap-event-meta">{{ev.originalStart||ev.start}} – {{ev.originalEnd||ev.end}}<template v-if="agendaDurationLabel(ev)"> · {{agendaDurationLabel(ev)}}</template> · {{categoryLabelForEvent(ev)}}</span></div><span v-if="ev.kind==='team'" class="member-pill attendees-pill">{{eventAttendeeLabel(ev)}}</span><span v-else-if="ev.kind==='team-tasks'" class="member-pill team-task-badge" :style="{background:assigneeForEvent(ev).color}" :title="assigneeForEvent(ev).name">{{assigneeForEvent(ev).initials}}</span><span v-else class="member-pill" :style="{background:memberForEvent(ev).color}" :title="memberForEvent(ev).name">{{memberForEvent(ev).initials}}</span></button></div><footer class="event-dialog-footer"><span class="event-timezone">Click any event to edit details</span><div class="event-footer-actions"><button type="button" class="button secondary" @click="closeOverlapPopover">Close</button></div></footer></div></dialog>
  <dialog ref="agendaDialog" class="event-dialog agenda-expanded-dialog" @click="e=>{if(e.target===agendaDialog)closeExpandedAgenda()}"><div class="event-dialog-form agenda-expanded-body"><header class="event-dialog-header"><div class="event-dialog-title"><div><p class="eyebrow">DAILY AGENDA · {{agenda.length}} {{agenda.length===1?'EVENT':'EVENTS'}}</p><div class="agenda-modal-date-nav"><button type="button" class="icon-button" aria-label="Previous day" @click="selected=shiftDay(selected,-1)">‹</button><h2>{{label(selected,{weekday:'long',month:'short',day:'numeric',year:'numeric'})}}</h2><button type="button" class="icon-button" aria-label="Next day" @click="selected=shiftDay(selected,1)">›</button></div></div><button type="button" class="icon-button" aria-label="Close daily agenda" @click="closeExpandedAgenda"><Icon name="X"/></button></div></header><div v-if="agenda.length" class="expanded-agenda-list"><button v-for="ev in agenda" :key="ev.id" type="button" class="expanded-agenda-card" :class="ev.kind" @click="selectAgendaEvent(ev)"><div class="expanded-agenda-time"><strong>{{ev.sourceEvent?.start||ev.start}}</strong><span>{{ev.sourceEvent?.end||ev.end}}</span><small v-if="agendaDurationLabel(ev)">{{agendaDurationLabel(ev)}}</small></div><div class="expanded-agenda-main"><div class="expanded-agenda-title-row"><strong>{{ev.title}}</strong><em v-if="sessionInfoForEvent(ev)?.sessionLabel" class="session-badge">{{sessionInfoForEvent(ev).sessionLabel}}</em><em v-if="timeframe==='day'&&eventOutsideRangeTag(ev,gridStart*60,gridEndHour*60)" class="agenda-outside-badge">{{eventOutsideRangeTag(ev,gridStart*60,gridEndHour*60)}}</em></div><div class="expanded-agenda-meta"><span class="expanded-agenda-category">{{categoryLabelForEvent(ev)}}</span><span v-if="statusLabelForEvent(ev)" class="expanded-agenda-status">{{statusLabelForEvent(ev)}}</span><span class="expanded-agenda-person"><span v-if="ev.kind==='team'" class="member-pill attendees-pill">{{eventAttendeeLabel(ev)}}</span><span v-else-if="ev.kind==='team-tasks'" class="member-pill team-task-badge" :style="{background:assigneeForEvent(ev).color}">{{assigneeForEvent(ev).initials}}</span><span v-else class="member-pill" :style="{background:memberForEvent(ev).color}">{{memberForEvent(ev).initials}}</span><span>{{ev.kind==='team'?'All team members':ev.kind==='team-tasks'?assigneeForEvent(ev).name:memberForEvent(ev).name}}</span></span></div></div></button></div><p v-else class="slot-empty">No scheduled events for {{label(selected,{weekday:'short',month:'short',day:'numeric'})}} under your active calendar filters.</p><footer class="event-dialog-footer"><span class="event-timezone">{{timeframe==='day'?'Showing all day events including early & evening hours':'Full 24h view'}}</span><div class="event-footer-actions"><button type="button" class="button secondary" @click="closeExpandedAgenda">Close</button><button type="button" class="button primary" @click="closeExpandedAgenda();openEvent(null,selected)">+ Schedule</button></div></footer></div></dialog>
  <dialog ref="dialog" class="event-dialog" @click="e=>{if(e.target===dialog)dialog.close()}"><form class="event-dialog-form" @submit.prevent="save"><header class="event-dialog-header"><div class="event-dialog-title"><div><p class="eyebrow">{{eventMode==='propose'&&!draft.id?'COORDINATE YOUR TEAM':'A MOMENT ON YOUR CALENDAR'}}</p><h2>{{draft.id?'Edit event':eventMode==='propose'?'Propose meeting':'Create event'}}</h2></div><button type="button" class="icon-button" aria-label="Close event editor" @click="dialog.close()"><Icon name="X"/></button></div></header><div v-if="!draft.id" class="event-mode-toggle" role="tablist"><button type="button" :class="{active:eventMode==='event'}" @click="eventMode='event';draft.kind='personal'"><Icon name="CalendarDays" :size="14"/>Schedule event</button><button type="button" :class="{active:eventMode==='propose'}" @click="eventMode='propose';draft.kind='team'"><Icon name="Users" :size="14"/>Propose meeting</button></div><label class="event-field"><span class="event-field-label">Event title</span><input v-model="draft.title" :required="!(eventMode==='propose'&&!draft.id)" autofocus maxlength="100" placeholder="What’s happening?"></label><MeetingProposalForm v-if="eventMode==='propose'&&!draft.id" ref="meetingsProposal" :selected="selected" v-model:title="draft.title" v-model:date="draft.date" v-model:start="draft.start" v-model:end="draft.end" @proposed="meetingProposed" @slot-applied="onSlotApplied" />
