@@ -2498,7 +2498,7 @@ function deleteTaskById(id) {
                   <input type="date" v-model="editDraft.due" class="cu-inline-control" aria-label="Actual deadline" />
                 </label>
 
-                <div class="cu-inline-field">
+                <div class="cu-inline-field task-detail-timeslot-field">
                   <span>Work session time</span>
                   <div class="task-detail-timeslot-row">
                     <TimeSlotPicker
@@ -2742,7 +2742,7 @@ function deleteTaskById(id) {
                   <input type="date" v-model="editDraft.due" class="cu-inline-control" aria-label="Actual deadline" />
                 </label>
 
-                <div class="cu-inline-field">
+                <div class="cu-inline-field task-detail-timeslot-field">
                   <span>Work session time</span>
                   <div class="task-detail-timeslot-row">
                     <TimeSlotPicker
@@ -3328,15 +3328,18 @@ function deleteTaskById(id) {
 .status-menu-check { color: #4338ca; flex-shrink: 0; }
 
 /* ===== In-modal edit form (Task Detail modal edit mode) ===== */
-.task-detail-edit { display: grid; gap: 12px; padding-bottom: 24px; }
-.task-detail-edit-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.task-detail-edit { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; padding-bottom: 24px; box-sizing: border-box; width: 100%; }
+.task-detail-edit-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; min-width: 0; width: 100%; }
+.task-detail-edit-grid > * { min-width: 0; }
+.task-detail-timeslot-field { grid-column: 1 / -1; min-width: 0; }
 .task-detail-edit .cu-inline-field > span { display: block; font-size: 11px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: #94a3b8; margin-bottom: 6px; }
-.task-detail-edit .cu-inline-input { width: 100%; font-size: 14px; font-weight: 600; padding: 9px 12px; border-radius: 10px; border: 1px solid #e2e8f0; color: #0f172a; outline: none; }
+.task-detail-edit .cu-inline-input { box-sizing: border-box; width: 100%; font-size: 14px; font-weight: 600; padding: 9px 12px; border-radius: 10px; border: 1px solid #e2e8f0; color: #0f172a; outline: none; }
 .task-detail-edit .cu-inline-input:focus, .task-detail-edit .cu-inline-control:focus { border-color: #8f82ee; box-shadow: 0 0 0 3px rgba(143, 130, 238, 0.16); }
-.task-detail-edit .cu-inline-control { width: 100%; height: 36px; padding: 0 12px; border-radius: 10px; border: 1px solid #e2e8f0; background: #ffffff; font-size: 13px; color: #334155; outline: none; }
+.task-detail-edit .cu-inline-control { box-sizing: border-box; width: 100%; height: 36px; padding: 0 12px; border-radius: 10px; border: 1px solid #e2e8f0; background: #ffffff; font-size: 13px; color: #334155; outline: none; }
 .task-detail-title-input { margin-bottom: 2px; }
 /* Description textarea matches the other edit controls */
 .task-detail-edit .task-detail-desc-input {
+  box-sizing: border-box;
   width: 100%;
   min-height: 60px;
   padding: 9px 12px;
@@ -3380,7 +3383,7 @@ function deleteTaskById(id) {
 .modal-status-menu { position: absolute; top: calc(100% + 6px); left: 0; z-index: 210; }
 
 /* ===== Work Session selector beside the Work Session Time picker ===== */
-.task-detail-timeslot-row { display: flex; align-items: flex-end; gap: 8px; min-width: 0; max-width: 100%; }
+.task-detail-timeslot-row { display: flex; align-items: flex-end; flex-wrap: wrap; gap: 8px; min-width: 0; max-width: 100%; }
 .task-detail-timeslot-row .ts-picker { flex: 1 1 auto; min-width: 0; }
 /* The dropdown skips its own label line and aligns with the time field height */
 .task-session-dd { flex: 0 1 185px; min-width: 0; margin-bottom: 0; }
