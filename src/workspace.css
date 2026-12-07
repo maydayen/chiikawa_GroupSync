@@ -698,13 +698,23 @@ body:has(.workspace-shell){background:#f4f5f7}
 }
 
 .agent-popover.syncy-chat .analysis-mini-otter {
+  width: 44px;
+  height: 44px;
+  padding: 3px;
+  box-sizing: border-box;
+  flex-shrink: 0;
+  border-radius: 12px;
   background: #EEF2F8;
   border: 1px solid #DCE5F2;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
 }
 
 .agent-popover.syncy-chat .analysis-mini-otter .otter {
-  width: 44px;
-  height: 44px;
+  width: 36px;
+  height: 36px;
+  display: block;
 }
 
 .agent-popover.syncy-chat .analysis-chat-title h2,

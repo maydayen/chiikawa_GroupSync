@@ -1254,7 +1254,7 @@ async function leave() {
       ></span>
       <header class="analysis-pane-header syncy-drag-handle" title="Drag to move" @pointerdown="startSyncyDrag">
         <div class="analysis-chat-title">
-          <div class="analysis-mini-otter syncy-spark-badge"><Icon name="Sparkles" :size="18" /></div>
+          <div class="analysis-mini-otter"><Otter :state="syncyLoading ? 'thinking' : store.mood" /></div>
           <div>
             <h2>Ask Syncy</h2>
             <span>{{ isDistributionPage ? 'AI Task Distribution Assistant' : 'Project Intelligence · Live RAG Assistant' }}</span>

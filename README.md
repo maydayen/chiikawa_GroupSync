@@ -5,7 +5,7 @@ Built for **ILMUcode: Jom Bina Hackathon** (organised by YTL AI Labs Sdn. Bhd.) 
 
 - **Live Web App:** https://chiikawagroupsync-production.up.railway.app/#/
 - **GitHub Repository:** https://github.com/maydayen/chiikawa_GroupSync
-- **Demo Video (≤ 2 mins):** `[Add link to 2-minute demo video]`
+- **Demo Video:** `[Add link to 2-minute demo video]`
 - **Timezone:** MYT (UTC+8)
 
 ---
@@ -18,29 +18,17 @@ University student teams frequently manage group assignments across disconnected
 - **Problem Solved:** Centralises brief onboarding, team workspace invitations, fair AI-assisted task distribution, timetable/meeting scheduling, expense tracking (`RM`), and live GitHub & Google Docs contribution tracking inside one shared workspace.
 - **Real User Usage Proof & Consent:** `[Add summary + link/screenshots showing Real User usage; confirmed informed consent under Section 16 & PDPA 2010]`
 
----
-
-## 2. Hackathon Alignment Checklist
-
-- [x] **Working Product (40%)** — Live deployed web application with persistent shared workspaces (Supabase) and offline/local demo mode fallback.
-- [x] **Real-World Usefulness (30%)** — Solves everyday student group coordination (briefs, tasks, availability, meetings, `RM` expenses, docs/code tracking) for a Real User.
-- [x] **Creativity (20%)** — Unified 3-mode AI agent (**Ask Syncy**) combining Project Intelligence (RAG), General AI Task Distribution, and confirmation-gated Project Actions alongside an interactive mascot companion.
-- [x] **Demo & Presentation (10%)** — `[Attach ≤ 2-minute demo video URL before 8 Dec 2026, 11:59am MYT]`
-- [x] **Made with ILMUcode** — Developed during Hackathon Build Week (1–8 Dec 2026) using ILMUcode.
-- [x] **Privacy & Safety (Sections 16, 17.6, 19)** — Real User consent obtained; no sensitive personal data (health, financial accounts, religion, IC) collected; no secrets or API keys committed to the repository.
 
 ---
 
-## 3. Team Information
+## 2. Team Information
 
-| Role | Name | University | Email |
+| Role | Name | University |
 |---|---|---|---|
-| **Team Lead** | `[Name]` | `[University]` | `[University Email]` |
-| Member 2 | `[Name]` | `[University]` | `[University Email]` |
-| Member 3 | `[Name]` | `[University]` | `[University Email]` |
-| Member 4 | `[Name]` | `[University]` | `[University Email]` |
-
-*(1–4 participants from the same Malaysian university per Section 5.1.)*
+| **Team Lead** | `Chew Jia Sheng` | `Universiti Teknologi Malaysia` |
+| Member 2 | `Lee May Yan` | `Universiti Teknologi Malaysia` | 
+| Member 3 | `Neong Jun Wei` | `Universiti Teknologi Malaysia` | 
+| Member 4 | `Toh Shee Thong` | `Universiti Teknologi Malaysia` | 
 
 ---
 
