@@ -53,3 +53,17 @@ test('daySummary lists entries or Free all day', () => {
   assert.equal(t.daySummary('a', '2026-12-01'), 'Busy 09:00–12:00 (Class), Free 14:00–18:00 (Free pm)')
   assert.equal(t.daySummary('b', '2026-12-02'), 'Free all day')
 })
+
+test('personal events only mark their creator busy, not teammates', () => {
+  const rows = ref([])
+  const events = ref([
+    { date: '2026-12-02', start: '09:00', end: '10:00', kind: 'personal', createdById: 'a', owner: 'Amelia' }
+  ])
+  const members = ref([
+    { id: 'a', name: 'Amelia', initials: 'AT' },
+    { id: 'b', name: 'Marcus', initials: 'ML' },
+    { id: 'c', name: 'Sarah', initials: 'SK' }
+  ])
+  const t = useTeamAvailability(rows, events, members)
+  assert.deepEqual(t.freeMembers('2026-12-02', 9).map(m => m.id), ['b', 'c'])
+})

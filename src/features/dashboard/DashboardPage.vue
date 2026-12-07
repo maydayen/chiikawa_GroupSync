@@ -205,8 +205,9 @@ function isTaskAssignedToMe(e) {
 }
 function isPersonalEventMine(e) {
   if (e.createdById && auth.user?.id) return String(e.createdById) === String(auth.user.id)
+  if (e.createdById && !auth.user?.id) return false
   const owner = String(e.owner || e.createdBy || '').trim().toLowerCase()
-  if (!owner) return true
+  if (!owner) return !auth.user?.id || s.members.length <= 1
   if (!auth.user?.id && owner === 'you') return true
   return owner === currentUserName.value.trim().toLowerCase()
 }

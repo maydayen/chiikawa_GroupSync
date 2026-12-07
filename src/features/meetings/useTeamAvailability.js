@@ -31,16 +31,27 @@ export function useTeamAvailability(rows, events, members) {
     return entries.map((r) => (r.kind === 'busy' ? 'Busy' : 'Free') + ' ' + r.start + '–' + r.end + (r.note ? ' (' + r.note + ')' : '')).join(', ')
   }
 
-  // Free members for a day+hour: not busy, and calendar events don't cover them
-  // (calendar events are project-wide, so they count everyone busy).
+  // Free members for a day+hour: not busy, and calendar events don't cover them.
+  // Team/shared events mark everyone busy; personal events only mark their owner busy.
   function freeMembers(day, hour, endHourArg = null) {
     const start = typeof hour === 'string' ? hour : String(hour).padStart(2, '0') + ':00'
     const end = typeof endHourArg === 'string' ? endHourArg : String((typeof hour === 'string' ? parseInt(hour) : hour) + 1).padStart(2, '0') + ':00'
-    const calendarBusy = eventsOnDay(events.value || [],day).some((e) => minutes(e.start) < minutes(end) && minutes(e.end) > minutes(start))
+    const overlapping = eventsOnDay(events.value || [], day).filter(
+      (e) => minutes(e.start) < minutes(end) && minutes(e.end) > minutes(start)
+    )
+    const sharedBusy = overlapping.some((e) => e.kind !== 'personal' && e.kind !== 'focus')
     return (members.value || []).filter((m) => {
       const state = memberHourState(m.id || m.name, day, hour, endHourArg)
       if (state === 'busy') return false
-      if (calendarBusy && state !== 'available') return false
+      if (sharedBusy && state !== 'available') return false
+      const personalBusy = overlapping.some((e) => {
+        if (e.kind !== 'personal' && e.kind !== 'focus') return false
+        if (e.createdById && m.id) return String(e.createdById) === String(m.id)
+        const owner = String(e.owner || e.createdBy || '').trim().toLowerCase()
+        if (!owner) return false
+        return owner === String(m.name || '').trim().toLowerCase()
+      })
+      if (personalBusy && state !== 'available') return false
       return true
     })
   }

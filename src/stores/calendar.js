@@ -3,6 +3,7 @@ import { persistCalendarEvent } from '../services/calendarPersistence.js'
 import { demoDay } from './demoDates.js'
 import { defineStore } from 'pinia'
 import { supabase, isDemoMode, writeWithColumnFallback } from '../services/supabase.js'
+import { useAuthStore } from './auth.js'
 import { eventToDb, eventFromDb } from './supabaseMaps.js'
 import { planTaskEvents } from './planner.js'
 import {
@@ -194,6 +195,8 @@ export const useCalendarStore=defineStore('calendar',{
         ...(linkedTaskId ? { sourceTaskId: String(linkedTaskId) } : {}),
         owner: mapped.owner || prev.owner || undefined,
         assigneeId: mapped.assigneeId || prev.assigneeId || undefined,
+        createdById: mapped.createdById || prev.createdById || undefined,
+        createdBy: mapped.createdBy || prev.createdBy || undefined,
         initials: prev.initials,
         memberColor: prev.memberColor,
         attendees: prev.attendees,
@@ -256,6 +259,8 @@ export const useCalendarStore=defineStore('calendar',{
         kind: linkedTaskId ? 'team-tasks' : mapped.kind,
         color: mapped.color || this.localEventColors?.[mapped.id] || prev.color || '',
         ...(linkedTaskId ? { sourceTaskId: String(linkedTaskId) } : {}),
+        ...(mapped.createdById || prev.createdById ? { createdById: mapped.createdById || prev.createdById } : {}),
+        ...(prev.createdBy ? { createdBy: prev.createdBy } : {}),
         ...(prev.owner ? { owner: prev.owner } : {}),
         ...(prev.assigneeId ? { assigneeId: prev.assigneeId } : {}),
         ...(prev.initials ? { initials: prev.initials } : {}),
@@ -341,16 +346,20 @@ export const useCalendarStore=defineStore('calendar',{
     const normalizedNote = sourceTaskId && event?.owner
       ? syncTaskNoteAssignee(event.note || '', event.owner)
       : (event.note || '')
+    const previous = this.events.find(e=>e.id===targetId)
+    let authUserId = ''
+    try { authUserId = useAuthStore().user?.id || '' } catch { authUserId = '' }
+    const resolvedCreatedById = previous?.createdById || event.createdById || event.created_by || authUserId || ''
     const working = {
       ...event,
       id: targetId,
       kind: normalizedKind,
       note: normalizedNote,
       timeZone: event.timeZone || preferredTimeZone(),
+      ...(resolvedCreatedById ? { createdById: resolvedCreatedById } : {}),
       ...(sourceTaskId ? { sourceTaskId } : {})
     }
     delete working.derivedFromTaskId
-    const previous = this.events.find(e=>e.id===targetId)
     if(previous && previous.date!==working.date && (!working.endDate || working.endDate===previous.date))working.endDate=working.date
     Object.assign(working,eventInstants(working))
     if(working.endsAt<=working.startsAt)throw new Error('End time must be after start time.')
@@ -406,6 +415,8 @@ export const useCalendarStore=defineStore('calendar',{
           kind: sourceTaskId ? 'team-tasks' : mapped.kind,
           color: mapped.color || working.color || '',
           ...(sourceTaskId ? { sourceTaskId } : {}),
+          ...(mapped.createdById || working.createdById ? { createdById: mapped.createdById || working.createdById } : {}),
+          ...(working.createdBy ? { createdBy: working.createdBy } : {}),
           ...(working.owner ? { owner: working.owner } : {}),
           ...(working.assigneeId ? { assigneeId: working.assigneeId } : {}),
           ...(working.initials ? { initials: working.initials } : {}),

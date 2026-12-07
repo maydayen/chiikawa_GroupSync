@@ -227,13 +227,15 @@ export function eventToDb(event) {
   const effectiveKind = sourceTaskId && (event.kind === 'personal' || event.kind === 'focus' || !event.kind)
     ? 'team-tasks'
     : event.kind
+  const createdBy = String(event.createdById || event.created_by || '').trim()
   return {
     title: String(event.title || '').trim(),
     ...rangeToDb(event),
     kind: EVENT_KIND_TO_DB[effectiveKind] || 'team',
     location: event.location || '',
     note: sourceTaskId ? encodeTaskLinkNote(event.note || '', sourceTaskId) : (event.note || ''),
-    color: event.color || ''
+    color: event.color || '',
+    ...(isValidUuid(createdBy) ? { created_by: createdBy } : {})
   }
 }
 

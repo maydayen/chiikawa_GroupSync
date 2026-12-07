@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import {
   statusToDb, statusFromDb, priorityToDb, priorityFromDb,
   normalizeEmail, colorForUser, initialsFor,
-  taskToDb, taskFromDb, expenseToDb, expenseFromDb, eventFromDb
+  taskToDb, taskFromDb, expenseToDb, expenseFromDb, eventToDb, eventFromDb
 } from '../src/stores/supabaseMaps.js'
 
 test('status mapping round-trips all four labels', () => {
@@ -106,4 +106,36 @@ test('eventFromDb maps snake_case row to UI event', () => {
   })
   assert.equal(ui.start, '09:00')
   assert.equal(ui.project, 'p1')
+})
+
+test('eventToDb persists valid created_by UUID and round-trips createdById for personal events', () => {
+  const creatorId = '11111111-2222-3333-4444-555555555555'
+  const db = eventToDb({
+    title: 'Solo study',
+    date: '2026-12-15',
+    start: '09:00',
+    end: '10:00',
+    kind: 'personal',
+    createdById: creatorId
+  })
+  assert.equal(db.kind, 'focus')
+  assert.equal(db.created_by, creatorId)
+
+  const ui = eventFromDb({
+    id: 'ev-p1',
+    project_id: 'p1',
+    ...db
+  })
+  assert.equal(ui.kind, 'personal')
+  assert.equal(ui.createdById, creatorId)
+
+  const nonUuidDb = eventToDb({
+    title: 'Demo solo',
+    date: '2026-12-15',
+    start: '09:00',
+    end: '10:00',
+    kind: 'personal',
+    createdById: 'demo-user'
+  })
+  assert.equal('created_by' in nonUuidDb, false)
 })

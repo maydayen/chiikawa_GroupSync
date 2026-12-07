@@ -11,7 +11,7 @@ import { useProjectStore } from '../../stores/project'
 import { useThemeStore, readStoredPreferences, writeStoredPreferences } from '../../stores/theme'
 import { useProductivityPreferencesStore } from '../../stores/productivityPreferences'
 import { WORKING_STYLES, normalizeSkills } from '../../utils/taskPlanning'
-import { isDemoMode } from '../../services/supabase'
+import { supabase, isDemoMode } from '../../services/supabase'
 import AppSelect from '../../components/AppSelect.vue'
 import './profile.css'
 import Icon from '../../components/Icon.vue'
@@ -166,17 +166,38 @@ async function saveProductivityPreferences() {
   prodFlashTimer = setTimeout(() => { prodFlash.value = '' }, 3200)
 }
 
+const hasEmailPassword = computed(() =>
+  isDemoMode || (auth.user?.identities || []).some((i) => i.provider === 'email')
+)
 const currentPassword = ref('')
 const newPassword = ref('')
 const confirmNewPassword = ref('')
 const passwordError = ref('')
 const passwordSaved = ref(false)
-function savePassword() {
+const passwordSaving = ref(false)
+async function savePassword() {
   passwordError.value = ''
   passwordSaved.value = false
-  if (!currentPassword.value || !newPassword.value) { passwordError.value = 'Fill in both password fields.'; return }
+  if (hasEmailPassword.value && !currentPassword.value) {
+    passwordError.value = 'Enter your current password.'
+    return
+  }
+  if (!newPassword.value) { passwordError.value = 'Enter a new password.'; return }
   if (newPassword.value.length < 8) { passwordError.value = 'New password must be at least 8 characters.'; return }
   if (newPassword.value !== confirmNewPassword.value) { passwordError.value = 'New passwords do not match.'; return }
+  if (!isDemoMode && supabase) {
+    passwordSaving.value = true
+    try {
+      const { data, error } = await supabase.auth.updateUser({ password: newPassword.value })
+      if (error) {
+        passwordError.value = error.message || 'Could not update password.'
+        return
+      }
+      if (data?.user) auth.user = data.user
+    } finally {
+      passwordSaving.value = false
+    }
+  }
   passwordSaved.value = true
   currentPassword.value = ''
   newPassword.value = ''
@@ -549,28 +570,28 @@ function savePassword() {
       <section class="profile-section" aria-labelledby="profile-security-heading">
         <header class="profile-section-head">
           <h2 id="profile-security-heading">Security</h2>
-          <p>Update the password for your account.</p>
+          <p>{{ hasEmailPassword ? 'Update the password for your account.' : 'Add a password so you can also sign in manually with your email and password.' }}</p>
         </header>
         <form class="profile-fields" @submit.prevent="savePassword">
-          <div class="profile-field">
+          <div v-if="hasEmailPassword" class="profile-field">
             <label for="sec-current">Current password</label>
             <input id="sec-current" v-model="currentPassword" type="password" autocomplete="current-password" />
           </div>
           <div class="profile-field">
-            <label for="sec-new">New password</label>
-            <input id="sec-new" v-model="newPassword" type="password" autocomplete="new-password" />
+            <label for="sec-new">{{ hasEmailPassword ? 'New password' : 'Password' }}</label>
+            <input id="sec-new" v-model="newPassword" type="password" autocomplete="new-password" placeholder="At least 8 characters" />
           </div>
           <div class="profile-field">
-            <label for="sec-confirm">Confirm new password</label>
+            <label for="sec-confirm">{{ hasEmailPassword ? 'Confirm new password' : 'Confirm password' }}</label>
             <input id="sec-confirm" v-model="confirmNewPassword" type="password" autocomplete="new-password" />
           </div>
           <p v-if="passwordError" class="profile-error" role="alert">{{ passwordError }}</p>
           <p v-else-if="passwordSaved" class="profile-ok" role="status">
-            <Icon name="CheckCircle2" :size="14" /> Password updated.
+            <Icon name="CheckCircle2" :size="14" /> {{ hasEmailPassword ? 'Password updated.' : 'Password set — you can now sign in with email and password too.' }}
           </p>
           <div class="profile-save-row">
-            <button type="submit" class="button profile-save">
-              <Icon name="ShieldCheck" :size="15" /> Update password
+            <button type="submit" class="button profile-save" :disabled="passwordSaving">
+              <Icon name="ShieldCheck" :size="15" /> {{ passwordSaving ? 'Saving…' : (hasEmailPassword ? 'Update password' : 'Set password') }}
             </button>
           </div>
           <p class="profile-security-note">
