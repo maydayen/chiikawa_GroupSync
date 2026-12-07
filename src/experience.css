@@ -410,6 +410,29 @@ input,textarea,select{transition:box-shadow .18s var(--ease),border-color .18s v
   border-left-width: 2.5px;
 }
 
+/* ===== Team tasks expandable member filter (My Calendars sidebar) ===== */
+.calendar-filter.team-tasks-row { margin-bottom: 6px; }
+.calendar-filter-main { display: flex; align-items: center; gap: 9px; min-width: 0; flex: 1; cursor: pointer; }
+.team-tasks-toggle { display: flex; align-items: center; justify-content: space-between; gap: 6px; min-width: 0; flex: 1; cursor: pointer; user-select: none; }
+.team-tasks-toggle>span:first-child { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: inline-flex; align-items: center; gap: 6px; }
+.member-count-pill { font-style: normal; font-size: .6rem; font-weight: 700; color: var(--task-ink); background: var(--task-soft); border-radius: 999px; padding: 1px 6px; line-height: 1.4; }
+.team-tasks-toggle .chevron { color: #87959f; transition: transform .18s var(--ease); flex-shrink: 0; }
+.calendar-filter.team-tasks-row.is-open .chevron { transform: rotate(180deg); }
+.task-member-list { display: grid; gap: 2px; margin: 2px 0 10px 23px; padding-left: 9px; border-left: 2px solid rgba(125, 166, 240, 0.35); animation: taskMemberReveal .16s var(--ease); }
+@keyframes taskMemberReveal { from { opacity: 0; transform: translateY(-3px); } to { opacity: 1; transform: translateY(0); } }
+.task-member-row { display: flex; align-items: center; gap: 7px; border: 0; background: none; padding: 5px 6px; border-radius: 7px; font-size: .72rem; color: #576a78; text-align: left; cursor: pointer; min-width: 0; }
+.task-member-row:hover { background: rgba(125, 166, 240, 0.12); }
+.task-member-row.selected { color: var(--task-ink); font-weight: 600; }
+.task-member-check { width: 14px; height: 14px; border-radius: 4px; border: 1.5px solid #b9c6d8; display: grid; place-items: center; color: #fff; flex-shrink: 0; background: #fff; transition: background .12s ease, border-color .12s ease; }
+.task-member-check.on { background: var(--task-accent); border-color: var(--task-accent); }
+.task-member-row .avatar { width: 20px; height: 20px; font-size: .55rem; flex-shrink: 0; }
+.task-member-name { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: 1; display: inline-flex; align-items: center; gap: 4px; }
+.task-member-name .me-badge { font-style: normal; font-size: .62rem; color: #8795a3; font-weight: 500; }
+.task-member-swatch { width: 10px; height: 10px; border-radius: 3px; flex-shrink: 0; border: 1px solid rgba(22, 32, 56, 0.12); }
+.task-member-actions { display: flex; gap: 4px; margin-top: 5px; flex-wrap: wrap; }
+.task-member-actions button { border: 0; background: none; font-size: .64rem; font-weight: 600; color: #6b86ab; padding: 3px 7px; border-radius: 999px; cursor: pointer; }
+.task-member-actions button:hover { background: rgba(125, 166, 240, 0.16); color: var(--task-ink); }
+
 /* Member initial pill on task blocks */
 .event-meta-row {
   display: flex;

@@ -3253,6 +3253,20 @@ html[data-workspace-theme="midnight-aurora"] select option {
   color: #D2DCF0;
 }
 
+/* Team tasks expandable member filter (dark theme) */
+.workspace-shell[data-theme="midnight-aurora"] .team-tasks-toggle .chevron { color: #8FA2C4; }
+.workspace-shell[data-theme="midnight-aurora"] .member-count-pill { background: rgba(125, 166, 240, 0.18); color: #A9C5FA; }
+.workspace-shell[data-theme="midnight-aurora"] .task-member-list { border-left-color: rgba(125, 166, 240, 0.28); }
+.workspace-shell[data-theme="midnight-aurora"] .task-member-row { color: #B8C5DC; }
+.workspace-shell[data-theme="midnight-aurora"] .task-member-row:hover { background: rgba(125, 166, 240, 0.14); }
+.workspace-shell[data-theme="midnight-aurora"] .task-member-row.selected { color: #E2ECFC; }
+.workspace-shell[data-theme="midnight-aurora"] .task-member-check { background: transparent; border-color: #4B608C; }
+.workspace-shell[data-theme="midnight-aurora"] .task-member-check.on { background: var(--dm-accent, #7FA7F0); border-color: var(--dm-accent, #7FA7F0); color: #0C1428; }
+.workspace-shell[data-theme="midnight-aurora"] .task-member-name .me-badge { color: #8FA2C4; }
+.workspace-shell[data-theme="midnight-aurora"] .task-member-swatch { border-color: rgba(255, 255, 255, 0.18); }
+.workspace-shell[data-theme="midnight-aurora"] .task-member-actions button { color: #8FA2C4; }
+.workspace-shell[data-theme="midnight-aurora"] .task-member-actions button:hover { background: rgba(125, 166, 240, 0.18); color: #C9D9F6; }
+
 .workspace-shell[data-theme="midnight-aurora"] .mini-month button.other {
   color: #6B7B99;
 }

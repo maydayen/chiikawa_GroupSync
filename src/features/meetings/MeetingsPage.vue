@@ -55,6 +55,103 @@ const deepLinkTaskSession=typeof route.query.taskSession==='string'?route.query.
 if(deepLinkTaskSession&&!filters.value.includes('team-tasks'))filters.value.push('team-tasks')
 if(deepLinkTaskSession&&mode.value!=='Day'&&queryDate&&isDateOnly(queryDate))mode.value='Day'
 watch(()=>project.today,(day,previous)=>{if(selected.value===previous)selected.value=day})
+
+/* ===== Team tasks per-member display filter (local display preference) =====
+   Purely visual: hiding a member's sessions never mutates calendar_events. */
+const MEMBER_FILTER_KEY='synkita:calendar-member-filters'
+function readMemberFilterPrefs(){
+ if(typeof window==='undefined'||!window.localStorage)return {expandedByProject:{},selectedByProject:{}}
+ try{
+  const raw=window.localStorage.getItem(MEMBER_FILTER_KEY)
+  const parsed=raw?JSON.parse(raw):null
+  return parsed&&typeof parsed==='object'?parsed:{expandedByProject:{},selectedByProject:{}}
+ }catch{return {expandedByProject:{},selectedByProject:{}}}
+}
+const memberFilterPrefs=readMemberFilterPrefs()
+function writeMemberFilterPrefs(){
+ if(typeof window==='undefined'||!window.localStorage)return
+ try{window.localStorage.setItem(MEMBER_FILTER_KEY,JSON.stringify(memberFilterPrefs))}catch{/* quota issues are non-fatal */}
+}
+// Per-project state so switching workspaces loads that project's own member list.
+const taskMembersExpanded=ref(Boolean(memberFilterPrefs.expandedByProject?.[project.selected]))
+const selectedTaskMemberIds=ref(new Set(Array.isArray(memberFilterPrefs.selectedByProject?.[project.selected])?memberFilterPrefs.selectedByProject[project.selected].map(String):[]))
+watch(()=>project.selected,()=>{
+ taskMembersExpanded.value=Boolean(memberFilterPrefs.expandedByProject?.[project.selected])
+ const stored=memberFilterPrefs.selectedByProject?.[project.selected]
+ selectedTaskMemberIds.value=new Set(Array.isArray(stored)?stored.map(String):[])
+},{immediate:true})
+watch([taskMembersExpanded,selectedTaskMemberIds],()=>{
+ if(!memberFilterPrefs.expandedByProject)memberFilterPrefs.expandedByProject={}
+ if(!memberFilterPrefs.selectedByProject)memberFilterPrefs.selectedByProject={}
+ memberFilterPrefs.expandedByProject[project.selected]=taskMembersExpanded.value
+ memberFilterPrefs.selectedByProject[project.selected]=[...selectedTaskMemberIds.value]
+ writeMemberFilterPrefs()
+})
+// Stable member identity: prefer the Supabase member UUID, fall back to the name.
+function taskMemberId(m){return String(m?.id||m?.name||'')}
+const taskMembers=computed(()=>project.members)
+const selectedTaskMembersCount=computed(()=>taskMembers.value.filter(m=>selectedTaskMemberIds.value.has(taskMemberId(m))).length)
+// Parent checkbox state: all checked, none, or indeterminate (some).
+const taskMembersCheckState=computed(()=>{
+ if(!taskMembers.value.length)return 'none'
+ if(selectedTaskMembersCount.value===0)return 'none'
+ return selectedTaskMembersCount.value===taskMembers.value.length?'all':'some'
+})
+function toggleAllTaskMembers(){
+ if(taskMembersCheckState.value==='all')selectedTaskMemberIds.value=new Set()
+ else selectedTaskMemberIds.value=new Set(taskMembers.value.map(taskMemberId))
+}
+function toggleTaskMember(m){
+ const id=taskMemberId(m)
+ const next=new Set(selectedTaskMemberIds.value)
+ if(next.has(id))next.delete(id);else next.add(id)
+ selectedTaskMemberIds.value=next
+}
+function selectOnlyMe(){
+ const me=taskMembers.value.find(m=>m.id&&m.id===auth.user?.id)||taskMembers.value.find(m=>m.name===currentUserName.value)
+ selectedTaskMemberIds.value=new Set(me?[taskMemberId(me)]:[])
+}
+function clearTaskMemberSelection(){selectedTaskMemberIds.value=new Set()}
+// Parent checkbox = category on/off (independent of which members are picked);
+// the chevron expands/collapses the member list without resetting selection.
+function toggleTeamTasksCategory(){
+ const i=filters.value.indexOf('team-tasks')
+ if(i>=0)filters.value.splice(i,1);else filters.value.push('team-tasks')
+}
+function toggleTaskMembersExpanded(){taskMembersExpanded.value=!taskMembersExpanded.value}
+// First visit for a project (no stored preference yet): default to showing
+// every member's sessions. An explicit "Clear" (stored as an empty list) is
+// respected and never silently refilled.
+function ensureDefaultMemberSelection(){
+ if(Array.isArray(memberFilterPrefs.selectedByProject?.[project.selected]))return
+ if(!filters.value.includes('team-tasks'))return
+ if(selectedTaskMemberIds.value.size||!taskMembers.value.length)return
+ selectedTaskMemberIds.value=new Set(taskMembers.value.map(taskMemberId))
+}
+watch([taskMembers,()=>filters.value.includes('team-tasks')],()=>{ensureDefaultMemberSelection()},{immediate:true})
+// Task Distribution "View in Schedule" must always land on visible sessions:
+// if the user's stored preference hides everyone, select all once members load.
+if(deepLinkTaskSession){
+ const stopDeepLinkWatch=watch(taskMembers,(list)=>{
+  if(list.length&&selectedTaskMemberIds.value.size===0){
+   selectedTaskMemberIds.value=new Set(list.map(taskMemberId))
+  }
+  stopDeepLinkWatch()
+ },{immediate:true})
+}
+function isTaskMemberMe(m){
+ if(m.id&&auth.user?.id)return String(m.id)===String(auth.user.id)
+ if(m.email&&auth.user?.email)return m.email.toLowerCase()===auth.user.email.toLowerCase()
+ return m.name===currentUserName.value
+}
+// Does this task belong to one of the selected members? Matched by stable
+// member ID first, with the assignee name as the fallback identity.
+function taskAssigneeMatchesSelection(t){
+ if(!selectedTaskMemberIds.value.size)return false
+ const assignee=resolveTaskAssignee(t,project.members)
+ const keys=[String(t.assigneeId||assignee.id||''),String(t.owner||assignee.name||'')].filter(Boolean)
+ return keys.some(k=>selectedTaskMemberIds.value.has(k))
+}
 // "Personal" calendar label shows the signed-in user's name (e.g. "Jun wei (Me)").
 // The internal key stays 'personal' so DB rows and filter logic are untouched.
 const personalCalendarLabel=computed(()=>`${currentUserName.value} (Me)`)
@@ -291,17 +388,17 @@ function isPersonalVisible(e){
  if(!auth.user?.id&&owner==='you')return true
  return Boolean(me&&owner===me)
 }
-function isTaskMine(e){
- const lid=e.id?taskIdByEventId.value[e.id]:''
- const task=findTaskForEvent(e,project.projectTasks,lid)
- if(task)return isTaskAssignedToUser(task,currentUserIdentity.value,project.members)
- const fallbackOwner=String(e.owner||aiBlockOwner(e)||'').trim()
- return isTaskAssignedToUser({owner:fallbackOwner,assigneeId:e.assigneeId||''},currentUserIdentity.value,project.members)
-}
 function isTaskVisible(e){
- const showMine=filters.value.includes('personal')&&isTaskMine(e)
- const showAll=filters.value.includes('team-tasks')
- return showMine||showAll
+ // Team tasks filter (member-scoped): show work sessions assigned to any of
+ // the currently selected project members.
+ if(filters.value.includes('team-tasks')){
+  const lid=e.id?taskIdByEventId.value[e.id]:''
+  const task=findTaskForEvent(e,project.projectTasks,lid)
+  if(task)return taskAssigneeMatchesSelection(task)
+  const fallbackOwner=String(e.owner||aiBlockOwner(e)||'').trim()
+  return taskAssigneeMatchesSelection({owner:fallbackOwner,assigneeId:e.assigneeId||''})
+ }
+ return false
 }
 // Timeframe: 'day' (7AM–9PM) or 'full' (12AM–12AM); persisted in localStorage
 const TIMEFRAME_KEY='synkita-timeframe'
@@ -415,11 +512,13 @@ const events=computed(()=>resolvedCalendarState.value.persisted)
 function isTaskAssignedToCurrentUser(t){
  return isTaskAssignedToUser(t,currentUserIdentity.value,project.members)
 }
-// Should this task block be visible? Team tasks filter shows all; the
-// Personal (Me) filter includes only tasks assigned to the current user.
+// Should this task block be visible? The Team tasks filter shows sessions
+// assigned to the selected members; the Personal (Me) filter shows the
+// current user's sessions. The two categories stay independent, so both
+// together must never render the same session twice (dedupeBlocks handles it).
 function isTaskBlockVisible(t){
- return filters.value.includes('team-tasks')||
-  (filters.value.includes('personal')&&isTaskAssignedToCurrentUser(t))
+ if(filters.value.includes('team-tasks'))return taskAssigneeMatchesSelection(t)
+ return filters.value.includes('personal')&&isTaskAssignedToCurrentUser(t)
 }
 const taskCalendarBlocks=computed(()=>{
  if(!filters.value.includes('team-tasks')&&!filters.value.includes('personal'))return []
@@ -691,7 +790,28 @@ const viewOptions=[{value:'Day',label:'Day'},{value:'Week',label:'Week'},{value:
  <div class="page-heading calendar-heading"><div><p class="eyebrow">MAKE ROOM FOR GOOD WORK</p><h1>Schedule</h1><p>A little structure. Space for everything else.</p></div><div class="schedule-actions"><button class="button secondary" @click="drawer='availability'"><Icon name="Clock" :size="15"/>My Availability</button><button class="button primary" @click="openEvent()"><Icon name="Plus" :size="17"/>Schedule</button></div></div>
  <section class="calendar-shell">
   <aside class="calendar-sidebar" aria-label="Calendar navigation"><div class="mini-heading"><strong>{{monthTitle}}</strong><span><button class="icon-button" aria-label="Previous month" @click="monthNavigate(-1)">‹</button><button class="icon-button" aria-label="Next month" @click="monthNavigate(1)">›</button></span></div><div class="mini-month"><span v-for="day in weekdays">{{day[0]}}</span><button v-for="day in monthDays" :key="day" :class="{picked:day===selected,other:day.slice(0,7)!==selected.slice(0,7),today:day===project.today}" :aria-label="label(day,{weekday:'long',month:'long',day:'numeric',year:'numeric'})" :aria-pressed="day===selected" @click="selected=day">{{Number(day.slice(-2))}}</button></div>
-  <div class="calendar-filter-title">MY CALENDARS</div><label v-for="category in categories" class="calendar-filter"><input type="checkbox" v-model="filters" :value="category.id" :class="category.id"><span>{{category.label}}</span></label>
+  <div class="calendar-filter-title">MY CALENDARS</div>
+  <label v-for="category in categories.filter(c=>c.id!=='team-tasks')" :key="category.id" class="calendar-filter"><input type="checkbox" v-model="filters" :value="category.id" :class="category.id"><span>{{category.label}}</span></label>
+  <!-- Team tasks: expandable parent filter with per-member display toggles -->
+  <div class="calendar-filter team-tasks-row" :class="{'is-open':taskMembersExpanded}">
+   <label class="calendar-filter-main"><input type="checkbox" :class="'team-tasks'" :checked="taskMembersCheckState!=='none'" :indeterminate="taskMembersCheckState==='some'" :aria-label="`Team tasks — ${selectedTaskMembersCount}/${taskMembers.length} members shown`" @change="toggleTeamTasksCategory"><span class="team-tasks-toggle" @click.stop.prevent="toggleTaskMembersExpanded">
+    <span>Team tasks<em v-if="taskMembers.length" class="member-count-pill">{{selectedTaskMembersCount}}/{{taskMembers.length}}</em></span>
+    <Icon name="ChevronDown" :size="13" class="chevron"/>
+   </span></label>
+  </div>
+  <div v-show="taskMembersExpanded" class="task-member-list">
+   <button v-for="m in taskMembers" :key="m.id||m.name" type="button" class="task-member-row" :class="{selected:selectedTaskMemberIds.has(taskMemberId(m))}" :aria-pressed="selectedTaskMemberIds.has(taskMemberId(m))" :title="`${selectedTaskMemberIds.has(taskMemberId(m))?'Hide':'Show'} ${m.name}'s work sessions`" @click="toggleTaskMember(m)">
+    <span class="task-member-check" :class="{on:selectedTaskMemberIds.has(taskMemberId(m))}"><Icon v-if="selectedTaskMemberIds.has(taskMemberId(m))" name="Check" :size="11"/></span>
+    <span class="avatar" :style="{background:m.color}">{{m.initials}}</span>
+    <span class="task-member-name">{{m.name}}<em v-if="isTaskMemberMe(m)" class="me-badge">(Me)</em></span>
+    <i class="task-member-swatch" :style="{background:pastelTint(m.color)}" :aria-hidden="true"></i>
+   </button>
+   <div class="task-member-actions">
+    <button type="button" @click="toggleAllTaskMembers">Select all</button>
+    <button type="button" @click="selectOnlyMe">Only me</button>
+    <button type="button" @click="clearTaskMemberSelection">Clear</button>
+   </div>
+  </div>
   <template v-if="scheduleView==='team'">
   <div class="calendar-filter-title">TEAM MEMBERS</div>
   <label v-for="member in project.members" :key="member.id||member.name" class="calendar-filter">
