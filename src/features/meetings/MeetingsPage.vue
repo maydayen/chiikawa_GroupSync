@@ -31,10 +31,12 @@ import { useAuthStore } from '../../stores/auth.js'
 import MeetingProposalForm from './MeetingProposalForm.vue'
 import {
   buildLinkedTaskEventView,
+  computePlannedCompletionFromSessions,
   computeTaskSessionSummary,
   detectDuplicateTaskEvents,
   detectMemberScheduleConflicts,
   extractAiNoteOwner,
+  findEventsForTask,
   findTaskForEvent,
   isLinkedTaskEvent,
   isTaskAssignedToUser,
@@ -579,21 +581,53 @@ function startEventDrag(event,mode,pointerEvent){if(pointerEvent.pointerType==='
 function onEventDragMove(e){const d=drag.value;if(!d||e.pointerId!==d.pointerId)return;if(!d.moved&&Math.abs(e.clientX-d.originX)<DRAG_THRESHOLD&&Math.abs(e.clientY-d.originY)<DRAG_THRESHOLD)return;d.moved=true;const hi=gridEndHour.value*60;if(d.mode==='move'){const dy=e.clientY-d.originY;const dMin=Math.round(dy/GRID_ROW*60/SNAP_MIN)*SNAP_MIN;let idx=d.dateIndex;const dayEls=[...document.querySelectorAll('.calendar-day')];dayEls.forEach((el,i)=>{const r=el.getBoundingClientRect();if(e.clientX>=r.left&&e.clientX<=r.right)idx=i});const nd=days.value[Math.min(Math.max(idx,0),days.value.length-1)]||d.date;const sMin=Math.max(0,Math.min(1440-15,minutes(d.startStart)+dMin));const rawEndMin=sMin+d.durationMin;d.deltaMin=dMin;d.endDate=nd;d.endStart=fmt(sMin);d.endEnd=rawEndMin>=1440?fmt(rawEndMin%1440):fmt(rawEndMin)}else{const dy=e.clientY-d.originY;const dMin=Math.round(dy/GRID_ROW*60/SNAP_MIN)*SNAP_MIN;let eMin=Math.max(minutes(d.startStart)+30,Math.min(hi===1440?1439:hi,minutes(d.startEnd)+dMin));d.endEnd=fmt(eMin)}}
 function fmt(m){return String(Math.floor(m/60)).padStart(2,'0')+':'+String(m%60).padStart(2,'0')}
 let suppressClickUntil=0
+async function recalculateLinkedTaskPlan(task, { savedEvent = null, allowTitleSync = false } = {}) {
+ if (!task) return
+ const linked = findEventsForTask(task, calendar.events, project.selected, calendar.getLinkedEventId(project.selected, task.id), project.projectTasks)
+ const primary = linked[0] || savedEvent
+ if (primary && isValidSlotTime(primary.start)) task.startTime = primary.start
+ if (primary && isValidSlotTime(primary.end)) task.endTime = primary.end
+ const planned = computePlannedCompletionFromSessions(linked, {
+  officialDeadline: task.due,
+  fallbackTargetDate: task.revisedTargetDate || task.targetDate
+ })
+ const patch = {}
+ if (planned.latestSessionDate) {
+  if (task.revisedTargetDate) {
+   if (task.revisedTargetDate !== planned.latestSessionDate) {
+    task.revisedTargetDate = planned.latestSessionDate
+    patch.revisedTargetDate = planned.latestSessionDate
+   }
+  } else if (task.targetDate !== planned.latestSessionDate) {
+   task.targetDate = planned.latestSessionDate
+   patch.targetDate = planned.latestSessionDate
+  }
+ }
+ if (planned.exceedsOfficialDeadline) {
+  task.schedulingRisk = `Scheduled work sessions extend to ${planned.latestSessionDate}, past the official deadline (${task.due}).`
+ } else if (typeof task.schedulingRisk === 'string' && task.schedulingRisk.startsWith('Scheduled work sessions extend to ')) {
+  task.schedulingRisk = ''
+ }
+ if (allowTitleSync && savedEvent?.title && savedEvent.title.trim() && savedEvent.title.trim() !== task.title) {
+  patch.title = savedEvent.title.trim()
+  if (isValidSlotTime(savedEvent.start)) patch.startTime = savedEvent.start
+  if (isValidSlotTime(savedEvent.end)) patch.endTime = savedEvent.end
+ }
+ if (Object.keys(patch).length) {
+  await project.updateTask(task.id, patch, { syncCalendar: false, silent: true })
+ }
+}
 async function syncLinkedTaskAfterScheduleEdit(savedEvent,{allowTitleSync=false}={}){
  if(!savedEvent)return
  const lid=savedEvent.id?taskIdByEventId.value[savedEvent.id]:''
  const task=findTaskForEvent(savedEvent,project.projectTasks,lid)
  if(!task)return
  // Keep official task deadline (`task.due`) strictly intact when moving/resizing a working session!
- if(isValidSlotTime(savedEvent.start))task.startTime=savedEvent.start
- if(isValidSlotTime(savedEvent.end))task.endTime=savedEvent.end
- if(allowTitleSync&&savedEvent.title&&savedEvent.title.trim()&&savedEvent.title.trim()!==task.title){
-  await project.updateTask(task.id,{title:savedEvent.title.trim(),startTime:savedEvent.start,endTime:savedEvent.end},{syncCalendar:false,silent:true})
- }
+ await recalculateLinkedTaskPlan(task, { savedEvent, allowTitleSync })
 }
 async function onEventDragEnd(e){const d=drag.value;drag.value=null;window.removeEventListener('pointermove',onEventDragMove);window.removeEventListener('pointerup',onEventDragEnd);window.removeEventListener('pointercancel',onEventDragEnd);if(!d||e.type==='pointercancel')return;if(d.moved){suppressClickUntil=Date.now()+300;const patch={date:d.endDate,start:d.endStart,end:d.endEnd};if(patch.date===d.event.date&&patch.start===d.event.start&&patch.end===d.event.end)return;const lid=d.event.id?taskIdByEventId.value[d.event.id]:'';const linkedTask=isLinkedTaskEvent(d.event,lid)?findTaskForEvent(d.event,project.projectTasks,lid):null;const baseEvent=linkedTask?buildLinkedTaskEventView(d.event,linkedTask,project.members):d.event;const nextEvent=d.mode==='move'?moveEvent(baseEvent,patch.date,patch.start):{...baseEvent,...patch,endDate:patch.date,timeZone:preferredTimeZone()};const dragConflict=detectMemberScheduleConflicts({candidate:{date:nextEvent.date,start:nextEvent.start,end:nextEvent.end,title:baseEvent.title,owner:baseEvent.owner||currentUserName.value,assigneeId:baseEvent.assigneeId||'',sourceTaskId:linkedTask?String(linkedTask.id):'',officialDeadline:linkedTask?.due||''},projectEvents:calendar.events.filter(ev=>ev.project===project.selected),tasks:project.projectTasks,members:project.members,availabilityRows:availabilityStore.forProject(project.selected),excludeEventId:baseEvent.id||''});let saved;try{saved=await calendar.save(nextEvent)}catch(cause){project.notify(cause.message);return}await syncLinkedTaskAfterScheduleEdit(saved||nextEvent);selected.value=nextEvent.date;if(dragConflict.hasConflict){project.notify(`Moved session with schedule conflict: ${dragConflict.conflicts[0].message}`)}}}
 async function openEvent(event=null,date=selected.value,hour=9,endTime=null){event=event?.sourceEvent||event;error.value='';allowConflictOverride.value=false;if(event){const lid=event.id?taskIdByEventId.value[event.id]:'';const liveEvent=calendar.events.find(e=>e.id===event.id)||event;const task=isLinkedTaskEvent(liveEvent,lid)?findTaskForEvent(liveEvent,project.projectTasks,lid):null;draft.value=task?buildLinkedTaskEventView(liveEvent,task,project.members):(isLinkedTaskEvent(liveEvent,lid)?{...liveEvent,kind:'team-tasks'}:{...liveEvent})}else{draft.value={id:null,project:project.selected,title:'',date,start:typeof hour==='string'?hour:String(hour).padStart(2,'0')+':00',end:endTime||fmt(Math.min((typeof hour==='string'?minutes(hour):Number(hour)*60)+60,1439)),kind:eventMode.value==='propose'?'team':'personal',location:'',note:'',color:''}}syncAttendees(draft.value.kind);attendees.value=draft.value.id&&draft.value.kind==='team'&&attendees.value.length?attendees.value:(draft.value.kind==='team'?project.members.map(m=>m.name):[]);await nextTick();dialog.value.showModal()}
-async function save(){if(eventMode.value==='propose'&&!draft.value.id){await meetingsProposalSave();return}error.value=eventError(draft.value);if(error.value)return;const wasExisting=Boolean(draft.value.id);const normalizedDate=normalizeDateInput(draft.value.date);if(!normalizedDate){error.value='Choose a valid date (DD/MM/YYYY or YYYY-MM-DD).';return}draft.value.date=normalizedDate;const hardConflicts=draftScheduleConflict.value.conflicts.filter(c=>c.severity==='error');if(hardConflicts.length&&!allowConflictOverride.value){error.value=`Schedule conflict: ${hardConflicts[0].message} Adjust the time or tick "Save anyway" to override.`;return}const linkedTask=draftLinkedTask.value;const assignee=linkedTask?resolveTaskAssignee(linkedTask,project.members):null;const toSave={...draft.value,project:project.selected,createdBy:draft.value.createdBy||currentUserName.value,endDate:normalizeDateInput(draft.value.endDate)||normalizedDate,timeZone:preferredTimeZone(),...(linkedTask?{kind:'team-tasks',sourceTaskId:String(linkedTask.id),owner:assignee.name,assigneeId:assignee.id,note:syncTaskNoteAssignee(draft.value.note||'',assignee.name)}:{})};if(!toSave.status||toSave.status==='pending'&&toSave.kind!=='team')toSave.status='confirmed';if(toSave.kind==='team'){if(!wasExisting||!toSave.attendeeResponses){toSave.attendees=[...attendees.value];toSave.attendeeResponses=Object.fromEntries(attendees.value.map(n=>[n,n==='You'?'confirmed':'pending']));toSave.status='pending'}}else delete toSave.attendeeResponses;let saved;try{saved=await calendar.save(toSave)}catch(cause){error.value=cause.message;return}await syncLinkedTaskAfterScheduleEdit(saved||toSave,{allowTitleSync:true});draft.value={...(saved||toSave)};allowConflictOverride.value=false;scheduleView.value='events';selected.value=draft.value.date;dialog.value.close();await nextTick();if(draft.value.kind==='team'&&!wasExisting){const who=attendees.value.join(', ');project.pushNotification(`You scheduled '${draft.value.title}' for ${label(draft.value.date,{month:'short',day:'numeric'})}, ${draft.value.start}–${draft.value.end} — invited: ${who}.`);project.notify(`Meeting saved — all ${attendees.value.length} team members added and notified.`)}else project.notify(wasExisting?'Event updated.':'Event added.')}
+async function save(){if(eventMode.value==='propose'&&!draft.value.id){await meetingsProposalSave();return}error.value=eventError(draft.value);if(error.value)return;const wasExisting=Boolean(draft.value.id);const normalizedDate=normalizeDateInput(draft.value.date);if(!normalizedDate){error.value='Choose a valid date (DD/MM/YYYY or YYYY-MM-DD).';return}draft.value.date=normalizedDate;const hardConflicts=draftScheduleConflict.value.conflicts.filter(c=>c.severity==='error');if(hardConflicts.length&&!allowConflictOverride.value){error.value=`Schedule conflict: ${hardConflicts[0].message} Adjust the time or tick "Save anyway" to override.`;return}const linkedTask=draftLinkedTask.value;const assignee=linkedTask?resolveTaskAssignee(linkedTask,project.members):null;const toSave={...draft.value,project:project.selected,createdBy:draft.value.createdBy||currentUserName.value,endDate:normalizeDateInput(draft.value.endDate)||normalizedDate,timeZone:preferredTimeZone(),...(linkedTask?{kind:'team-tasks',sourceTaskId:String(linkedTask.id),owner:assignee.name,assigneeId:assignee.id,note:syncTaskNoteAssignee(draft.value.note||'',assignee.name)}:{})};if(!toSave.status||toSave.status==='pending'&&toSave.kind!=='team')toSave.status='confirmed';if(toSave.kind==='team'){if(!wasExisting||!toSave.attendeeResponses){toSave.attendees=[...attendees.value];toSave.attendeeResponses=Object.fromEntries(attendees.value.map(n=>[n,n==='You'?'confirmed':'pending']));toSave.status='pending'}}else delete toSave.attendeeResponses;let saved;try{saved=await calendar.save(toSave)}catch(cause){error.value=cause.message;return}const savedPastDeadline=Boolean(draftScheduleConflict.value.pastDeadline&&linkedTask?.due);await syncLinkedTaskAfterScheduleEdit(saved||toSave,{allowTitleSync:true});draft.value={...(saved||toSave)};allowConflictOverride.value=false;scheduleView.value='events';selected.value=draft.value.date;dialog.value.close();await nextTick();if(draft.value.kind==='team'&&!wasExisting){const who=attendees.value.join(', ');project.pushNotification(`You scheduled '${draft.value.title}' for ${label(draft.value.date,{month:'short',day:'numeric'})}, ${draft.value.start}–${draft.value.end} — invited: ${who}.`);project.notify(`Meeting saved — all ${attendees.value.length} team members added and notified.`)}else if(savedPastDeadline){project.notify(`Event saved — warning: scheduled after the official task deadline (${linkedTask.due}).`)}else project.notify(wasExisting?'Event updated.':'Event added.')}
 async function meetingsProposalSave(){if(!draft.value.title.trim()){error.value='Give the meeting a title.';return}if(draft.value.end<=draft.value.start){error.value='The end time must be after the start time.';return}
  const proposalDate=normalizeDateInput(draft.value.date)
  if(!proposalDate){error.value='Choose a valid date (DD/MM/YYYY or YYYY-MM-DD).';return}
@@ -622,7 +656,7 @@ async function onSlotApplied(){
  pulseTimer=setTimeout(()=>{timeRowPulsing.value=false},900)
 }
 onUnmounted(()=>{clearTimeout(pulseTimer);weekResizeObserver?.disconnect();weekResizeObserver=null;window.removeEventListener('resize',syncResponsiveMode)})
-function remove(){calendar.remove(draft.value.id);dialog.value.close();project.notify('Event removed from schedule.')}
+async function remove(){const linked=draftLinkedTask.value;await calendar.remove(draft.value.id);if(linked)await recalculateLinkedTaskPlan(linked);dialog.value.close();project.notify('Event removed from schedule.')}
 function syncRouteQueryFocus(){if(typeof route.query.date==='string'&&isDateOnly(route.query.date))selected.value=route.query.date;if(route.query.event){const linked=calendar.events.find(e=>e.id===route.query.event&&e.project===project.selected);if(linked)openEvent(linked)}}
 onMounted(()=>{syncRouteQueryFocus();window.addEventListener('resize',syncResponsiveMode);nextTick(()=>{measureDayColWidth();if(typeof ResizeObserver!=='undefined'&&weekBodyRef.value){weekResizeObserver=new ResizeObserver(measureDayColWidth);weekResizeObserver.observe(weekBodyRef.value)}})})
 onActivated(()=>{syncRouteQueryFocus();nextTick(measureDayColWidth)})

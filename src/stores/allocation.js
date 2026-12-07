@@ -143,7 +143,14 @@ export function suggestSlot({ due, effort, events = [], defaultStart = 540, now 
 export function suggestMissingAllocations(tasks = [], events = [], members = []) {
   const virtualEvents = [...events]
   for (const task of tasks) {
-    const existingSessions = taskSessions(task)
+    const officialDeadline = isDateOnly(task.officialDeadline)
+      ? task.officialDeadline
+      : (isDateOnly(task.due) ? task.due : '')
+
+    // Drop any stale AI sessions that exceed the official deadline before reusing
+    const existingSessions = taskSessions(task).filter(
+      (s) => !officialDeadline || s.date <= officialDeadline
+    )
     if (existingSessions.length && !clashesWithEvents(task, virtualEvents, members)) {
       for (const s of existingSessions) {
         virtualEvents.push({
@@ -168,7 +175,11 @@ export function suggestMissingAllocations(tasks = [], events = [], members = [])
     if (task.schedulingRisk || (typeof task.unscheduledHours === 'number' && task.unscheduledHours >= 0.5 && Array.isArray(task.suggestedSessions))) {
       continue
     }
-    const slotDate = task.allocatedDate || task.suggestedSessions?.[0]?.date || task.targetDate || task.due
+    const rawSlotDate = task.allocatedDate || task.suggestedSessions?.[0]?.date || task.targetDate || task.due
+    const slotDate = officialDeadline && isDateOnly(rawSlotDate) && rawSlotDate > officialDeadline
+      ? officialDeadline
+      : rawSlotDate
+    if (!isDateOnly(slotDate)) continue
     const memberEvents = virtualEvents.filter((e) => eventAppliesToTaskOwner(e, task, members))
     const slot = suggestSlot({ due: slotDate, effort: task.estimatedHours ?? task.effort, events: memberEvents })
     if (slot) {

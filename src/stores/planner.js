@@ -94,12 +94,14 @@ export function planTaskEvents({
   const current = zonedParts(now, timeZone)
 
   for (const [index, task] of tasks.entries()) {
-    const due = task.due || today
+    const due = task.officialDeadline || task.due || today
     const lookbackStart = shiftDay(due, -(MAX_LOOKBACK_DAYS - 1))
     const startDay = lookbackStart < today ? today : lookbackStart
-    // Overdue tasks (due before today) still get blocks starting today;
-    // future tasks never schedule past their official deadline.
-    const endDay = due < startDay ? startDay : due
+    // Never silently schedule AI work sessions after the official deadline.
+    // If the deadline has already passed (due < startDay), skip auto-scheduling
+    // so the task is surfaced as at-risk rather than placed past its deadline.
+    if (due < startDay) continue
+    const endDay = due
 
     const totalRequiredMinutes = Math.round(effortHours(task.estimatedHours ?? task.effort) * 60)
     const alreadyScheduled = task?.id

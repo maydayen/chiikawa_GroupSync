@@ -731,10 +731,11 @@ export function validateAndRepairPlan({
     }
 
     const validProposed = []
+    let acceptedProposedMins = 0
     for (const sess of task.suggestedSessions) {
       const sDate = parseFlexibleDate(sess?.date) || task.targetDate || ''
       const sStart = parseMinutes(sess?.start)
-      const sEnd = parseMinutes(sess?.end)
+      let sEnd = parseMinutes(sess?.end)
       if (!isDateOnly(sDate) || sStart === null || sEnd === null || sEnd <= sStart) continue
 
       if (sDate < windowStart || sDate > task.officialDeadline) {
@@ -745,6 +746,17 @@ export function validateAndRepairPlan({
           message: `Removed out-of-window AI session (${sDate} ${sess.start}-${sess.end}) outside ${windowStart}..${task.officialDeadline} for ${member.name}.`
         })
         continue
+      }
+
+      // Cap AI-suggested sessions so total scheduled duration matches estimated effort
+      const remainingBudget = requiredMinutes - acceptedProposedMins
+      if (remainingBudget < 30) {
+        adjustments.push(`Removed excess AI session (${sDate} ${sess.start}-${sess.end}) for "${task.title}" to match ${task.estimatedHours}h estimated effort.`)
+        continue
+      }
+      if ((sEnd - sStart) > remainingBudget + 15) {
+        sEnd = sStart + remainingBudget
+        adjustments.push(`Trimmed AI session on ${sDate} for "${task.title}" to ${formatMinutes(sStart)}-${formatMinutes(sEnd)} to match ${task.estimatedHours}h estimated effort.`)
       }
 
       const busyClash = memberBusy.some((b) =>
@@ -793,18 +805,20 @@ export function validateAndRepairPlan({
       }
 
       validProposed.push({ date: sDate, start: formatMinutes(sStart), end: formatMinutes(sEnd) })
+      acceptedProposedMins += (sEnd - sStart)
       if (!occupiedByMemberDay.has(dayKey)) occupiedByMemberDay.set(dayKey, [])
       occupiedByMemberDay.get(dayKey).push([sStart, sEnd])
       dailyHoursByMemberDay.set(dayKey, (dailyHoursByMemberDay.get(dayKey) || 0) + (sEnd - sStart) / 60)
     }
 
-    // Complete any remaining unscheduled minutes deterministically (fixes partial AI session blindspot!)
+    // Complete any remaining unscheduled minutes deterministically (strictly on or before officialDeadline!)
     let scheduledMins = validProposed.reduce((sum, s) => sum + sessionDurationMinutes(s), 0)
     let remainingMins = Math.max(0, requiredMinutes - scheduledMins)
     const combinedSessions = [...validProposed]
 
-    if (remainingMins >= 30) {
-      const targetEnd = task.targetDate >= windowStart ? task.targetDate : windowStart
+    if (remainingMins >= 30 && windowStart <= task.officialDeadline) {
+      const clampedTarget = task.targetDate <= task.officialDeadline ? task.targetDate : task.officialDeadline
+      const targetEnd = clampedTarget >= windowStart ? clampedTarget : windowStart
       const scheduled = findFeasibleWorkingSessions({
         requiredMinutes: remainingMins,
         member,
@@ -844,9 +858,25 @@ export function validateAndRepairPlan({
     task.scheduledHours = round1(totalSchedMins / 60)
     task.unscheduledHours = round1(Math.max(0, task.estimatedHours - task.scheduledHours))
 
+    // Keep planned completion (`targetDate`) aligned when sessions spill closer
+    // to the deadline, and ensure it never exceeds the official deadline.
+    if (combinedSessions.length) {
+      const latestSessionDate = combinedSessions[combinedSessions.length - 1].date
+      if (
+        isDateOnly(latestSessionDate) &&
+        latestSessionDate <= task.officialDeadline &&
+        (!isDateOnly(task.targetDate) || latestSessionDate > task.targetDate)
+      ) {
+        task.targetDate = latestSessionDate
+      }
+    }
+    if (isDateOnly(task.targetDate) && isDateOnly(task.officialDeadline) && task.targetDate > task.officialDeadline) {
+      task.targetDate = task.officialDeadline
+    }
+
     if (remainingMins >= 30 || task.unscheduledHours >= 0.5) {
       const hrsLeft = task.unscheduledHours >= 0.5 ? task.unscheduledHours : round1(remainingMins / 60)
-      const msg = `${member.name} lacks ${hrsLeft}h of feasible working slots for "${task.title}" before ${task.officialDeadline}.`
+      const msg = `${member.name} lacks ${hrsLeft}h of feasible working slots for "${task.title}" before ${task.officialDeadline}. Consider reassigning, freeing availability before the deadline, or adjusting scope.`
       warnings.push({
         code: 'INSUFFICIENT_WORKING_HOURS',
         taskId: task.id,

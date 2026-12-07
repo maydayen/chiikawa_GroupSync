@@ -185,12 +185,45 @@ const validationBannerMeta = computed(() => {
 })
 
 function markTaskEdited(task) {
-  if (task) task.editedByUser = true
+  if (task) {
+    task.editedByUser = true
+    const officialDue = isDateOnly(task.due) ? task.due : (isDateOnly(task.officialDeadline) ? task.officialDeadline : '')
+    if (officialDue) {
+      task.officialDeadline = officialDue
+      if (isDateOnly(task.targetDate) && task.targetDate > officialDue) {
+        task.targetDate = officialDue
+      }
+    }
+    if (hasValidAllocation(task) && Array.isArray(task.suggestedSessions) && task.suggestedSessions.length) {
+      const slotDate = task.allocatedDate || task.suggestedSessions[0].date || task.targetDate || officialDue
+      task.suggestedSessions[0] = {
+        ...task.suggestedSessions[0],
+        date: slotDate,
+        start: task.allocatedStart,
+        end: task.allocatedEnd
+      }
+    }
+    const sched = taskScheduledHours(task)
+    const est = taskEstimatedHours(task)
+    task.scheduledHours = sched
+    task.unscheduledHours = Math.round(Math.max(0, est - sched) * 10) / 10
+    const latestSession = Array.isArray(task.suggestedSessions) && task.suggestedSessions.length
+      ? [...task.suggestedSessions].map((sess) => sess?.date).filter(isDateOnly).sort().pop() || ''
+      : (isDateOnly(task.allocatedDate) ? task.allocatedDate : '')
+    if (latestSession && officialDue && latestSession > officialDue) {
+      task.schedulingRisk = `Scheduled work session (${latestSession}) is after the official deadline (${officialDue}).`
+    } else if (typeof task.schedulingRisk === 'string' && task.schedulingRisk.startsWith('Scheduled work session (')) {
+      task.schedulingRisk = ''
+    }
+  }
   s.persistProjectAnalysisContext(s.selected)
 }
 
 function taskClashes(task) {
-  return clashesWithEvents(task, projectCalendarEvents.value)
+  const officialDue = isDateOnly(task?.officialDeadline) ? task.officialDeadline : (isDateOnly(task?.due) ? task.due : '')
+  const hasPastDeadlineSession = officialDue && Array.isArray(task?.suggestedSessions)
+    && task.suggestedSessions.some((sess) => isDateOnly(sess?.date) && sess.date > officialDue)
+  return Boolean(hasPastDeadlineSession || clashesWithEvents(task, projectCalendarEvents.value, s.members))
 }
 function slotLabel(task) {
   if (!hasValidAllocation(task)) return ''
