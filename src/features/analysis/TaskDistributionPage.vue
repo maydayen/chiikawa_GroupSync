@@ -38,6 +38,7 @@ import {
   taskUnscheduledHours
 } from '../../stores/allocation.js'
 import Icon from '../../components/Icon.vue'
+import ModalDropdown from '../../components/ModalDropdown.vue'
 import Otter from '../../components/Otter.vue'
 import AppSelect from '../../components/AppSelect.vue'
 import { useThemeStore } from '../../stores/theme.js'
@@ -507,7 +508,7 @@ function onGlobalKeydown(e) {
   if (e.key === 'Escape') {
     closeMenus()
     closeStatusMenu()
-    closeModalMenus()
+    cancelDeleteTask()
     cancelDeleteTask()
   }
 }
@@ -555,29 +556,20 @@ const PRIORITY_OPTIONS = [
   { value: 'Medium', label: 'Medium', dot: '#f59e0b' },
   { value: 'Low', label: 'Low', dot: '#10b981' }
 ]
-// Which modal dropdown is open: 'priority' | 'assignee' | null
-const openModalMenu = ref(null)
-const modalPriorityRef = ref(null)
-const modalAssigneeRef = ref(null)
-function toggleModalMenu(which) {
-  openModalMenu.value = openModalMenu.value === which ? null : which
-}
-function closeModalMenus() {
-  openModalMenu.value = null
-}
-function onModalPointerDown(e) {
-  if (!openModalMenu.value) return
-  const prioEl = modalPriorityRef.value
-  const asgEl = modalAssigneeRef.value
-  if (prioEl?.contains(e.target) || asgEl?.contains(e.target)) return
-  closeModalMenus()
-}
-onMounted(() => {
-  document.addEventListener('pointerdown', onModalPointerDown)
-})
-onUnmounted(() => {
-  document.removeEventListener('pointerdown', onModalPointerDown)
-})
+// The Assignee/Priority dropdowns are ModalDropdown components now: each
+// manages its own open state and outside-click handling internally.
+// Option lists for the teleported ModalDropdown fields.
+const priorityDropdownOptions = PRIORITY_OPTIONS.map(p => ({ value: p.value, label: p.label, icon: 'Flag' }))
+const assigneeDropdownOptions = computed(() => [
+  { value: '', label: 'Unassigned', icon: 'User' },
+  ...s.teamWithInvites.map(m => ({
+    value: m.name,
+    label: m.name,
+    initials: m.initials,
+    color: m.color,
+    meBadge: m.name === myMemberName.value
+  }))
+])
 
 /* ===== Time slot conflict checking for the Edit Task modal ===== */
 // Find the calendar event linked to a task (its current scheduled time slot)
@@ -1321,8 +1313,8 @@ function editFromDetail() {
 const taskPendingDelete = ref(null)
 function requestDeleteTask(task) {
   if (!task) return
-  closeModalMenus()
-  taskPendingDelete.value = {
+  taskPendingDelete
+.value = {
     id: task.id,
     code: getTaskCode(task),
     title: task.title
@@ -2279,40 +2271,20 @@ function deleteTaskById(id) {
               <div class="task-detail-edit-grid">
                 <label class="cu-inline-field modal-dd-field">
                   <span>Priority</span>
-                  <div ref="modalPriorityRef" class="modal-dd" :class="{ open: openModalMenu === 'priority' }">
-                    <button
-                      type="button"
-                      class="modal-dd-trigger"
-                      aria-haspopup="listbox"
-                      :aria-expanded="openModalMenu === 'priority'"
-                      aria-label="Priority"
-                      @click.stop="toggleModalMenu('priority')"
-                    >
+                  <ModalDropdown
+                    v-model="editDraft.priority"
+                    :options="priorityDropdownOptions"
+                    aria-label="Priority"
+                    placeholder="Select priority..."
+                    :menu-max-height="180"
+                  >
+                    <template #trigger="{ selected }">
                       <span class="modal-dd-value modal-dd-value-dot">
-                        <i class="status-menu-dot" :style="{ background: (PRIORITY_OPTIONS.find(o => o.value === editDraft.priority) || PRIORITY_OPTIONS[1]).dot }" aria-hidden="true"></i>
-                        {{ editDraft.priority || 'Select priority...' }}
+                        <i class="status-menu-dot" :style="{ background: (PRIORITY_OPTIONS.find(o => o.value === (selected?.value || editDraft.priority)) || PRIORITY_OPTIONS[1]).dot }" aria-hidden="true"></i>
+                        {{ selected?.label || editDraft.priority || 'Select priority...' }}
                       </span>
-                      <Icon name="ChevronDown" :size="15" class="modal-dd-chevron" />
-                    </button>
-                    <div v-if="openModalMenu === 'priority'" class="modal-dd-menu" role="listbox" aria-label="Priority options">
-                      <button
-                        v-for="opt in PRIORITY_OPTIONS"
-                        :key="opt.value"
-                        type="button"
-                        role="option"
-                        class="modal-dd-item"
-                        :class="{ selected: editDraft.priority === opt.value }"
-                        :aria-selected="editDraft.priority === opt.value"
-                        @click.stop="editDraft.priority = opt.value; closeModalMenus()"
-                      >
-                        <span class="modal-dd-item-main">
-                          <i class="status-menu-dot" :style="{ background: opt.dot }" aria-hidden="true"></i>
-                          {{ opt.label }}
-                        </span>
-                        <Icon v-if="editDraft.priority === opt.value" name="Check" :size="14" class="modal-dd-check" />
-                      </button>
-                    </div>
-                  </div>
+                    </template>
+                  </ModalDropdown>
                 </label>
 
                 <label class="cu-inline-field">
@@ -2351,56 +2323,21 @@ function deleteTaskById(id) {
               <div class="task-detail-edit-grid">
                 <label class="cu-inline-field modal-dd-field">
                   <span>Assignee</span>
-                  <div ref="modalAssigneeRef" class="modal-dd" :class="{ open: openModalMenu === 'assignee' }">
-                    <button
-                      type="button"
-                      class="modal-dd-trigger"
-                      aria-haspopup="listbox"
-                      :aria-expanded="openModalMenu === 'assignee'"
-                      aria-label="Assignee"
-                      @click.stop="toggleModalMenu('assignee')"
-                    >
-                      <span v-if="editDraft.owner" class="modal-dd-value modal-dd-value-member">
-                        <span class="modal-dd-avatar" :style="{ background: getMember(editDraft.owner).color }">{{ getMember(editDraft.owner).initials }}</span>
-                        {{ editDraft.owner }}<em v-if="editDraft.owner === myMemberName" class="modal-dd-me-badge">(Me)</em>
+<ModalDropdown
+                    v-model="editDraft.owner"
+                    :options="assigneeDropdownOptions"
+                    aria-label="Assignee"
+                    placeholder="Select assignee..."
+                    :menu-max-height="220"
+                  >
+                    <template #trigger="{ selected }">
+                      <span v-if="selected && selected.value" class="modal-dd-value modal-dd-value-member">
+                        <span class="modal-dd-avatar" :style="{ background: selected.color }">{{ selected.initials }}</span>
+                        {{ selected.label }}<em v-if="selected.meBadge" class="modal-dd-me-badge">(Me)</em>
                       </span>
                       <span v-else class="modal-dd-placeholder">Select assignee...</span>
-                      <Icon name="ChevronDown" :size="15" class="modal-dd-chevron" />
-                    </button>
-                    <div v-if="openModalMenu === 'assignee'" class="modal-dd-menu" role="listbox" aria-label="Assignee options">
-                      <button
-                        type="button"
-                        role="option"
-                        class="modal-dd-item"
-                        :class="{ selected: !editDraft.owner }"
-                        :aria-selected="!editDraft.owner"
-                        @click.stop="editDraft.owner = ''; closeModalMenus()"
-                      >
-                        <span class="modal-dd-item-main">
-                          <Icon name="User" :size="14" class="modal-dd-option-icon" />
-                          Unassigned
-                        </span>
-                        <Icon v-if="!editDraft.owner" name="Check" :size="14" class="modal-dd-check" />
-                      </button>
-                      <button
-                        v-for="m in s.teamWithInvites"
-                        :key="m.email || m.name"
-                        type="button"
-                        role="option"
-                        class="modal-dd-item"
-                        :class="{ selected: editDraft.owner === m.name }"
-                        :aria-selected="editDraft.owner === m.name"
-                        @click.stop="editDraft.owner = m.name; closeModalMenus()"
-                      >
-                        <span class="modal-dd-item-main">
-                          <span class="modal-dd-avatar" :style="{ background: m.color }">{{ m.initials }}</span>
-                          {{ m.name }}<em v-if="m.name === myMemberName" class="modal-dd-me-badge">(Me)</em>
-                        </span>
-                        <Icon v-if="editDraft.owner === m.name" name="Check" :size="14" class="modal-dd-check" />
-                      </button>
-                    </div>
-                  </div>
-                </label>
+                    </template>
+                  </ModalDropdown>                </label>
 
                 <label class="cu-inline-field">
                   <span>Tag</span>
@@ -2544,41 +2481,20 @@ function deleteTaskById(id) {
               <div class="task-detail-edit-grid">
                 <label class="cu-inline-field modal-dd-field">
                   <span>Priority</span>
-                  <div ref="modalPriorityRef" class="modal-dd" :class="{ open: openModalMenu === 'priority' }">
-                    <button
-                      type="button"
-                      class="modal-dd-trigger"
-                      aria-haspopup="listbox"
-                      :aria-expanded="openModalMenu === 'priority'"
-                      aria-label="Priority"
-                      @click.stop="toggleModalMenu('priority')"
-                    >
+ <ModalDropdown
+                    v-model="editDraft.priority"
+                    :options="priorityDropdownOptions"
+                    aria-label="Priority"
+                    placeholder="Select priority..."
+                    :menu-max-height="180"
+                  >
+                    <template #trigger="{ selected }">
                       <span class="modal-dd-value modal-dd-value-dot">
-                        <i class="status-menu-dot" :style="{ background: (PRIORITY_OPTIONS.find(o => o.value === editDraft.priority) || PRIORITY_OPTIONS[1]).dot }" aria-hidden="true"></i>
-                        {{ editDraft.priority || 'Select priority...' }}
+                        <i class="status-menu-dot" :style="{ background: (PRIORITY_OPTIONS.find(o => o.value === (selected?.value || editDraft.priority)) || PRIORITY_OPTIONS[1]).dot }" aria-hidden="true"></i>
+                        {{ selected?.label || editDraft.priority || 'Select priority...' }}
                       </span>
-                      <Icon name="ChevronDown" :size="15" class="modal-dd-chevron" />
-                    </button>
-                    <div v-if="openModalMenu === 'priority'" class="modal-dd-menu" role="listbox" aria-label="Priority options">
-                      <button
-                        v-for="opt in PRIORITY_OPTIONS"
-                        :key="opt.value"
-                        type="button"
-                        role="option"
-                        class="modal-dd-item"
-                        :class="{ selected: editDraft.priority === opt.value }"
-                        :aria-selected="editDraft.priority === opt.value"
-                        @click.stop="editDraft.priority = opt.value; closeModalMenus()"
-                      >
-                        <span class="modal-dd-item-main">
-                          <i class="status-menu-dot" :style="{ background: opt.dot }" aria-hidden="true"></i>
-                          {{ opt.label }}
-                        </span>
-                        <Icon v-if="editDraft.priority === opt.value" name="Check" :size="14" class="modal-dd-check" />
-                      </button>
-                    </div>
-                  </div>
-                </label>
+                    </template>
+                  </ModalDropdown>                </label>
 
                 <label class="cu-inline-field">
                   <span>Due date</span>
@@ -2616,56 +2532,21 @@ function deleteTaskById(id) {
               <div class="task-detail-edit-grid">
                 <label class="cu-inline-field modal-dd-field">
                   <span>Assignee</span>
-                  <div ref="modalAssigneeRef" class="modal-dd" :class="{ open: openModalMenu === 'assignee' }">
-                    <button
-                      type="button"
-                      class="modal-dd-trigger"
-                      aria-haspopup="listbox"
-                      :aria-expanded="openModalMenu === 'assignee'"
-                      aria-label="Assignee"
-                      @click.stop="toggleModalMenu('assignee')"
-                    >
-                      <span v-if="editDraft.owner" class="modal-dd-value modal-dd-value-member">
-                        <span class="modal-dd-avatar" :style="{ background: getMember(editDraft.owner).color }">{{ getMember(editDraft.owner).initials }}</span>
-                        {{ editDraft.owner }}<em v-if="editDraft.owner === myMemberName" class="modal-dd-me-badge">(Me)</em>
+<ModalDropdown
+                    v-model="editDraft.owner"
+                    :options="assigneeDropdownOptions"
+                    aria-label="Assignee"
+                    placeholder="Select assignee..."
+                    :menu-max-height="220"
+                  >
+                    <template #trigger="{ selected }">
+                      <span v-if="selected && selected.value" class="modal-dd-value modal-dd-value-member">
+                        <span class="modal-dd-avatar" :style="{ background: selected.color }">{{ selected.initials }}</span>
+                        {{ selected.label }}<em v-if="selected.meBadge" class="modal-dd-me-badge">(Me)</em>
                       </span>
                       <span v-else class="modal-dd-placeholder">Select assignee...</span>
-                      <Icon name="ChevronDown" :size="15" class="modal-dd-chevron" />
-                    </button>
-                    <div v-if="openModalMenu === 'assignee'" class="modal-dd-menu" role="listbox" aria-label="Assignee options">
-                      <button
-                        type="button"
-                        role="option"
-                        class="modal-dd-item"
-                        :class="{ selected: !editDraft.owner }"
-                        :aria-selected="!editDraft.owner"
-                        @click.stop="editDraft.owner = ''; closeModalMenus()"
-                      >
-                        <span class="modal-dd-item-main">
-                          <Icon name="User" :size="14" class="modal-dd-option-icon" />
-                          Unassigned
-                        </span>
-                        <Icon v-if="!editDraft.owner" name="Check" :size="14" class="modal-dd-check" />
-                      </button>
-                      <button
-                        v-for="m in s.teamWithInvites"
-                        :key="m.email || m.name"
-                        type="button"
-                        role="option"
-                        class="modal-dd-item"
-                        :class="{ selected: editDraft.owner === m.name }"
-                        :aria-selected="editDraft.owner === m.name"
-                        @click.stop="editDraft.owner = m.name; closeModalMenus()"
-                      >
-                        <span class="modal-dd-item-main">
-                          <span class="modal-dd-avatar" :style="{ background: m.color }">{{ m.initials }}</span>
-                          {{ m.name }}<em v-if="m.name === myMemberName" class="modal-dd-me-badge">(Me)</em>
-                        </span>
-                        <Icon v-if="editDraft.owner === m.name" name="Check" :size="14" class="modal-dd-check" />
-                      </button>
-                    </div>
-                  </div>
-                </label>
+                    </template>
+                  </ModalDropdown>                </label>
 
                 <label class="cu-inline-field">
                   <span>Tag</span>
@@ -3049,6 +2930,7 @@ function deleteTaskById(id) {
   --tdm-border-subtle: var(--dm-border-subtle);
   --tdm-raised: var(--dm-raised);
   --tdm-overlay: var(--dm-overlay);
+  --tdm-input: var(--dm-input);
   --tdm-text: var(--dm-text);
   --tdm-text-secondary: var(--dm-text-secondary);
   --tdm-text-muted: var(--dm-text-muted);
@@ -3132,7 +3014,6 @@ function deleteTaskById(id) {
 .modal-dd-placeholder { color: #94a3b8; }
 .modal-dd-chevron { color: #94a3b8; flex-shrink: 0; transition: transform 0.18s ease; }
 .modal-dd.open .modal-dd-chevron { transform: rotate(180deg); }
-.modal-dd-menu { position: absolute; top: calc(100% + 6px); bottom: auto; left: 0; width: 100%; background: #ffffff; border: 1px solid #e2e8f0; border-radius: 12px; padding: 5px; box-shadow: 0 14px 32px rgba(15, 23, 42, 0.14), 0 2px 6px rgba(15, 23, 42, 0.05); z-index: 200; max-height: 185px; overflow-y: auto; display: grid; gap: 2px; animation: modalDdIn 0.16s ease; transform-origin: top left; scrollbar-width: thin; scrollbar-color: #cbd5e1 transparent; }
 @keyframes modalDdIn { from { opacity: 0; transform: scale(0.96) translateY(-4px); } to { opacity: 1; transform: scale(1) translateY(0); } }
 .modal-dd-item { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; padding: 8px 10px; border: none; background: transparent; border-radius: 8px; font-size: 13.5px; font-weight: 500; color: #334155; text-transform: none; letter-spacing: normal; cursor: pointer; text-align: left; transition: background 0.15s ease, color 0.15s ease; }
 .modal-dd-item:hover { background: #f1f5f9; }

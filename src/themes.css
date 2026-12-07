@@ -3036,6 +3036,30 @@ html[data-workspace-theme="midnight-aurora"] select option {
   border-color: var(--dm-border-strong);
 }
 
+/* Teleported task-detail modal lives outside .workspace-shell — repeat its
+   dark-theme rules keyed off the overlay's data-modal-theme attribute. */
+.task-detail-overlay[data-modal-theme="midnight-aurora"] .modal-dd-trigger {
+  background: var(--dm-input);
+  border-color: var(--dm-border);
+  color: var(--dm-text);
+}
+.task-detail-overlay[data-modal-theme="midnight-aurora"] .modal-dd-trigger:hover {
+  border-color: var(--dm-border-strong);
+}
+.task-detail-overlay[data-modal-theme="midnight-aurora"] .task-detail-edit .cu-inline-input,
+.task-detail-overlay[data-modal-theme="midnight-aurora"] .task-detail-edit .cu-inline-control {
+  background: var(--dm-input);
+  border-color: var(--dm-border);
+  color: var(--dm-text);
+}
+.task-detail-overlay[data-modal-theme="midnight-aurora"] .task-detail-edit .cu-inline-field > span,
+.task-detail-overlay[data-modal-theme="midnight-aurora"] .modal-dd-field > span {
+  color: var(--dm-text-muted);
+}
+.task-detail-overlay[data-modal-theme="midnight-aurora"] .task-detail-close {
+  color: var(--dm-text-secondary);
+}
+
 .workspace-shell[data-theme="midnight-aurora"] .cu-due-pill.due-overdue {
   background: var(--dm-overdue-bg);
   color: var(--dm-overdue-ink);
