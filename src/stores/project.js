@@ -4054,7 +4054,7 @@ export const useProjectStore = defineStore('project', {
         }
       }
 
-      const planned = planTaskEvents({
+      const { planned, atRiskTasks: plannerRiskTasks } = planTaskEvents({
         tasks: unallocated,
         projectId: this.selected,
         events: [...baseEvents, ...allocated],
@@ -4098,6 +4098,15 @@ export const useProjectStore = defineStore('project', {
         if (reqMins - schedMins >= 30 && isDateOnly(t.due)) {
           t.schedulingRisk = `Insufficient availability before official deadline (${t.due}): ${Math.round((schedMins / 60) * 10) / 10}h / ${Math.round((reqMins / 60) * 10) / 10}h scheduled. Consider reassigning or freeing slots.`
           atRiskTasks.push(t.title)
+        }
+      }
+      // Merge at-risk flags from the shared planner (deadline already passed,
+      // or partial schedule that reconciliation could not complete).
+      for (const risk of plannerRiskTasks) {
+        const flagged = persistedPairs.find((p) => String(p.task.id) === risk.taskId)?.task
+        if (flagged && !atRiskTasks.includes(flagged.title)) {
+          flagged.schedulingRisk = flagged.schedulingRisk || risk.reason
+          atRiskTasks.push(flagged.title)
         }
       }
 

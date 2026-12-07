@@ -108,7 +108,7 @@ test('3. Insufficient availability before deadline flags task at risk with alter
 })
 
 test('4. planTaskEvents never silently schedules AI blocks past an expired official deadline', () => {
-  const blocks = planTaskEvents({
+  const { planned: blocks } = planTaskEvents({
     projectId: 'p1',
     today: '2026-12-09',
     now: new Date('2026-12-09T01:00:00Z').getTime(),

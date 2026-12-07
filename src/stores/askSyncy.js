@@ -641,13 +641,19 @@ export const useAskSyncyStore = defineStore('askSyncy', {
       const { useCalendarStore } = await import('./calendar.js')
       const { planTaskEvents } = await import('./planner.js')
       const calendarStore = useCalendarStore()
-      const planned = planTaskEvents({
+      const { planned, atRiskTasks: plannerRiskTasks } = planTaskEvents({
         tasks: projectStore.projectTasks.filter(t => t.project === projectId),
         projectId,
         events: calendarStore.events.filter(e => e.project === projectId && !e.id.startsWith('ai-task-') && !(e.note || '').startsWith('[AI]')),
         today: projectStore.today
       })
       await calendarStore.addPlannedTaskEvents({ project: projectId, events: planned })
+      // Surface (never silently drop) tasks whose remaining effort could not fit
+      // before their official deadline, without overwriting a more specific risk.
+      for (const risk of plannerRiskTasks) {
+        const task = projectStore.projectTasks.find(t => String(t.id) === risk.taskId)
+        if (task && !task.schedulingRisk) task.schedulingRisk = risk.reason
+      }
       projectStore.notify(`Applied ${allocations.length} confirmed task allocation${allocations.length === 1 ? '' : 's'} — schedule updated with ${planned.length} work blocks.`)
       return true
     },

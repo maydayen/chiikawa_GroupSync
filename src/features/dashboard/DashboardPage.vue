@@ -18,6 +18,7 @@ import { initialsFor } from '../../stores/supabaseMaps'
 import {
   buildLinkedTaskEventView,
   computeTaskSessionSummary,
+  detectDuplicateTaskEvents,
   findTaskForEvent,
   isLinkedTaskEvent,
   isTaskAssignedToUser,
@@ -500,9 +501,12 @@ const teamLoad = computed(() =>
 
 const overviewTaskSessionLookup = computed(() => {
   const map = new Map()
-  const projectEvents = calendar.events.filter((e) => e.project === s.selected)
+  // Canonicalize first (same as Schedule page) so exact-slot duplicates are
+  // never counted in session numbering on the Overview board.
+  const rawProjectEvents = calendar.events.filter((e) => e.project === s.selected)
+  const { canonicalEvents } = detectDuplicateTaskEvents(rawProjectEvents, s.projectTasks, s.selected)
   for (const task of s.projectTasks) {
-    const summary = computeTaskSessionSummary(task, projectEvents, s.members, s.selected, s.projectTasks)
+    const summary = computeTaskSessionSummary(task, canonicalEvents, s.members, s.selected, s.projectTasks)
     for (const sess of summary.sessions) {
       if (sess.eventId && sess.sessionLabel) {
         map.set(sess.eventId, sess.sessionLabel)
