@@ -1,3 +1,5 @@
+import { getInitials } from '../utils/getInitials.js'
+
 export const STANDARD_SECTIONS = [
   'Introduction',
   'Problem Statement',
@@ -184,7 +186,7 @@ export function buildDocsMemberStats(members = [], documents = [], revisions = [
         memberName: name,
         initials: defaults.initials || getInitials(name),
         color: defaults.color || '#64748b',
-        googleAccount: aliases?.[name] || '',
+        googleAccount: aliases?.[name] || defaults.email || '',
         docsEditedSet: new Set(),
         revisionCount: 0,
         sectionsSet: new Set(),

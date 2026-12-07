@@ -1,5 +1,6 @@
 import { defineStore } from 'pinia'
 import { useProjectStore } from './project.js'
+import { useAuthStore } from './auth.js'
 import {
   fetchGoogleStatus,
   disconnectGoogleAccount,
@@ -71,12 +72,30 @@ export const useGdocsStore = defineStore('gdocs', {
     allSections() {
       return [...new Set([...STANDARD_SECTIONS, ...(this.current.customSections || [])])]
     },
+    resolvedMemberAliases(state) {
+      const projectStore = useProjectStore()
+      const auth = useAuthStore()
+      const aliases = { ...(this.current.memberAliases || {}) }
+      const oauthEmail = String(state.accountUser?.email || '').trim()
+      const authEmail = String(auth.user?.email || '').trim()
+      const authUid = String(auth.user?.id || '').trim()
+      const authName = String(auth.displayName || '').trim().toLowerCase()
+      const selfMember = (projectStore.members || []).find((m) =>
+        (authUid && String(m.id || '') === authUid) ||
+        (authEmail && String(m.email || '').trim().toLowerCase() === authEmail.toLowerCase()) ||
+        (authName && String(m.name || '').trim().toLowerCase() === authName)
+      )
+      if (selfMember && !aliases[selfMember.name] && (oauthEmail || authEmail)) {
+        aliases[selfMember.name] = oauthEmail || authEmail
+      }
+      return aliases
+    },
     sectionContributions() {
       const projectStore = useProjectStore()
       return aggregateSectionContributions(
         this.current.revisions,
         projectStore.members,
-        this.current.memberAliases
+        this.resolvedMemberAliases
       )
     },
     memberStats() {
@@ -87,7 +106,7 @@ export const useGdocsStore = defineStore('gdocs', {
         this.current.revisions,
         this.sectionContributions,
         projectStore.projectTasks,
-        this.current.memberAliases
+        this.resolvedMemberAliases
       )
     },
     taskLinks() {
