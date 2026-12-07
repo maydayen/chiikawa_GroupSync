@@ -900,43 +900,70 @@ export const useProjectStore = defineStore('project', {
     },
 
     // ===== Tasks =====
+    // All task mutations are optimistic: local state is written synchronously
+    // (and the promise resolves immediately) so the UI never waits on the
+    // network. Supabase syncs in the background; a failure reverts local state
+    // and surfaces an error toast. No refetch — the optimistic state already
+    // matches what the save produced.
     async addTask(task) {
-      if (isDemoMode) {
-        this.tasks.push({ status: 'To do', ...task, id: Date.now(), project: this.selected })
-        this.notify('Task added to the project.')
-        return
-      }
+      const local = { status: 'To do', ...task, id: Date.now(), project: this.selected }
+      this.tasks.push(local)
+      if (isDemoMode) { this.notify('Task added to the project.'); return local }
+      this.notify('Task added to the shared project.')
       const { data, error } = await supabase
         .from('tasks')
-        .insert({ project_id: this.selected, ...taskToDb(task, this.memberByName) })
+        .insert({ project_id: this.selected, ...taskToDb(task, this.memberByName, this.members) })
         .select('*')
         .single()
-      if (error) { this.notify(dbError('add the task')); return }
-      this.tasks.push(taskFromDb(data, this.memberById))
+      if (error) {
+        this.tasks = this.tasks.filter((t) => t !== local)
+        this.notify(dbError('add the task'))
+        return null
+      }
+      // Swap the placeholder for the DB row (keeps the same project list;
+      // realtime on other clients receives the inserted row independently).
+      const idx = this.tasks.indexOf(local)
+      if (idx > -1) this.tasks[idx] = taskFromDb(data, this.memberById)
       this.invalidateProjectCache(this.selected)
-      this.notify('Task added to the shared project.')
+      return this.tasks[idx]
     },
 
     async updateTask(id, updates) {
       const target = this.tasks.find((t) => t.id === id)
+      const previous = target ? { ...target } : null
       if (target) Object.assign(target, updates)
-      if (isDemoMode) { this.notify('Task updated.'); return }
+      if (isDemoMode) { this.notify('Task updated.'); return true }
+      this.notify('Task updated for everyone.')
       const { error } = await supabase
         .from('tasks')
-        .update(taskToDb({ ...target, ...updates }, this.memberByName))
+        .update(taskToDb({ ...(target || {}), ...updates }, this.memberByName, this.members))
         .eq('id', id)
-      if (error) { this.notify(dbError('update the task')); return }
+      if (error) {
+        if (previous) {
+          const idx = this.tasks.findIndex((t) => t.id === id)
+          if (idx > -1) this.tasks[idx] = previous
+        }
+        this.notify(dbError('update the task'))
+        return false
+      }
       this.invalidateProjectCache(this.selected)
-      this.notify('Task updated for everyone.')
+      return true
     },
 
     async deleteTask(id) {
       const index = this.tasks.findIndex((t) => t.id === id)
+      const removed = index > -1 ? this.tasks[index] : null
       if (index > -1) this.tasks.splice(index, 1)
-      if (isDemoMode) { this.notify('Task removed.'); return }
+      if (isDemoMode) { this.notify('Task removed.'); return true }
+      this.notify('Task removed for everyone.')
       const { error } = await supabase.from('tasks').delete().eq('id', id)
-      if (!error) this.invalidateProjectCache(this.selected)
-      this.notify(error ? dbError('remove the task') : 'Task removed for everyone.')
+      if (error) {
+        if (removed) this.tasks.splice(Math.min(index, this.tasks.length), 0, removed)
+        this.notify(dbError('remove the task'))
+        return false
+      }
+      this.invalidateProjectCache(this.selected)
+      return true
     },
 
     // ===== Expenses =====
@@ -2280,7 +2307,7 @@ export const useProjectStore = defineStore('project', {
         const { error: deleteErr } = await supabase.from('tasks').delete().eq('project_id', this.selected)
         if (deleteErr) { this.notify(dbError('replace the previous tasks')); return }
         const { error } = await supabase.from('tasks').insert(
-          mapped.map((t) => ({ project_id: this.selected, ...taskToDb(t, this.memberByName) }))
+          mapped.map((t) => ({ project_id: this.selected, ...taskToDb(t, this.memberByName, this.members) }))
         )
         if (error) { this.notify(dbError('save the distributed tasks')); return }
         const { data } = await supabase.from('tasks').select('*').eq('project_id', this.selected)

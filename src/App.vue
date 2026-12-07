@@ -488,10 +488,22 @@ function goNewProject() {
   router.push('/setup?create=1')
 }
 
-async function confirmDelete() {
-  const name = store.project?.name || 'this project'
-  if (!window.confirm(`Delete "${name}"? Its tasks, expenses, and schedule will be removed for everyone.`)) return
-  await store.deleteProject(store.selected)
+// Delete-project confirmation modal (same custom design as "Delete task?")
+const projectPendingDelete = ref(null)
+function confirmDelete() {
+  if (!store.project) return
+  projectPendingDelete.value = { id: store.selected, name: store.project.name }
+}
+function cancelProjectDelete() {
+  projectPendingDelete.value = null
+}
+async function executeProjectDelete() {
+  const target = projectPendingDelete.value
+  cancelProjectDelete()
+  if (!target) return
+  // store.deleteProject switches to the next available project (or the
+  // create/setup screen when none remain) and shows the confirmation toast.
+  await store.deleteProject(target.id)
 }
 
 function selectWorkspaceInModal(wsId) {
@@ -1498,6 +1510,20 @@ async function leave() {
       Are you sure you want to remove
       <strong>{{ removeMemberModal.member?.name }}</strong> from this workspace?
       They will lose access to shared tasks, schedules, and budgets.
+    </ConfirmModal>
+
+    <!-- Reusable confirmation modal (Delete current project) -->
+    <ConfirmModal
+      :open="Boolean(projectPendingDelete)"
+      title="Delete project?"
+      confirm-label="Delete project"
+      confirm-icon="Trash2"
+      @close="cancelProjectDelete"
+      @confirm="executeProjectDelete"
+    >
+      Are you sure you want to delete
+      <strong>{{ projectPendingDelete?.name }}</strong>?
+      Its tasks, expenses, and schedule will be removed for everyone.
     </ConfirmModal>
   </div>
 </template>

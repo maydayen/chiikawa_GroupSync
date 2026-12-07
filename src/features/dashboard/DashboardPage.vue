@@ -13,6 +13,7 @@ import { useGdocsStore } from '../../stores/gdocs'
 import { shiftDay, weekStart, parseDay } from '../meetings/calendar'
 import { syncyInsights } from './overviewInsights'
 import { computeStatusDistribution, computeBudgetSummary } from './overviewMetrics'
+import { initialsFor } from '../../stores/supabaseMaps'
 import Icon from '../../components/Icon.vue'
 import Otter from '../../components/Otter.vue'
 import OverviewStatusMenu from './OverviewStatusMenu.vue'
@@ -117,22 +118,79 @@ const days = computed(() => {
   const ordered = Array.from({ length: 7 }, (_, i) => shiftDay(start, i))
   return weekStartsMonday.value ? ordered : [ordered[6], ...ordered.slice(0, 6)]
 })
-const labels = [
+// Personal calendar label shows the signed-in user's name ("Jun wei (Me)");
+// the internal key stays 'personal' for filter/DB compatibility.
+const personalCalendarLabel = computed(() => `${currentUserName.value} (Me)`)
+const labels = computed(() => [
   { id: 'all', name: 'All' },
   { id: 'team', name: 'Meetings' },
-  { id: 'personal', name: 'Personal' },
+  { id: 'personal', name: personalCalendarLabel.value },
   { id: 'deadline', name: 'Milestones' }
-]
-const kindLabels = {
-  team: 'Meeting',
-  personal: 'Personal',
-  focus: 'Personal',
-  deadline: 'Milestone'
+])
+// Agenda badge per event kind: team meetings show "All"/"X/4", personal events
+// show the creator's initials, team tasks keep the assignee's initials.
+function eventAttendeeCount(e) {
+  if (e.attendeeResponses) return Object.keys(e.attendeeResponses).length
+  if (Array.isArray(e.attendees) && e.attendees.length) return e.attendees.length
+  return s.members.length || 1
+}
+function agendaBadge(e) {
+  const total = s.members.length || 1
+  if (e.kind === 'team') {
+    const n = eventAttendeeCount(e)
+    const label = n >= total ? 'All' : `${n}/${total}`
+    // Circular "All" badge in the MY TEAM sidebar palette
+    return { text: label, title: `${label} team members invited`, color: '#475569', ink: '#ffffff', round: true }
+  }
+  // Resolve the member like the MY TEAM sidebar: by uuid/id, email, or
+  // case-insensitive name; initials come from the shared first/last-word
+  // helper ('Jun wei' -> JW, not 'JU').
+  const key = String(e.owner || e.createdBy || e.assigneeId || e.assignee_id || e.assignee || '').trim()
+  const member =
+    (key && s.members.find((m) =>
+      (m.id && m.id === key) ||
+      (m.email && m.email.toLowerCase() === key.toLowerCase()) ||
+      (m.name && m.name.toLowerCase() === key.toLowerCase())
+    )) ||
+    s.members.find(
+      (m) => (m.id && m.id === e.created_by) || (e.created_by && m.email && m.email.toLowerCase() === String(e.created_by).toLowerCase())
+    )
+  const name = member?.name || key || e.createdBy || currentUserName.value
+  return {
+    text: member?.initials || initialsFor(name),
+    title: name,
+    color: member?.color || '#475569',
+    ink: '#ffffff',
+    round: true
+  }
 }
 
 const events = computed(() => calendar.events.filter((e) => e.project === s.selected))
+// "Jun wei (Me)" pill: personal events PLUS team tasks assigned to the
+// current user. All pill shows everything; single filter pass => no dupes.
+function isTaskAssignedToMe(e) {
+  const key = String(e.owner || e.assigneeId || e.assignee_id || e.assignee || '').trim()
+  if (!key || key === 'Unassigned') return false
+  const me = currentUserName.value
+  if (!me) return false
+  const lower = key.toLowerCase(), meLower = me.toLowerCase()
+  const member = s.members.find((m) =>
+    (m.id && m.id === key) ||
+    (m.email && m.email.toLowerCase() === lower) ||
+    (m.name && m.name.toLowerCase() === lower)
+  )
+  if (member && (member.id === auth.user?.id || (member.email && auth.user?.email && member.email.toLowerCase() === auth.user.email.toLowerCase()))) return true
+  return lower === meLower || meLower.includes(lower) || lower.includes(meLower)
+}
 const filteredEvents = computed(() =>
-  events.value.filter((e) => category.value === 'all' || e.kind === category.value)
+  events.value.filter((e) => {
+    if (category.value === 'all') return true
+    if (category.value === 'personal') {
+      return e.kind === 'personal' || e.kind === 'focus' ||
+        ((e.kind === 'team-tasks' || e.kind === 'milestone') && isTaskAssignedToMe(e))
+    }
+    return e.kind === category.value
+  })
 )
 const dayAgenda = computed(() =>
   eventsOnDay(filteredEvents.value, selected.value)
@@ -1037,7 +1095,12 @@ const priorityClass = (p) =>
               <div class="agenda-item-body">
                 <div class="agenda-item-top">
                   <strong>{{ event.title }}</strong>
-                  <span class="agenda-kind-tag">{{ isPastEvent(event,clock.instant) ? 'Past' : kindLabels[event.kind] || 'Event' }}</span>
+                  <span
+                    class="agenda-kind-tag agenda-owner-badge"
+                    :class="event.kind"
+                    :style="{ background: agendaBadge(event).color, color: agendaBadge(event).ink }"
+                    :title="agendaBadge(event).title"
+                  >{{ agendaBadge(event).text }}</span>
                 </div>
                 <small v-if="event.location" class="agenda-location">{{ event.location }}</small>
               </div>

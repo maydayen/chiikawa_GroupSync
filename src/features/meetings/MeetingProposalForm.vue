@@ -1,5 +1,5 @@
 <script setup>
-import { computed, ref } from 'vue'
+import { computed, nextTick, ref } from 'vue'
 import { useProjectStore } from '../../stores/project'
 import { useMeetingsStore } from '../../stores/meetings'
 import { useAvailabilityStore } from '../../stores/availability'
@@ -17,7 +17,7 @@ const props = defineProps({
   start: { type: String, required: true },
   end: { type: String, required: true }
 })
-const emit = defineEmits(['update:title', 'update:date', 'update:start', 'update:end', 'proposed'])
+const emit = defineEmits(['update:title', 'update:date', 'update:start', 'update:end', 'proposed', 'slot-applied'])
 
 const project = useProjectStore()
 const meetings = useMeetingsStore()
@@ -90,6 +90,16 @@ async function suggestSlots() {
   }
 }
 
+// Clicked suggested slot: highlight the card and fill the form fields.
+const selectedSlotId = ref(null)
+async function applySuggestedSlot(slot, index) {
+  selectedSlotId.value = slot.id ?? index
+  fillFromSlot(slot)
+  // Let the parent apply the values, then scroll its Starts/Ends row into view.
+  await nextTick()
+  setTimeout(() => emit('slot-applied'), 40)
+}
+
 function fillFromSlot(slot) {
   emit('update:date', slot.date)
   emit('update:start', slot.start)
@@ -116,7 +126,7 @@ defineExpose({ submitProposal: proposeMeeting })
     <button type="button" class="avail-suggest" :disabled="suggesting" @click="suggestSlots"><Icon name="Sparkles" :size="14" />{{ suggesting ? 'Finding best slots…' : 'AI: suggest best slots' }}</button>
     <p v-if="suggestError" class="avail-error" role="alert">{{ suggestError }}</p>
     <div v-if="suggestions.length" class="slot-list">
-      <button v-for="(slot, i) in suggestions" :key="i" type="button" class="slot-item slot-pick" :title="slot.reason" @click="fillFromSlot(slot)">
+      <button v-for="(slot, i) in suggestions" :key="i" type="button" class="slot-item slot-pick" :class="{ picked: selectedSlotId === (slot.id ?? i) }" :title="slot.reason" @click="applySuggestedSlot(slot, i)">
         <span class="slot-score">{{ Math.round(slot.score) }}</span>
         <span class="slot-text"><strong>{{ slot.date }}</strong> {{ slot.start }}–{{ slot.end }}<small>{{ slot.reason }}</small></span>
       </button>
@@ -149,7 +159,8 @@ defineExpose({ submitProposal: proposeMeeting })
 </template>
 <style>
 .meeting-proposal{display:grid;gap:10px}
-.slot-pick{width:100%;text-align:left;cursor:pointer;border:1px solid #e2d6f7;background:#f5f2fc;border-radius:7px;font:inherit;transition:background .15s ease}
+.slot-pick{width:100%;text-align:left;cursor:pointer;border:1px solid #e2d6f7;background:#f5f2fc;border-radius:7px;font:inherit;transition:background .15s ease,border-color .15s ease,box-shadow .15s ease}
 .slot-pick:hover{background:#efeafd}
+.slot-pick.picked{background:#eef2ff;border-color:#3b82f6;box-shadow:0 0 0 3px rgba(59,130,246,.25)}
 .meeting-list{border-top:1px solid #f1f4f6;padding-top:12px}
 </style>

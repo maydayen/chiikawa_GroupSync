@@ -68,6 +68,74 @@ const error = ref('')
 
 const MAX_FILE_BYTES = 6 * 1024 * 1024
 
+// ===== Manual Add Member by Email =====
+// Teammates added directly by email on this screen. They join the live avatar
+// preview, are listed as removable chips, and receive a Brevo workspace invite
+// email when the project is created.
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+const invitedMembers = ref([])
+const manualEmail = ref('')
+const manualEmailError = ref('')
+const manualEmailInput = ref(null)
+
+function addInvitedMembers(rawInput) {
+  manualEmailError.value = ''
+  // Accept a single email or a comma/semicolon-separated list
+  const candidates = String(rawInput || '')
+    .split(/[,;\s]+/)
+    .map((e) => e.trim().toLowerCase())
+    .filter(Boolean)
+  if (!candidates.length) return
+  const selfEmail = String(auth.user?.email || '').toLowerCase()
+  const added = []
+  for (const email of candidates) {
+    if (!EMAIL_PATTERN.test(email)) {
+      manualEmailError.value = `"${email}" is not a valid email address.`
+      continue
+    }
+    if (email === selfEmail || invitedMembers.value.some((m) => m.email === email)) {
+      manualEmailError.value = `${email} is already on this team.`
+      continue
+    }
+    if (invitedMembers.value.length + added.length >= 12) {
+      manualEmailError.value = 'A team can have at most 12 members.'
+      break
+    }
+    added.push({
+      email,
+      name: email.split('@')[0],
+      initials: initialsForEmail(email),
+      color: EXTRA_COLORS[(invitedMembers.value.length + added.length) % EXTRA_COLORS.length]
+    })
+  }
+  if (!added.length) return
+  invitedMembers.value.push(...added)
+  manualEmail.value = ''
+  // Keep the team-size counter accurate: auto-increment (max 12) so the
+  // "N people in this team" pill and avatar row include manually added members.
+  const required = 1 + assignedWorkspaceMembers.value.length + invitedMembers.value.length
+  if (teamSize.value < required) teamSize.value = Math.min(12, required)
+}
+
+function addManualEmail() {
+  addInvitedMembers(manualEmail.value)
+  if (manualEmailError.value) manualEmailInput.value?.focus()
+}
+
+function onManualEmailPaste(event) {
+  const text = event.clipboardData?.getData('text') || ''
+  // Multi-email paste is captured and split; single emails type/paste normally
+  if (/[,;\s]/.test(text.trim())) {
+    event.preventDefault()
+    addInvitedMembers(text)
+  }
+}
+
+function removeInvitedMember(email) {
+  invitedMembers.value = invitedMembers.value.filter((m) => m.email !== email)
+  manualEmailError.value = ''
+}
+
 const selectedWorkspaceId = ref('')
 const assignedWorkspaceMembers = ref([])
 
@@ -133,7 +201,7 @@ const previewMembers = computed(() => {
     return [...base, ...rest]
   }
 
-  const known = [...realMembers.value]
+  const known = [...realMembers.value, ...invitedMembers.value]
   const n = Math.max(teamSize.value, known.length)
   const rest = Array.from({ length: Math.max(0, n - known.length) }, (_, i) => ({
     name: `Member ${known.length + i + 1}`,
@@ -286,10 +354,13 @@ async function continueToAnalysis() {
   error.value = ''
   try {
     const selfEmail = String(auth.user?.email || '').toLowerCase()
-    const workspaceInviteEmails = assignedWorkspaceMembers.value
+    const manualEmails = invitedMembers.value
       .map((m) => normalizeEmail(m.email))
       .filter((e) => e && e !== selfEmail)
-    const allInviteEmails = [...new Set(workspaceInviteEmails)]
+    const workspaceInviteEmails = assignedWorkspaceMembers.value
+      .map((m) => normalizeEmail(m.email))
+      .filter((e) => e && e !== selfEmail && !manualEmails.includes(e))
+    const allInviteEmails = [...new Set([...manualEmails, ...workspaceInviteEmails])]
     const docContent = pastedText.value.trim() || extractedFileText.value.trim()
 
     if (mode.value === 'create') {
@@ -321,6 +392,7 @@ async function continueToAnalysis() {
         return
       }
       s.notify(`Entered "${resolvedName}"${invited ? ` with ${invited} invited ${invited === 1 ? 'teammate' : 'teammates'}` : ''}.`)
+      invitedMembers.value = []
     } else {
       if (resolvedName !== (s.project?.name || '') || resolvedCourse !== (s.project?.course || '')) {
         await s.updateProjectDetails({ name: resolvedName, course: resolvedCourse })
@@ -343,6 +415,7 @@ async function continueToAnalysis() {
         return
       }
       s.notify(`Saved setup for "${resolvedName}".`)
+      invitedMembers.value = []
     }
     router.push('/dashboard')
   } finally {
@@ -478,6 +551,35 @@ function skipSetup() {
               · Assigned from workspace ({{ assignedWorkspaceMembers.map(m => m.name).join(', ') }})
             </template>
           </span>
+        </div>
+
+        <!-- Manual Add Member by Email -->
+        <div class="setup-manual-invite">
+          <h3 class="setup-manual-title">Add members directly by email</h3>
+          <p class="setup-manual-sub">They'll receive a workspace invitation email as soon as the project is created.</p>
+          <div class="setup-manual-row">
+            <input
+              ref="manualEmailInput"
+              v-model="manualEmail"
+              type="email"
+              class="setup-manual-input"
+              placeholder="teammate@example.com"
+              aria-label="Teammate email address"
+              @keyup.enter.prevent="addManualEmail"
+              @paste="onManualEmailPaste"
+            />
+            <button type="button" class="setup-manual-add" @click="addManualEmail">
+              <Icon name="Plus" :size="14" />Add
+            </button>
+          </div>
+          <p v-if="manualEmailError" class="setup-manual-error" role="alert">{{ manualEmailError }}</p>
+          <div v-if="invitedMembers.length" class="setup-manual-chips">
+            <span v-for="m in invitedMembers" :key="m.email" class="setup-manual-chip">
+              <span class="setup-manual-chip-avatar" :style="{ background: m.color }">{{ m.initials }}</span>
+              <span class="setup-manual-chip-email" :title="m.email">{{ m.email }}</span>
+              <button type="button" class="setup-manual-chip-remove" :aria-label="`Remove ${m.email}`" @click="removeInvitedMember(m.email)">×</button>
+            </span>
+          </div>
         </div>
 
         <!-- Matching Workspaces for chosen teamSize -->

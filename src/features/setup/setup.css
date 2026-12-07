@@ -427,6 +427,133 @@
 .setup-invite-remove{display:inline-flex;border:0;background:none;cursor:pointer;color:#8a919a;padding:1px;border-radius:50%}
 .setup-invite-remove:hover{color:#9b3943;background:#fdf2f2}
 
+/* Manual Add Member by Email (above the workspace picker) */
+.setup-manual-invite {
+  margin-top: 14px;
+  margin-bottom: 16px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 14px;
+  padding: 14px 16px;
+  display: grid;
+  gap: 10px;
+}
+
+.setup-manual-title {
+  margin: 0;
+  font-size: 13.5px;
+  font-weight: 700;
+  color: #132b55;
+}
+
+.setup-manual-sub {
+  margin: 0;
+  font-size: 12px;
+  color: #64748b;
+}
+
+.setup-manual-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.setup-manual-input {
+  flex: 1;
+  min-width: 0;
+  height: 38px;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  padding: 0 12px;
+  font-size: 13px;
+  background: #ffffff;
+}
+
+.setup-manual-input:focus {
+  border-color: #2563eb;
+  outline: none;
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12);
+}
+
+.setup-manual-add {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 38px;
+  padding: 8px 14px;
+  border: 0;
+  border-radius: 10px;
+  background: #0f172a;
+  color: #ffffff;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background .15s ease;
+}
+
+.setup-manual-add:hover {
+  background: #1e293b;
+}
+
+.setup-manual-error {
+  margin: 0;
+  font-size: 12px;
+  color: #b91c1c;
+}
+
+.setup-manual-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.setup-manual-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  max-width: 100%;
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 999px;
+  padding: 4px 10px 4px 5px;
+}
+
+.setup-manual-chip-avatar {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  color: #ffffff;
+  font-size: 9px;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
+.setup-manual-chip-email {
+  font-size: 12px;
+  color: #334155;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 190px;
+}
+
+.setup-manual-chip-remove {
+  border: 0;
+  background: none;
+  color: #94a3b8;
+  font-size: 14px;
+  line-height: 1;
+  cursor: pointer;
+  padding: 0 2px;
+}
+
+.setup-manual-chip-remove:hover {
+  color: #b91c1c;
+}
+
 /* Matching workspaces for team size */
 .setup-ws-match-box {
   margin-top: 14px;

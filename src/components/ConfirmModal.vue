@@ -56,24 +56,24 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
 .confirm-modal-backdrop {
   position: fixed;
   inset: 0;
-  z-index: 1000;
+  z-index: 400;
   display: flex;
   align-items: center;
   justify-content: center;
   padding: 16px;
-  background: rgba(15, 23, 42, 0.35);
-  backdrop-filter: blur(6px);
-  -webkit-backdrop-filter: blur(6px);
+  background: rgba(15, 23, 42, 0.45);
+  backdrop-filter: blur(2px);
+  -webkit-backdrop-filter: blur(2px);
 }
 
 .confirm-modal-card {
-  background: #FFFFFF;
-  border-radius: 28px;
-  max-width: 440px;
+  background: #ffffff;
+  border-radius: 20px;
+  max-width: 420px;
   width: 100%;
-  padding: 32px 28px 28px;
+  padding: 28px 32px;
   text-align: center;
-  box-shadow: 0 20px 48px rgba(15, 23, 42, 0.14);
+  box-shadow: 0 20px 45px rgba(15, 23, 42, 0.18);
 }
 
 .confirm-modal-enter-active,
@@ -86,54 +86,55 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
 .confirm-modal-leave-to .confirm-modal-card { transform: scale(0.96); }
 
 .confirm-modal-icon {
-  width: 56px;
-  height: 56px;
-  border-radius: 50%;
-  background: #FEE2E2;
-  color: #DC2626;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  margin-bottom: 18px;
+  width: 48px;
+  height: 48px;
+  border-radius: 14px;
+  background: #fef2f2;
+  color: #dc2626;
+  display: grid;
+  place-items: center;
+  margin: 0 auto 14px;
 }
 
 .confirm-modal-title {
   font-family: 'Plus Jakarta Sans', 'Inter', system-ui, sans-serif;
-  font-size: 22px;
+  font-size: 18px;
   font-weight: 700;
-  color: #191D3A;
-  letter-spacing: -0.02em;
-  margin: 0 0 10px;
+  color: #0f172a;
+  letter-spacing: -0.2px;
+  margin: 0 0 8px;
+  text-align: center;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
 }
 
 .confirm-modal-body {
-  font-size: 14.5px;
-  line-height: 1.55;
-  color: #5A627A;
-  margin: 0 0 24px;
+  font-size: 13.5px;
+  line-height: 1.6;
+  color: #475569;
+  margin: 0 0 20px;
 }
 
 .confirm-modal-body strong {
-  color: #191D3A;
+  color: #0f172a;
   font-weight: 600;
 }
 
 .confirm-modal-actions {
   display: flex;
+  align-items: center;
   justify-content: center;
   gap: 12px;
 }
 
 .btn-modal-cancel {
-  background: #FFFFFF;
+  background: #ffffff;
   color: #334155;
-  border: 1px solid #E2E8F0;
-  border-radius: 12px;
-  padding: 11px 22px;
-  font-size: 14px;
-  font-weight: 600;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  padding: 9px 18px;
+  font-size: 13px;
+  font-weight: 500;
   cursor: pointer;
   transition: background 0.15s ease, border-color 0.15s ease;
 }
@@ -146,13 +147,13 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
 .btn-modal-danger {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
-  background: #DC2626;
-  color: #FFFFFF;
+  gap: 6px;
+  background: #dc2626;
+  color: #ffffff;
   border: none;
-  border-radius: 12px;
-  padding: 11px 22px;
-  font-size: 14px;
+  border-radius: 10px;
+  padding: 9px 18px;
+  font-size: 13px;
   font-weight: 600;
   cursor: pointer;
   transition: background 0.15s ease, transform 0.15s ease;
