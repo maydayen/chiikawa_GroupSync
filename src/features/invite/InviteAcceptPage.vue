@@ -58,8 +58,22 @@ async function accept(token) {
     if (data) {
       await s.selectProject(data)
       s.setOverviewStage('dashboard')
-      const joinedName = s.projects.find((p) => p.id === data)?.name || 'the project'
-      s.notify(`You joined "${joinedName}".`)
+      const joinedProj = s.projects.find((p) => p.id === data)
+      const joinedWs = s.teamWorkspaces.find((w) => w.id === joinedProj?.workspaceId || w.linkedProjectId === data)
+      const who = auth.displayName || auth.user?.email || 'A teammate'
+      const label = joinedWs?.name || joinedProj?.name || 'the workspace'
+      await s.broadcastInviteAccepted({
+        workspaceId: joinedWs?.id || joinedProj?.workspaceId || '',
+        projectId: data,
+        workspaceName: label,
+        userName: who,
+        userEmail: auth.user?.email || '',
+        userId: auth.user?.id || ''
+      })
+      s.notifyMemberAcceptedOnce({
+        key: `accept:${joinedWs?.id || data}:${auth.user?.id || auth.user?.email || who}`,
+        message: `${who} accepted the invitation and joined "${label}".`
+      })
     }
     router.replace('/dashboard')
   } catch (err) {

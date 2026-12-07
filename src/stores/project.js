@@ -147,6 +147,8 @@ let _inFlightLoadProjectsUid = ''
 let _projectsLoadedFor = ''
 let _projectsLoadedAt = 0
 let _realtimeDebounceTimers = {}
+const _workspaceRealtimeChannels = new Map()
+const _notifiedAcceptKeys = new Set()
 const _inFlightDocumentAnalysis = new Map()
 const _taskMutationSeq = new Map()
 const _pendingTaskMutations = new Set()
@@ -560,6 +562,8 @@ export const useProjectStore = defineStore('project', {
     // ===== Shared-workspace loading =====
     async clearSessionState({ clearStorage = true } = {}) {
       this.unsubscribeRealtime()
+      this.unsubscribeWorkspaceRealtime()
+      _notifiedAcceptKeys.clear()
       this.selected = isDemoMode ? 'new-project' : ''
       this.projects = []
       this.members = []
@@ -697,6 +701,8 @@ export const useProjectStore = defineStore('project', {
           }
           if (!this.projects.length || !loadedSelected) {
             this.unsubscribeRealtime()
+      this.unsubscribeWorkspaceRealtime()
+      _notifiedAcceptKeys.clear()
             this.selected = ''
             this.members = []
             this.invites = []
@@ -893,6 +899,8 @@ export const useProjectStore = defineStore('project', {
       if (!hasProjectMembership(membersRes.data, uid, targetProject?.ownerId)) {
         this.invalidateProjectCache(projectId)
         this.unsubscribeRealtime()
+      this.unsubscribeWorkspaceRealtime()
+      _notifiedAcceptKeys.clear()
         this.projects = this.projects.filter((p) => p.id !== projectId)
         if (this.selected === projectId) this.selected = ''
         this.members = []
@@ -1210,10 +1218,21 @@ export const useProjectStore = defineStore('project', {
             useMeetingsStore().loadFor(projectId)
           }, 250)
         })
+        .on('broadcast', { event: 'member_accepted' }, ({ payload }) => {
+          if (!payload) return
+          const who = payload.userName || payload.userEmail || 'A teammate'
+          const label = payload.workspaceName || this.projects.find((p) => p.id === projectId)?.name || 'the workspace'
+          const key = `accept:${payload.workspaceId || projectId}:${payload.userId || payload.userEmail || who}`
+          this.notifyMemberAcceptedOnce({
+            key,
+            message: `${who} accepted the invitation and joined "${label}".`,
+            workspaceId: payload.workspaceId || '',
+            projectId
+          })
+        })
         .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'project_members', filter: `project_id=eq.${projectId}` }, (payload) => {
           const joined = payload?.new
-          const auth = useAuthStore()
-          if (!joined?.user_id || joined.user_id === auth.user?.id) return
+          if (!joined?.user_id) return
           schedule('project_members_join', async () => {
             const { data: prof } = await supabase
               .from('profiles')
@@ -1222,9 +1241,11 @@ export const useProjectStore = defineStore('project', {
               .maybeSingle()
             const who = prof?.display_name || prof?.email || 'A teammate'
             const projName = this.projects.find((p) => p.id === projectId)?.name || 'the project'
-            this.notify(`${who} accepted the invitation and joined "${projName}".`)
-            this.invalidateProjectCache(projectId)
-            await this.selectProject(projectId)
+            this.notifyMemberAcceptedOnce({
+              key: `accept:${projectId}:${joined.user_id}`,
+              message: `${who} accepted the invitation and joined "${projName}".`,
+              projectId
+            })
           }, 200)
         })
         .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'team_workspace_members' }, (payload) => {
@@ -1233,13 +1254,14 @@ export const useProjectStore = defineStore('project', {
           if (!nextRow?.workspace_id) return
           const becameActive = nextRow.status === 'active' && prevRow?.status !== 'active'
           if (!becameActive) return
-          const auth = useAuthStore()
           const ws = this.teamWorkspaces.find((w) => w.id === nextRow.workspace_id)
           if (!ws) return
-          if (nextRow.user_id && nextRow.user_id === auth.user?.id) return
           const who = nextRow.display_name || nextRow.email || 'A teammate'
-          this.notify(`${who} accepted the invitation and joined "${ws.name}".`)
-          schedule(`ws-mem-${ws.id}`, () => this.ensureWorkspaceMembersLoaded(ws.id, { force: true }), 200)
+          this.notifyMemberAcceptedOnce({
+            key: `accept:${ws.id}:${nextRow.user_id || nextRow.email || who}`,
+            message: `${who} accepted the invitation and joined "${ws.name}".`,
+            workspaceId: ws.id
+          })
         })
         .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'team_workspaces' }, (payload) => {
           const updated = payload?.new
@@ -1265,6 +1287,123 @@ export const useProjectStore = defineStore('project', {
         this.realtimeChannel = null
         this.realtimeProjectId = ''
       }
+    },
+
+    notifyMemberAcceptedOnce({ key, message, workspaceId = '', projectId = '' }) {
+      if (!message) return
+      const dedupeKey = String(key || message).toLowerCase()
+      if (_notifiedAcceptKeys.has(dedupeKey)) return
+      _notifiedAcceptKeys.add(dedupeKey)
+      setTimeout(() => _notifiedAcceptKeys.delete(dedupeKey), 60_000)
+      this.notify(message)
+      if (workspaceId) {
+        this.ensureWorkspaceMembersLoaded(workspaceId, { force: true }).catch(() => {})
+      }
+      if (projectId && this.selected === projectId) {
+        this.invalidateProjectCache(projectId)
+        this.selectProject(projectId).catch(() => {})
+      }
+    },
+
+    subscribeWorkspaceRealtime() {
+      if (isDemoMode || !supabase) return
+      const activeIds = new Set()
+      for (const ws of this.teamWorkspaces || []) {
+        const wsId = String(ws?.id || '').trim()
+        if (!wsId || !/^[0-9a-f-]{36}$/i.test(wsId)) continue
+        activeIds.add(wsId)
+        if (_workspaceRealtimeChannels.has(wsId)) continue
+        const ch = supabase
+          .channel(`workspace-events:${wsId}`, { config: { broadcast: { self: true } } })
+          .on('broadcast', { event: 'member_accepted' }, ({ payload }) => {
+            if (!payload) return
+            const who = payload.userName || payload.userEmail || 'A teammate'
+            const liveWs = this.teamWorkspaces.find((w) => w.id === wsId)
+            const wsName = payload.workspaceName || liveWs?.name || 'the workspace'
+            this.notifyMemberAcceptedOnce({
+              key: `accept:${wsId}:${payload.userId || payload.userEmail || who}`,
+              message: `${who} accepted the invitation and joined "${wsName}".`,
+              workspaceId: wsId,
+              projectId: this.projects.find((p) => p.workspaceId === wsId)?.id || liveWs?.linkedProjectId || ''
+            })
+          })
+          .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'team_workspace_members', filter: `workspace_id=eq.${wsId}` }, (payload) => {
+            const nextRow = payload?.new
+            const prevRow = payload?.old
+            if (!nextRow || nextRow.status !== 'active' || prevRow?.status === 'active') return
+            const liveWs = this.teamWorkspaces.find((w) => w.id === wsId)
+            const wsName = liveWs?.name || 'the workspace'
+            const who = nextRow.display_name || nextRow.email || 'A teammate'
+            this.notifyMemberAcceptedOnce({
+              key: `accept:${wsId}:${nextRow.user_id || nextRow.email || who}`,
+              message: `${who} accepted the invitation and joined "${wsName}".`,
+              workspaceId: wsId,
+              projectId: this.projects.find((p) => p.workspaceId === wsId)?.id || liveWs?.linkedProjectId || ''
+            })
+          })
+          .subscribe()
+        _workspaceRealtimeChannels.set(wsId, ch)
+      }
+      for (const [wsId, ch] of _workspaceRealtimeChannels.entries()) {
+        if (!activeIds.has(wsId)) {
+          supabase.removeChannel(ch)
+          _workspaceRealtimeChannels.delete(wsId)
+        }
+      }
+    },
+
+    unsubscribeWorkspaceRealtime() {
+      for (const ch of _workspaceRealtimeChannels.values()) {
+        if (supabase) supabase.removeChannel(ch)
+      }
+      _workspaceRealtimeChannels.clear()
+    },
+
+    async broadcastInviteAccepted({ workspaceId = '', projectId = '', workspaceName = '', userName = '', userEmail = '', userId = '' } = {}) {
+      if (isDemoMode || !supabase) return
+      const payload = {
+        workspaceId,
+        projectId,
+        workspaceName,
+        userName,
+        userEmail,
+        userId,
+        at: Date.now()
+      }
+      const sendToTopic = async (topic) => {
+        const existing = workspaceId && topic === `workspace-events:${workspaceId}`
+          ? _workspaceRealtimeChannels.get(workspaceId)
+          : null
+        if (existing) {
+          try {
+            await existing.send({ type: 'broadcast', event: 'member_accepted', payload })
+            return
+          } catch { /* fall through to ephemeral channel */ }
+        }
+        const tempCh = supabase.channel(topic, { config: { broadcast: { self: false } } })
+        await new Promise((resolve) => {
+          const timer = setTimeout(resolve, 2000)
+          tempCh.subscribe((status) => {
+            if (status === 'SUBSCRIBED') {
+              clearTimeout(timer)
+              resolve()
+            }
+          })
+        })
+        try {
+          await tempCh.send({ type: 'broadcast', event: 'member_accepted', payload })
+        } finally {
+          setTimeout(() => supabase.removeChannel(tempCh), 400)
+        }
+      }
+      const tasks = []
+      if (workspaceId && /^[0-9a-f-]{36}$/i.test(workspaceId)) {
+        tasks.push(sendToTopic(`workspace-events:${workspaceId}`))
+      }
+      if (projectId && /^[0-9a-f-]{36}$/i.test(projectId)) {
+        tasks.push(sendToTopic(`project-${projectId}`))
+      }
+      await Promise.allSettled(tasks)
     },
 
     async selectProject(id) {
@@ -1293,6 +1432,8 @@ export const useProjectStore = defineStore('project', {
         this.persistProjectAnalysisContext(previousProject)
       }
       this.unsubscribeRealtime()
+      this.unsubscribeWorkspaceRealtime()
+      _notifiedAcceptKeys.clear()
       this.selected = id
       saveSelectedProject(id, uid)
       if (previousProject !== id) {
@@ -2704,6 +2845,7 @@ export const useProjectStore = defineStore('project', {
               this.ensureWorkspaceMembersLoaded(targetId)
             }
           }
+          this.subscribeWorkspaceRealtime()
           return this.teamWorkspaces
         } finally {
           this.loadingWorkspaces = false
@@ -2807,6 +2949,7 @@ export const useProjectStore = defineStore('project', {
         this.teamWorkspaces.unshift(ws)
         this.workspacesLoadedAt = Date.now()
         this.workspacesLoadedFor = auth.user.id
+        this.subscribeWorkspaceRealtime()
         this.notify(`Created workspace "${cleanName}".`)
         return ws
       } catch {
@@ -3031,7 +3174,19 @@ export const useProjectStore = defineStore('project', {
           this.setOverviewStage('dashboard')
         }
         const label = joinedWs?.name ? `workspace "${joinedWs.name}"` : 'the workspace'
-        this.notify(`You joined ${label}.`)
+        const who = auth.displayName || auth.user?.email || 'A teammate'
+        await this.broadcastInviteAccepted({
+          workspaceId: resolvedWsId,
+          projectId: targetProj?.id || joinedWs?.linkedProjectId || '',
+          workspaceName: joinedWs?.name || targetProj?.name || 'the workspace',
+          userName: who,
+          userEmail: myEmail,
+          userId: auth.user?.id || ''
+        })
+        this.notifyMemberAcceptedOnce({
+          key: `accept:${resolvedWsId}:${auth.user?.id || myEmail || who}`,
+          message: `${who} accepted the invitation and joined "${joinedWs?.name || 'the workspace'}".`
+        })
         return true
       }
 
@@ -3301,6 +3456,8 @@ export const useProjectStore = defineStore('project', {
         this.projects = this.projects.filter((p) => !affectedSet.has(p.id))
         if (affectedSet.has(this.selected)) {
           this.unsubscribeRealtime()
+      this.unsubscribeWorkspaceRealtime()
+      _notifiedAcceptKeys.clear()
           const nextProj = this.projects[0] || null
           if (nextProj) {
             await this.selectProject(nextProj.id)
