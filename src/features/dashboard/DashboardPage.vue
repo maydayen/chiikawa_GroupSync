@@ -15,6 +15,14 @@ import { shiftDay, weekStart, parseDay } from '../meetings/calendar'
 import { syncyInsights } from './overviewInsights'
 import { computeStatusDistribution, computeBudgetSummary } from './overviewMetrics'
 import { initialsFor } from '../../stores/supabaseMaps'
+import {
+  buildLinkedTaskEventView,
+  findTaskForEvent,
+  isLinkedTaskEvent,
+  isTaskAssignedToUser,
+  resolveMember,
+  resolveTaskAssignee
+} from '../../utils/taskCalendarSync.js'
 import Icon from '../../components/Icon.vue'
 import Otter from '../../components/Otter.vue'
 import OverviewStatusMenu from './OverviewStatusMenu.vue'
@@ -120,6 +128,21 @@ function eventAttendeeCount(e) {
   if (Array.isArray(e.attendees) && e.attendees.length) return e.attendees.length
   return s.members.length || 1
 }
+const currentUserIdentity = computed(() => ({
+  id: auth.user?.id || '',
+  email: auth.user?.email || '',
+  name: currentUserName.value
+}))
+
+const taskIdByEventId = computed(() => {
+  const map = {}
+  const projLinks = calendar.taskEventLinks?.[s.selected] || {}
+  for (const [tid, eid] of Object.entries(projLinks)) {
+    if (eid) map[eid] = String(tid)
+  }
+  return map
+})
+
 function agendaBadge(e) {
   const total = s.members.length || 1
   if (e.kind === 'team') {
@@ -128,20 +151,26 @@ function agendaBadge(e) {
     // Circular "All" badge in the MY TEAM sidebar palette
     return { text: label, title: `${label} team members invited`, color: '#475569', ink: '#ffffff', round: true }
   }
-  // Resolve the member like the MY TEAM sidebar: by uuid/id, email, or
-  // case-insensitive name; initials come from the shared first/last-word
-  // helper ('Jun wei' -> JW, not 'JU').
-  const key = String(e.owner || e.createdBy || e.assigneeId || e.assignee_id || e.assignee || '').trim()
-  const member =
-    (key && s.members.find((m) =>
-      (m.id && m.id === key) ||
-      (m.email && m.email.toLowerCase() === key.toLowerCase()) ||
-      (m.name && m.name.toLowerCase() === key.toLowerCase())
-    )) ||
-    s.members.find(
-      (m) => (m.id && m.id === e.created_by) || (e.created_by && m.email && m.email.toLowerCase() === String(e.created_by).toLowerCase())
-    )
-  const name = member?.name || key || e.createdBy || currentUserName.value
+  const lid = e.id ? taskIdByEventId.value[e.id] : ''
+  if (isLinkedTaskEvent(e, lid)) {
+    const linkedTask = findTaskForEvent(e, s.projectTasks, lid)
+    const assignee = linkedTask
+      ? resolveTaskAssignee(linkedTask, s.members)
+      : resolveTaskAssignee({ owner: e.owner, assigneeId: e.assigneeId }, s.members)
+    return {
+      text: assignee.initials,
+      title: assignee.name,
+      color: assignee.color,
+      ink: '#ffffff',
+      round: true
+    }
+  }
+  // Personal events: resolve creator by user ID / email / name
+  const member = resolveMember(s.members, {
+    assigneeId: e.createdById || e.created_by || '',
+    owner: e.owner || e.createdBy || ''
+  })
+  const name = member?.name || e.owner || e.createdBy || currentUserName.value
   return {
     text: member?.initials || initialsFor(name),
     title: name,
@@ -151,28 +180,42 @@ function agendaBadge(e) {
   }
 }
 
-const events = computed(() => calendar.events.filter((e) => e.project === s.selected))
-// "Jun wei (Me)" pill: personal events PLUS team tasks assigned to the
-// current user. All pill shows everything; single filter pass => no dupes.
+const events = computed(() =>
+  calendar.events
+    .filter((e) => e.project === s.selected)
+    .map((e) => {
+      const lid = e.id ? taskIdByEventId.value[e.id] : ''
+      if (!isLinkedTaskEvent(e, lid)) return e
+      const linkedTask = findTaskForEvent(e, s.projectTasks, lid)
+      return linkedTask ? buildLinkedTaskEventView(e, linkedTask, s.members) : { ...e, kind: 'team-tasks' }
+    })
+)
+// Personal pill: personal events created by current user PLUS team tasks assigned to current user (by user ID).
 function isTaskAssignedToMe(e) {
-  const key = String(e.owner || e.assigneeId || e.assignee_id || e.assignee || '').trim()
-  if (!key || key === 'Unassigned') return false
-  const me = currentUserName.value
-  if (!me) return false
-  const lower = key.toLowerCase(), meLower = me.toLowerCase()
-  const member = s.members.find((m) =>
-    (m.id && m.id === key) ||
-    (m.email && m.email.toLowerCase() === lower) ||
-    (m.name && m.name.toLowerCase() === lower)
+  const lid = e.id ? taskIdByEventId.value[e.id] : ''
+  const linkedTask = findTaskForEvent(e, s.projectTasks, lid)
+  if (linkedTask) return isTaskAssignedToUser(linkedTask, currentUserIdentity.value, s.members)
+  return isTaskAssignedToUser(
+    { owner: e.owner || e.assignee || '', assigneeId: e.assigneeId || e.assignee_id || '' },
+    currentUserIdentity.value,
+    s.members
   )
-  if (member && (member.id === auth.user?.id || (member.email && auth.user?.email && member.email.toLowerCase() === auth.user.email.toLowerCase()))) return true
-  return lower === meLower || meLower.includes(lower) || lower.includes(meLower)
+}
+function isPersonalEventMine(e) {
+  if (e.createdById && auth.user?.id) return String(e.createdById) === String(auth.user.id)
+  const owner = String(e.owner || e.createdBy || '').trim().toLowerCase()
+  if (!owner) return true
+  if (!auth.user?.id && owner === 'you') return true
+  return owner === currentUserName.value.trim().toLowerCase()
 }
 const filteredEvents = computed(() =>
   events.value.filter((e) => {
-    if (category.value === 'all') return true
+    if (category.value === 'all') {
+      if (e.kind === 'personal' && !isPersonalEventMine(e)) return false
+      return true
+    }
     if (category.value === 'personal') {
-      return e.kind === 'personal' || e.kind === 'focus' ||
+      return ((e.kind === 'personal' || e.kind === 'focus') && isPersonalEventMine(e)) ||
         ((e.kind === 'team-tasks' || e.kind === 'milestone') && isTaskAssignedToMe(e))
     }
     return e.kind === category.value
@@ -354,7 +397,7 @@ function sortTasks(list) {
 }
 
 const myOpenCount = computed(
-  () => s.projectTasks.filter((t) => t.owner === currentUserName.value && t.status !== 'Done').length
+  () => s.projectTasks.filter((t) => isTaskAssignedToUser(t, currentUserIdentity.value, s.members) && t.status !== 'Done').length
 )
 const teamOpenCount = computed(
   () => s.projectTasks.filter((t) => t.status !== 'Done').length
@@ -367,7 +410,7 @@ const filteredTasksAll = computed(() => {
   if (taskFilter.value === 'mine') {
     return sortTasks(
       s.projectTasks.filter(
-        (t) => t.owner === currentUserName.value && (showCompleted.value || t.status !== 'Done')
+        (t) => isTaskAssignedToUser(t, currentUserIdentity.value, s.members) && (showCompleted.value || t.status !== 'Done')
       )
     )
   }

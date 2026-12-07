@@ -259,36 +259,100 @@ input,textarea,select{transition:box-shadow .18s var(--ease),border-color .18s v
   opacity: 0.55;
 }
 
+/* ===== Linked task metadata strip inside Edit Event dialog ===== */
+.event-form-row .event-task-meta {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  padding: 8px 12px;
+  border-radius: 9px;
+  background: #F4F7FB;
+  border: 1px solid #E2EAF2;
+  font-size: 0.78rem;
+  color: #3D5166;
+}
+
+.event-task-meta-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.event-task-meta-label {
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: #6B7E91;
+}
+
+.event-task-assignee-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.event-task-assignee-chip .member-pill {
+  min-width: 20px;
+  height: 20px;
+  font-size: 9px;
+  padding: 0 5px;
+}
+
+.event-task-assignee-chip strong {
+  font-weight: 600;
+  color: #1F3246;
+}
+
 /* ===== Block color customization ===== */
+.event-form-row .block-color-field {
+  grid-column: 1 / -1;
+  margin-top: 2px;
+}
+
 .color-picker-row {
   display: flex;
   align-items: center;
-  flex-wrap: nowrap;
-  gap: 8px;
+  flex-wrap: wrap;
+  gap: 10px;
   min-width: 0;
-  overflow: hidden;
+  margin-top: 8px;
+  padding: 3px 2px;
+  overflow: visible;
 }
 
 .color-swatch {
-  width: 22px;
-  height: 22px;
-  flex-shrink: 0;
+  box-sizing: border-box;
+  width: 24px;
+  height: 24px;
+  min-width: 24px;
+  min-height: 24px;
+  flex: 0 0 24px;
+  display: inline-block;
+  appearance: none;
   border-radius: 50%;
-  border: 2px solid rgba(255, 255, 255, 0.9);
-  box-shadow: 0 1px 3px rgba(25, 29, 58, 0.25);
+  border: 1.5px solid rgba(15, 23, 42, 0.14);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.65);
   cursor: pointer;
   padding: 0;
-  transition: transform 0.15s ease, box-shadow 0.15s ease;
+  margin: 0;
+  transition: box-shadow 0.15s ease, border-color 0.15s ease;
 }
 
 .color-swatch:hover {
-  transform: scale(1.15);
+  border-color: rgba(25, 29, 58, 0.45);
+  box-shadow: 0 0 0 2px rgba(25, 29, 58, 0.14), inset 0 0 0 1px rgba(255, 255, 255, 0.75);
+}
+
+.color-swatch:focus-visible {
+  outline: 2px solid #3B82F6;
+  outline-offset: 2px;
 }
 
 .color-swatch.picked {
-  border-color: #191D3A;
-  box-shadow: 0 0 0 2.5px #191D3A, 0 1px 3px rgba(25, 29, 58, 0.25);
-  transform: scale(1.1);
+  border-color: #FFFFFF;
+  box-shadow: 0 0 0 2px #191D3A, 0 1px 2px rgba(25, 29, 58, 0.18);
 }
 
 /* Light pastel & custom blocks: readable text via computed contrast color */

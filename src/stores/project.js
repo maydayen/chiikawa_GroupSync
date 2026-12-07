@@ -32,6 +32,7 @@ import {
   validateLeaveRequestSubmission
 } from './workspaceHierarchy.js'
 import { applyTargetRevision, buildPlanningHistoryEntry, parseEffortHours } from '../utils/taskPlanning.js'
+import { findEventsForTask, resolveMember, isValidSlotTime } from '../utils/taskCalendarSync.js'
 
 const WS_LINKS_PREFIX = 'synkita-ws-project-links:'
 const LEAVE_REQ_PREFIX = 'synkita-ws-leave-requests:'
@@ -136,6 +137,9 @@ let _projectsLoadedFor = ''
 let _projectsLoadedAt = 0
 let _realtimeDebounceTimers = {}
 const _inFlightDocumentAnalysis = new Map()
+const _taskMutationSeq = new Map()
+const _pendingTaskMutations = new Set()
+let _tasksIncludePlanning = true
 
 const BASE_MEMBERS = [
   { name: 'You', initials: 'YL', color: '#5c79a4' },
@@ -550,6 +554,8 @@ export const useProjectStore = defineStore('project', {
       _inFlightLoadProjectsUid = ''
       _projectsLoadedFor = ''
       _projectsLoadedAt = 0
+      _taskMutationSeq.clear()
+      _pendingTaskMutations.clear()
       this.sharedLoadedFor = ''
       this.notifications = []
       this.assistantOpen = false
@@ -918,6 +924,7 @@ export const useProjectStore = defineStore('project', {
 
       const calendar = useCalendarStore()
       if (!eventsRes.error) calendar.hydrateFromRows(projectId, eventsRes.data || [])
+      this.syncTaskSlotsFromCalendar(projectId)
       const availabilityStore = availabilityMod.useAvailabilityStore()
       if (!availabilityRes.error) availabilityStore.replaceFromServer(projectId, availabilityRes.data || [])
       const meetingsStore = meetingsMod.useMeetingsStore()
@@ -945,13 +952,66 @@ export const useProjectStore = defineStore('project', {
       return true
     },
 
+    syncTaskSlotsFromCalendar(projectId = this.selected) {
+      if (!projectId) return
+      const calendar = useCalendarStore()
+      for (const task of this.tasks) {
+        if (task.project !== projectId) continue
+        const linkedId = calendar.getLinkedEventId(projectId, task.id)
+        const linked = findEventsForTask(task, calendar.events, projectId, linkedId)
+        const primary = linked[0]
+        if (primary && isValidSlotTime(primary.start) && isValidSlotTime(primary.end)) {
+          if (task.startTime !== primary.start) task.startTime = primary.start
+          if (task.endTime !== primary.end) task.endTime = primary.end
+        }
+      }
+    },
+
+    applyTaskRealtimeChange(projectId, payload) {
+      if (!projectId || this.selected !== projectId || !payload?.eventType) return false
+      const type = payload.eventType
+      if (type === 'DELETE') {
+        const deletedId = payload.old?.id
+        if (!deletedId) return false
+        if (_pendingTaskMutations.has(String(deletedId))) return true
+        this.tasks = this.tasks.filter((t) => String(t.id) !== String(deletedId))
+        this.invalidateProjectCache(projectId)
+        return true
+      }
+      if ((type === 'INSERT' || type === 'UPDATE') && payload.new) {
+        const row = payload.new
+        if (row.project_id && row.project_id !== projectId) return true
+        const rowId = String(row.id)
+        if (_pendingTaskMutations.has(rowId)) return true
+        const mapped = taskFromDb(row, this.memberById)
+        const idx = this.tasks.findIndex((t) => String(t.id) === rowId)
+        const existing = idx >= 0 ? this.tasks[idx] : null
+        // Preserve hydrated schedule time slot (sourced from linked calendar_events)
+        const merged = {
+          ...mapped,
+          ...(existing?.startTime ? { startTime: existing.startTime } : {}),
+          ...(existing?.endTime ? { endTime: existing.endTime } : {}),
+          ...(existing?.tags?.length ? { tags: existing.tags } : {})
+        }
+        if (idx >= 0) {
+          this.tasks[idx] = merged
+        } else {
+          this.tasks.push(merged)
+        }
+        this.syncTaskSlotsFromCalendar(projectId)
+        this.invalidateProjectCache(projectId)
+        return true
+      }
+      return false
+    },
+
     subscribeRealtime() {
       if (isDemoMode || !this.selected) return
       if (this.realtimeChannel && this.realtimeProjectId === this.selected) return
       if (this.realtimeChannel) this.unsubscribeRealtime()
       const projectId = this.selected
       const calendar = useCalendarStore()
-      // Debounce rapid burst realtime notifications (e.g. batch AI task saves) into one clean refetch per table.
+      // Debounce rapid burst realtime notifications (e.g. batch AI task saves) for fallback refetches.
       const schedule = (key, fn, delay = 180) => {
         if (_realtimeDebounceTimers[key]) clearTimeout(_realtimeDebounceTimers[key])
         _realtimeDebounceTimers[key] = setTimeout(() => {
@@ -961,11 +1021,23 @@ export const useProjectStore = defineStore('project', {
       }
       const channel = supabase
         .channel(`project-${projectId}`)
-        .on('postgres_changes', { event: '*', schema: 'public', table: 'tasks', filter: `project_id=eq.${projectId}` }, () => {
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'tasks', filter: `project_id=eq.${projectId}` }, (payload) => {
+          if (this.applyTaskRealtimeChange(projectId, payload)) return
           schedule('tasks', async () => {
             const { data } = await supabase.from('tasks').select('*').eq('project_id', projectId).order('created_at', { ascending: true })
             if (data && this.selected === projectId) {
-              this.tasks = data.map((row) => taskFromDb(row, this.memberById))
+              const prevById = Object.fromEntries(this.tasks.map((t) => [String(t.id), t]))
+              this.tasks = data.map((row) => {
+                const mapped = taskFromDb(row, this.memberById)
+                const prev = prevById[String(mapped.id)]
+                return {
+                  ...mapped,
+                  ...(prev?.startTime ? { startTime: prev.startTime } : {}),
+                  ...(prev?.endTime ? { endTime: prev.endTime } : {}),
+                  ...(prev?.tags?.length ? { tags: prev.tags } : {})
+                }
+              })
+              this.syncTaskSlotsFromCalendar(projectId)
               this.invalidateProjectCache(projectId)
             }
           })
@@ -979,10 +1051,17 @@ export const useProjectStore = defineStore('project', {
             }
           })
         })
-        .on('postgres_changes', { event: '*', schema: 'public', table: 'calendar_events', filter: `project_id=eq.${projectId}` }, () => {
-          schedule('calendar_events', () => {
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'calendar_events', filter: `project_id=eq.${projectId}` }, (payload) => {
+          const result = calendar.applyRealtimeEvent(projectId, payload)
+          if (result?.handled) {
+            this.syncTaskSlotsFromCalendar(projectId)
             this.invalidateProjectCache(projectId)
-            calendar.loadFor(projectId)
+            return
+          }
+          schedule('calendar_events', async () => {
+            this.invalidateProjectCache(projectId)
+            await calendar.loadFor(projectId)
+            this.syncTaskSlotsFromCalendar(projectId)
           })
         })
         .on('postgres_changes', { event: '*', schema: 'public', table: 'project_invites', filter: `project_id=eq.${projectId}` }, () => {
@@ -1363,9 +1442,17 @@ export const useProjectStore = defineStore('project', {
       const remainingHours = normalizedStatus === 'Done'
         ? 0
         : parseEffortHours(task.remainingHours, estimatedHours)
+      const resolvedMember = resolveMember(this.members, {
+        assigneeId: task.assigneeId || '',
+        owner: task.owner || ''
+      })
+      const resolvedOwner = resolvedMember?.name || task.owner || 'Unassigned'
+      const resolvedAssigneeId = resolvedMember?.id || task.assigneeId || ''
       const enriched = {
         status: normalizedStatus,
         ...task,
+        owner: resolvedOwner,
+        assigneeId: resolvedAssigneeId,
         ...(task.targetDate !== undefined ? { targetDate: task.targetDate || '' } : {}),
         ...(task.revisedTargetDate !== undefined ? { revisedTargetDate: task.revisedTargetDate || '' } : {}),
         ...(estimatedHours !== null ? { estimatedHours } : {}),
@@ -1390,13 +1477,13 @@ export const useProjectStore = defineStore('project', {
         this.notify('Task added to the project.')
         return local
       }
-      this.notify('Task added to the shared project.')
       let { data, error } = await supabase
         .from('tasks')
-        .insert({ project_id: this.selected, ...taskToDb(enriched, this.memberByName, { members: this.members }) })
+        .insert({ project_id: this.selected, ...taskToDb(enriched, this.memberByName, { includePlanning: _tasksIncludePlanning, members: this.members }) })
         .select('*')
         .single()
-      if (error && isMissingColumnError(error)) {
+      if (error && isMissingColumnError(error) && _tasksIncludePlanning) {
+        _tasksIncludePlanning = false
         const retry = await supabase
           .from('tasks')
           .insert({ project_id: this.selected, ...taskToDb(enriched, this.memberByName, { includePlanning: false, members: this.members }) })
@@ -1410,10 +1497,13 @@ export const useProjectStore = defineStore('project', {
         this.notify(dbError('add the task'))
         return null
       }
-      // Swap the placeholder for the DB row while preserving Phase 1 planning metadata
+      // Swap the placeholder for the DB row while preserving Phase 1 planning & slot metadata
       const idx = this.tasks.indexOf(local)
       const hydrated = {
         ...taskFromDb(data, this.memberById),
+        ...(enriched.startTime ? { startTime: enriched.startTime } : {}),
+        ...(enriched.endTime ? { endTime: enriched.endTime } : {}),
+        ...(enriched.tags?.length ? { tags: enriched.tags } : {}),
         ...(enriched.targetDate && !data.ai_target_date ? { targetDate: enriched.targetDate } : {}),
         ...(enriched.revisedTargetDate && !data.revised_target_date ? { revisedTargetDate: enriched.revisedTargetDate } : {}),
         ...(enriched.estimatedHours != null && data.estimated_effort_hours == null ? { estimatedHours: enriched.estimatedHours } : {}),
@@ -1421,14 +1511,40 @@ export const useProjectStore = defineStore('project', {
         ...(enriched.planningHistory?.length && !Array.isArray(data.planning_history) ? { planningHistory: enriched.planningHistory } : {})
       }
       if (idx > -1) this.tasks[idx] = hydrated
+      else if (!this.tasks.some((t) => String(t.id) === String(hydrated.id))) this.tasks.push(hydrated)
       this.invalidateProjectCache(this.selected)
+      this.notify('Task added.')
       return idx > -1 ? this.tasks[idx] : hydrated
     },
 
-    async updateTask(id, updates) {
-      const target = this.tasks.find((t) => t.id === id)
+    async updateTask(id, updates, options = {}) {
+      const target = this.tasks.find((t) => String(t.id) === String(id))
       const previous = target ? { ...target } : null
       const patch = { ...updates }
+
+      // Keep authoritative assigneeId and owner name strictly synchronized
+      if (patch.owner !== undefined || patch.assigneeId !== undefined) {
+        const ownerRaw = patch.owner !== undefined ? String(patch.owner || '').trim() : undefined
+        if (ownerRaw !== undefined && (!ownerRaw || ownerRaw.toLowerCase() === 'unassigned')) {
+          patch.owner = 'Unassigned'
+          patch.assigneeId = ''
+        } else {
+          const member = resolveMember(this.members, {
+            assigneeId: patch.assigneeId !== undefined ? patch.assigneeId : '',
+            owner: ownerRaw !== undefined ? ownerRaw : (target?.owner || '')
+          })
+          if (member) {
+            patch.owner = member.name
+            patch.assigneeId = member.id || ''
+          } else if (patch.assigneeId !== undefined && !ownerRaw) {
+            patch.owner = 'Unassigned'
+          } else if (ownerRaw !== undefined) {
+            patch.owner = ownerRaw
+            patch.assigneeId = ''
+          }
+        }
+      }
+
       if (patch.status === 'Done' && target?.status !== 'Done' && patch.completedAt === undefined) {
         patch.completedAt = new Date().toISOString()
         if (patch.remainingHours === undefined && (target?.estimatedHours != null || target?.remainingHours != null)) {
@@ -1438,29 +1554,75 @@ export const useProjectStore = defineStore('project', {
         patch.completedAt = null
       }
       if (target) Object.assign(target, patch)
-      if (isDemoMode) { this.notify('Task updated.'); return true }
-      this.notify('Task updated for everyone.')
+
       const merged = { ...(target || {}), ...patch }
-      let { error } = await supabase
-        .from('tasks')
-        .update(taskToDb(merged, this.memberByName, { members: this.members }))
-        .eq('id', id)
-      if (error && isMissingColumnError(error)) {
-        const retry = await supabase
-          .from('tasks')
-          .update(taskToDb(merged, this.memberByName, { includePlanning: false, members: this.members }))
-          .eq('id', id)
-        error = retry.error
+      const shouldSyncCalendar = options?.syncCalendar !== false && (
+        patch.owner !== undefined ||
+        patch.assigneeId !== undefined ||
+        patch.title !== undefined
+      )
+
+      if (isDemoMode) {
+        if (shouldSyncCalendar && target) {
+          const calendar = useCalendarStore()
+          await calendar.syncTaskMetadata(this.selected, target, {
+            ownerName: merged.owner,
+            assigneeId: merged.assigneeId,
+            title: merged.title
+          })
+        }
+        if (!options?.silent) this.notify('Task updated.')
+        return true
       }
+
+      const taskKey = String(id)
+      const seq = (_taskMutationSeq.get(taskKey) || 0) + 1
+      _taskMutationSeq.set(taskKey, seq)
+      _pendingTaskMutations.add(taskKey)
+
+      const persistTask = async () => {
+        let { error } = await supabase
+          .from('tasks')
+          .update(taskToDb(merged, this.memberByName, { includePlanning: _tasksIncludePlanning, members: this.members }))
+          .eq('id', id)
+        if (error && isMissingColumnError(error) && _tasksIncludePlanning) {
+          _tasksIncludePlanning = false
+          const retry = await supabase
+            .from('tasks')
+            .update(taskToDb(merged, this.memberByName, { includePlanning: false, members: this.members }))
+            .eq('id', id)
+          error = retry.error
+        }
+        return error
+      }
+
+      const calendar = useCalendarStore()
+      const [error] = await Promise.all([
+        persistTask(),
+        shouldSyncCalendar && target
+          ? calendar.syncTaskMetadata(this.selected, target, {
+              ownerName: merged.owner,
+              assigneeId: merged.assigneeId,
+              title: merged.title
+            }).catch((err) => {
+              console.warn('Linked calendar metadata sync failed:', err)
+            })
+          : Promise.resolve()
+      ])
+
+      const isLatest = _taskMutationSeq.get(taskKey) === seq
+      if (isLatest) _pendingTaskMutations.delete(taskKey)
+
       if (error) {
-        if (previous) {
-          const idx = this.tasks.findIndex((t) => t.id === id)
+        if (isLatest && previous) {
+          const idx = this.tasks.findIndex((t) => String(t.id) === taskKey)
           if (idx > -1) this.tasks[idx] = previous
         }
         this.notify(dbError('update the task'))
         return false
       }
       this.invalidateProjectCache(this.selected)
+      if (isLatest && !options?.silent) this.notify('Task updated.')
       return true
     },
 
@@ -1624,9 +1786,10 @@ export const useProjectStore = defineStore('project', {
                 date: sess.date,
                 start: formatTime(parseTime(sess.start)),
                 end: formatTime(parseTime(sess.end)),
-                kind: 'personal',
+                kind: 'team-tasks',
                 location: '',
                 note: `AI replanned session · ${shouldReassign ? ch.suggestedOwner : task.owner}`,
+                owner: shouldReassign ? ch.suggestedOwner : task.owner,
                 sourceTaskId: String(task.id)
               })
             }
@@ -1658,18 +1821,32 @@ export const useProjectStore = defineStore('project', {
     },
 
     async deleteTask(id) {
-      const index = this.tasks.findIndex((t) => t.id === id)
+      const index = this.tasks.findIndex((t) => String(t.id) === String(id))
       const removed = index > -1 ? this.tasks[index] : null
       if (index > -1) this.tasks.splice(index, 1)
-      if (isDemoMode) { this.notify('Task removed.'); return true }
-      this.notify('Task removed for everyone.')
+      const calendar = useCalendarStore()
+      const linkedEvents = removed
+        ? findEventsForTask(removed, calendar.events, this.selected, calendar.getLinkedEventId(this.selected, removed.id))
+        : []
+      if (isDemoMode) {
+        await Promise.all(linkedEvents.map((ev) => calendar.remove(ev.id)))
+        this.notify('Task removed.')
+        return true
+      }
+      const taskKey = String(id)
+      _pendingTaskMutations.add(taskKey)
       const { error } = await supabase.from('tasks').delete().eq('id', id)
+      _pendingTaskMutations.delete(taskKey)
       if (error) {
         if (removed) this.tasks.splice(Math.min(index, this.tasks.length), 0, removed)
         this.notify(dbError('remove the task'))
         return false
       }
+      if (linkedEvents.length) {
+        await Promise.all(linkedEvents.map((ev) => calendar.remove(ev.id).catch(() => {})))
+      }
       this.invalidateProjectCache(this.selected)
+      this.notify('Task removed.')
       return true
     },
 
@@ -3665,9 +3842,12 @@ export const useProjectStore = defineStore('project', {
               date: sess.date,
               start: formatTime(parseTime(sess.start)),
               end: formatTime(parseTime(sess.end)),
-              kind: 'personal',
+              kind: 'team-tasks',
               location: '',
-              note: `AI working session · ${t.owner} · ${t.effort || '2h'}`
+              note: `AI working session · ${t.owner} · ${t.effort || '2h'}`,
+              owner: t.owner,
+              assigneeId: t.assigneeId || '',
+              sourceTaskId: String(t.id)
             })
           })
         } else if (source && hasValidAllocation(source)) {
@@ -3678,9 +3858,12 @@ export const useProjectStore = defineStore('project', {
             date: source.allocatedDate || t.targetDate || t.due,
             start: formatTime(parseTime(source.allocatedStart)),
             end: formatTime(parseTime(source.allocatedEnd)),
-            kind: 'personal',
+            kind: 'team-tasks',
             location: '',
-            note: `AI-allocated · ${t.owner} · ${t.effort || '2h'}`
+            note: `AI-allocated · ${t.owner} · ${t.effort || '2h'}`,
+            owner: t.owner,
+            assigneeId: t.assigneeId || '',
+            sourceTaskId: String(t.id)
           })
         } else {
           unallocated.push({ ...t, due: t.targetDate || t.due })

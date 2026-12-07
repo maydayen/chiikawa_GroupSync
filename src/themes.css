@@ -5334,13 +5334,38 @@ html[data-workspace-theme="midnight-aurora"] .event-dialog .rsvp-decline-btn:hov
   color: var(--dm-overdue-ink);
 }
 
+html[data-workspace-theme="midnight-aurora"] .event-dialog .event-task-meta {
+  background: var(--dm-raised);
+  border-color: var(--dm-border);
+  color: var(--dm-text);
+}
+
+html[data-workspace-theme="midnight-aurora"] .event-dialog .event-task-meta-label {
+  color: var(--dm-muted);
+}
+
+html[data-workspace-theme="midnight-aurora"] .event-dialog .event-task-assignee-chip strong {
+  color: var(--dm-text);
+}
+
 html[data-workspace-theme="midnight-aurora"] .event-dialog .color-swatch {
-  border-color: rgba(241, 244, 252, 0.72);
+  border-color: rgba(241, 244, 252, 0.28);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.22);
+}
+
+html[data-workspace-theme="midnight-aurora"] .event-dialog .color-swatch:hover {
+  border-color: rgba(241, 244, 252, 0.68);
+  box-shadow: 0 0 0 2px rgba(167, 182, 244, 0.28);
+}
+
+html[data-workspace-theme="midnight-aurora"] .event-dialog .color-swatch:focus-visible {
+  outline: 2px solid #A7B6F4;
+  outline-offset: 2px;
 }
 
 html[data-workspace-theme="midnight-aurora"] .event-dialog .color-swatch.picked {
-  border-color: #FFFFFF;
-  box-shadow: 0 0 0 2.5px #A7B6F4;
+  border-color: #161B2E;
+  box-shadow: 0 0 0 2px #A7B6F4, 0 1px 3px rgba(0, 0, 0, 0.4);
 }
 
 html[data-workspace-theme="midnight-aurora"] .event-dialog .event-error {

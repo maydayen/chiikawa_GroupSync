@@ -13,6 +13,7 @@ import { useGdocsStore } from '../../stores/gdocs'
 import { taskCodeFor } from '../../stores/githubAnalytics'
 import { refineTasksInConversation } from '../../services/ilmuService'
 import { planTaskEvents } from '../../stores/planner.js'
+import { findEventsForTask, resolveMember, syncTaskNoteAssignee, isValidSlotTime } from '../../utils/taskCalendarSync.js'
 import {
   suggestMissingAllocations,
   memberWorkloadSummary,
@@ -625,10 +626,8 @@ onUnmounted(() => {
 function linkedTaskEvent(task) {
   if (!task) return null
   const linkedId = calendar.getLinkedEventId(s.selected, task.id)
-  return calendar.events.find((e) => {
-    if (linkedId && e.id === linkedId) return true
-    return e.sourceTaskId === String(task.id)
-  }) || null
+  const matches = findEventsForTask(task, calendar.events, s.selected, linkedId)
+  return matches[0] || null
 }
 
 function toMinutes(hhmm) {
@@ -684,7 +683,10 @@ function suggestOpenSlots(date, excludeTaskId) {
 // Open the Task Detail modal directly in edit mode (no view switch)
 function hydrateTimeSlot(task) {
   const ev = linkedTaskEvent(task)
-  if (ev) return { start: ev.start, end: ev.end }
+  if (ev && isValidSlotTime(ev.start) && isValidSlotTime(ev.end)) return { start: ev.start, end: ev.end }
+  if (isValidSlotTime(task?.startTime) && isValidSlotTime(task?.endTime)) {
+    return { start: task.startTime, end: task.endTime }
+  }
   const allocated = slotLabel(task)
   if (allocated) {
     const m = allocated.match(/(\d{2}:\d{2})\s*-\s*(\d{2}:\d{2})/)
@@ -713,8 +715,14 @@ function openTaskEditModal(task) {
   isEditingInModal.value = true
 }
 function setTaskStatus(task, status) {
-  task.status = status
+  if (!task) return
   closeStatusMenu()
+  if (task.status === status) return
+  if (s.updateTask) {
+    s.updateTask(task.id, { status })
+  } else {
+    task.status = status
+  }
 }
 
 /* ===== Interactive status pill in the Create/Edit Task modal header ===== */
@@ -727,8 +735,15 @@ function closeStatusPillMenu() {
   statusPillMenuOpen.value = false
 }
 function chooseModalStatus(status) {
-  if (isCreatingInModal.value) createStatus.value = status
-  else if (detailTask.value) detailTask.value.status = status
+  if (isCreatingInModal.value) {
+    createStatus.value = status
+  } else if (detailTask.value) {
+    if (isEditingInModal.value) {
+      detailTask.value.status = status
+    } else if (detailTask.value.status !== status) {
+      s.updateTask(detailTask.value.id, { status })
+    }
+  }
   statusPillMenuOpen.value = false
 }
 const modalStatusValue = computed(() =>
@@ -907,14 +922,13 @@ function isAiTaskBlock(e) {
    to matching block titles. */
 function scheduledTimeFor(task) {
   const linkedId = calendar.getLinkedEventId(s.selected, task.id)
-  const blocks = calendar.events
-    .filter((e) => {
-      if (linkedId || e.sourceTaskId === String(task.id)) return e.id === linkedId || e.sourceTaskId === String(task.id)
-      if (!isAiTaskBlock(e)) return false
-      return String(e.title || '').trim().toLowerCase() === String(task.title || '').trim().toLowerCase()
-    })
-    .sort((a, b) => a.date.localeCompare(b.date) || a.start.localeCompare(b.start))
-  if (!blocks.length) return ''
+  const blocks = findEventsForTask(task, calendar.events, s.selected, linkedId)
+  if (!blocks.length) {
+    if (isValidSlotTime(task?.startTime) && isValidSlotTime(task?.endTime)) {
+      return `${task.startTime} – ${task.endTime}`
+    }
+    return ''
+  }
   const first = blocks[0]
   const count = new Set(blocks.map((b) => b.id)).size
   if (count === 1) return `${first.start} – ${first.end}`
@@ -1151,9 +1165,11 @@ async function submitCreateTask() {
   const dueDate = normalizeDateInput(draft.due) || normalizeDateInput(s.today) || s.today
   const slotStart = normalizeSlotTime(draft.slotStart, TASK_DEFAULT_START)
   const slotEnd = normalizeSlotTime(draft.slotEnd, TASK_DEFAULT_END)
-  await s.addTask({
+  const assigneeMember = resolveMember(s.members, { owner: draft.owner })
+  const created = await s.addTask({
     title: trimmedTitle,
-    owner: draft.owner,
+    owner: assigneeMember?.name || draft.owner,
+    assigneeId: assigneeMember?.id || '',
     due: dueDate,
     priority: draft.priority,
     status: createStatus.value,
@@ -1162,13 +1178,15 @@ async function submitCreateTask() {
     ...(parsedTags.length ? { tags: parsedTags } : {})
   })
 
-  // Find the freshly created task and schedule its time slot on the calendar
-  const created = [...s.projectTasks].reverse().find((t) => t.title === trimmedTitle)
-  if (created) {
+  // Schedule the newly created task's linked calendar block using its stable task ID
+  if (created?.id) {
     await calendar.save({
       id: `team-task-${created.id}`,
+      sourceTaskId: String(created.id),
       project: s.selected,
       title: trimmedTitle,
+      owner: created.owner || draft.owner,
+      assigneeId: created.assigneeId || assigneeMember?.id || '',
       date: dueDate,
       start: slotStart,
       end: slotEnd,
@@ -1260,43 +1278,79 @@ async function saveModalEdit() {
   const dueDate = normalizeDateInput(draft.due) || task.due || s.today
   const slotStart = normalizeSlotTime(draft.slotStart, TASK_DEFAULT_START)
   const slotEnd = normalizeSlotTime(draft.slotEnd, TASK_DEFAULT_END)
-  await s.updateTask(task.id, {
-    title: trimmedTitle,
-    owner: draft.owner,
-    due: dueDate,
-    priority: draft.priority,
-    status: modalStatusValue.value,
-    startTime: slotStart,
-    endTime: slotEnd,
-    ...(parsedTags.length ? { tags: parsedTags } : {})
-  })
+  const assigneeMember = resolveMember(s.members, { owner: draft.owner })
+  const resolvedOwner = assigneeMember?.name || (draft.owner || 'Unassigned')
+  const resolvedAssigneeId = assigneeMember?.id || ''
 
-  // Push the new time slot into the linked calendar event so the change
-  // shows up on the Schedule page, in the detail modal, and in badges.
-  const ev = linkedTaskEvent(task)
-  if (ev) {
-    await calendar.save({
-      ...ev,
-      title: trimmedTitle,
-      owner: draft.owner,
-      date: dueDate,
-      start: slotStart,
-      end: slotEnd,
-      project: ev.project || s.selected
-    })
-  } else {
-    // No linked event yet — create one so the task appears on the calendar
-    await calendar.save({
-      id: `team-task-${task.id}`,
-      project: s.selected,
-      title: trimmedTitle,
-      owner: draft.owner,
-      date: dueDate,
-      start: slotStart,
-      end: slotEnd,
-      kind: 'team-tasks'
-    })
-  }
+  // Find all linked calendar events BEFORE updating so title changes never break linkage
+  const linkedId = calendar.getLinkedEventId(s.selected, task.id)
+  const existingEvents = findEventsForTask(task, calendar.events, s.selected, linkedId)
+  const primaryEv = existingEvents[0] || null
+  const extraEvents = existingEvents.slice(1)
+
+  // Persist task update and linked calendar event(s) CONCURRENTLY to minimize
+  // cross-user sync latency (eliminates sequential DB round-trip waterfall).
+  const calendarSaves = primaryEv
+    ? [
+        calendar.save({
+          ...primaryEv,
+          project: primaryEv.project || s.selected,
+          kind: 'team-tasks',
+          sourceTaskId: String(task.id),
+          title: trimmedTitle,
+          owner: resolvedOwner,
+          assigneeId: resolvedAssigneeId,
+          note: syncTaskNoteAssignee(primaryEv.note || '', resolvedOwner),
+          date: dueDate,
+          start: slotStart,
+          end: slotEnd
+        }),
+        ...extraEvents.map((ev) =>
+          calendar.save({
+            ...ev,
+            project: ev.project || s.selected,
+            kind: 'team-tasks',
+            sourceTaskId: String(task.id),
+            title: trimmedTitle,
+            owner: resolvedOwner,
+            assigneeId: resolvedAssigneeId,
+            note: syncTaskNoteAssignee(ev.note || '', resolvedOwner)
+          })
+        )
+      ]
+    : [
+        calendar.save({
+          id: `team-task-${task.id}`,
+          sourceTaskId: String(task.id),
+          project: s.selected,
+          title: trimmedTitle,
+          owner: resolvedOwner,
+          assigneeId: resolvedAssigneeId,
+          date: dueDate,
+          start: slotStart,
+          end: slotEnd,
+          kind: 'team-tasks'
+        })
+      ]
+
+  await Promise.all([
+    s.updateTask(
+      task.id,
+      {
+        title: trimmedTitle,
+        owner: resolvedOwner,
+        assigneeId: resolvedAssigneeId,
+        due: dueDate,
+        priority: draft.priority,
+        status: modalStatusValue.value,
+        startTime: slotStart,
+        endTime: slotEnd,
+        ...(parsedTags.length ? { tags: parsedTags } : {})
+      },
+      { syncCalendar: false }
+    ),
+    ...calendarSaves
+  ])
 
   // Note: state guard reset + modal close happen synchronously in
   // saveAndCloseTask() before this background sync completes.

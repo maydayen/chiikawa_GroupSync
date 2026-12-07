@@ -49,8 +49,28 @@ function unknownColumnName(err) {
   return match ? match[1] : null
 }
 
-export async function writeWithColumnFallback(runWrite, payload, maxRetries = 6) {
-  let current = payload
+// Cache missing columns discovered per table key so subsequent writes succeed
+// on the very first round-trip instead of paying repeated PGRST204 retry RTTs.
+const _knownMissingColumnsByTable = new Map()
+
+function stripColumns(payload, columns) {
+  if (!columns || !columns.size) return payload
+  const stripObj = (obj) => {
+    if (!obj || typeof obj !== 'object') return obj
+    let changed = false
+    const copy = {}
+    for (const [k, v] of Object.entries(obj)) {
+      if (columns.has(k)) changed = true
+      else copy[k] = v
+    }
+    return changed ? copy : obj
+  }
+  return Array.isArray(payload) ? payload.map(stripObj) : stripObj(payload)
+}
+
+export async function writeWithColumnFallback(runWrite, payload, maxRetries = 6, cacheKey = '') {
+  const cachedSet = cacheKey ? _knownMissingColumnsByTable.get(cacheKey) : null
+  let current = cachedSet ? stripColumns(payload, cachedSet) : payload
   for (let attempt = 0; attempt <= maxRetries; attempt++) {
     const result = await runWrite(current)
     if (!result.error || !isUnknownColumnError(result.error)) return result
@@ -61,6 +81,14 @@ export async function writeWithColumnFallback(runWrite, payload, maxRetries = 6)
     if (!column || !isMissing) {
       // Column name couldn't be parsed or isn't in the payload — nothing left to strip
       return result
+    }
+    if (cacheKey) {
+      let set = _knownMissingColumnsByTable.get(cacheKey)
+      if (!set) {
+        set = new Set()
+        _knownMissingColumnsByTable.set(cacheKey, set)
+      }
+      set.add(column)
     }
     if (Array.isArray(current)) {
       current = current.map(row => {

@@ -68,10 +68,11 @@ export function planTaskEvents({ tasks, projectId, events, today = todayKey(), n
             timeZone,
             start: toTime(cursor),
             end: toTime(cursor + block),
-            kind: 'personal',
+            kind: 'team-tasks',
             location: '',
-            note: `[AI] Recommended by AI · ${task.owner || 'You'} · ${task.effort || '2h'} total`,
+            note: `[AI] Recommended by AI · ${task.owner || 'Unassigned'} · ${task.effort || '2h'} total`,
             owner: task.owner || '',
+            assigneeId: task.assigneeId || '',
             sourceTaskId: String(task.id)
           })
           busy.push(planned[planned.length - 1])

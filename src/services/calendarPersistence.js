@@ -9,7 +9,9 @@ export async function persistCalendarEvent(client, projectId, id, payload) {
     : client.from('calendar_events').insert({project_id:projectId,...data}).select('*').single()
   const result = await writeWithColumnFallback(
     data => write(data),
-    payload
+    payload,
+    6,
+    'calendar_events'
   )
   if(result.error)throw new Error(`Calendar change was not saved: ${result.error.message}`)
   if(!result.data)throw new Error('Calendar change was not saved. Check your project access and try again.')

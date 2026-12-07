@@ -15,6 +15,17 @@ import { useMeetingsStore } from '../../stores/meetings.js'
 import { useTeamAvailability } from './useTeamAvailability.js'
 import { useAuthStore } from '../../stores/auth.js'
 import MeetingProposalForm from './MeetingProposalForm.vue'
+import {
+  buildLinkedTaskEventView,
+  extractAiNoteOwner,
+  findTaskForEvent,
+  isLinkedTaskEvent,
+  isTaskAssignedToUser,
+  isValidSlotTime,
+  resolveMember,
+  resolveTaskAssignee,
+  syncTaskNoteAssignee
+} from '../../utils/taskCalendarSync.js'
 const project=useProjectStore(),calendar=useCalendarStore(),availabilityStore=useAvailabilityStore(),meetings=useMeetingsStore(),auth=useAuthStore()
 const route=useRoute()
 const queryDate=typeof route.query.date==='string'&&isDateOnly(route.query.date)?route.query.date:project.today
@@ -24,16 +35,34 @@ watch(()=>project.today,(day,previous)=>{if(selected.value===previous)selected.v
 // The internal key stays 'personal' so DB rows and filter logic are untouched.
 const personalCalendarLabel=computed(()=>`${currentUserName.value} (Me)`)
 const draft=ref({}),categories=computed(()=>[{id:'team',label:'Team meetings'},{id:'personal',label:personalCalendarLabel.value},{id:'team-tasks',label:'Team tasks'}])
-// Calendar field label inside the event dialog. Task-derived blocks show the
-// assignee ("Team tasks (May Yan)") instead of the personal/user label;
-// personal and team-meeting options keep their own labels.
+const taskIdByEventId=computed(()=>{
+ const map={}
+ const projLinks=calendar.taskEventLinks?.[project.selected]||{}
+ for(const[tid,eid]of Object.entries(projLinks))if(eid)map[eid]=String(tid)
+ return map
+})
+const currentUserIdentity=computed(()=>({
+ id:auth.user?.id||'',
+ email:auth.user?.email||'',
+ name:currentUserName.value
+}))
+const draftLinkedTask=computed(()=>{
+ if(!draft.value)return null
+ const lid=draft.value.id?taskIdByEventId.value[draft.value.id]:''
+ if(!isLinkedTaskEvent(draft.value,lid))return null
+ return findTaskForEvent(draft.value,project.projectTasks,lid)
+})
+const draftTaskAssignee=computed(()=>{
+ if(!draftLinkedTask.value&&!isLinkedTaskEvent(draft.value))return null
+ if(draftLinkedTask.value)return resolveTaskAssignee(draftLinkedTask.value,project.members)
+ return resolveTaskAssignee({owner:draft.value?.owner,assigneeId:draft.value?.assigneeId},project.members)
+})
+// Calendar field label inside the event dialog. Task-derived/linked blocks always show
+// Team tasks (never the signed-in user's personal calendar); personal and team-meeting
+// options keep their own labels.
 function calendarOptionLabel(category){
- if(category.id==='team-tasks'&&draft.value.id&&draft.value.kind==='team-tasks'){
-  const task=project.projectTasks.find(t=>
-   String(t.id)===String(draft.value.sourceTaskId||draft.value.derivedFromTaskId)||
-   String(t.title||'').trim().toLowerCase()===String(draft.value.title||'').trim().toLowerCase()
-  )
-  const name=task?assigneeForTask(task).name:(draft.value.owner||'Unassigned')
+ if(category.id==='team-tasks'&&draft.value&&(draft.value.kind==='team-tasks'||draftLinkedTask.value)){
+  const name=draftTaskAssignee.value?.name||draft.value.owner||'Unassigned'
   return `Team tasks (${name||'Unassigned'})`
  }
  return category.label
@@ -58,32 +87,24 @@ function taskSlotTimes(task){
 }
 
 /* ===== Block color customization & owner initials ===== */
-const BLOCK_COLORS=['#DBEAFE','#DCFCE7','#FEE2E2','#EDE9FE','#CCFBF1','#FEF9C3','#FFEDD5','#E0E7FF']
+const BLOCK_COLORS=[
+ {hex:'#DBEAFE',name:'Sky Blue'},
+ {hex:'#DCFCE7',name:'Mint Green'},
+ {hex:'#FEE2E2',name:'Soft Rose'},
+ {hex:'#EDE9FE',name:'Lavender'},
+ {hex:'#CCFBF1',name:'Soft Teal'},
+ {hex:'#FEF9C3',name:'Warm Lemon'},
+ {hex:'#FFEDD5',name:'Soft Peach'},
+ {hex:'#E0E7FF',name:'Periwinkle'}
+]
 function memberByIdOrName(idOrName){
  if(!idOrName)return null
- return project.members.find(m=>(m.id&&m.id===idOrName)||(m.email&&m.email.toLowerCase()===String(idOrName).toLowerCase())||m.name===idOrName)||null
+ return resolveMember(project.members,{assigneeId:idOrName,owner:idOrName})
 }
-// Match a workspace member by uuid/id, email, or case-insensitive name.
-// Used for task assignee resolution — never falls back to the current user.
-function memberByAnyKey(idOrEmailOrName){
- if(!idOrEmailOrName)return null
- const key=String(idOrEmailOrName).trim()
- if(!key)return null
- const lower=key.toLowerCase()
- return project.members.find(m=>
-  (m.id&&m.id===key)||
-  (m.email&&m.email.toLowerCase()===lower)||
-  (m.name&&m.name.toLowerCase()===lower)
- )||null
-}
-// Initials/color for a task's ASSIGNEE only ('May Yan' -> MY, 'JS Chew' -> JC).
-// No current-user fallback: unassigned tasks resolve to UN, never JW.
+// Initials/color for a task's ASSIGNEE only (resolved by stable member ID first).
+// No current-user fallback: unassigned tasks resolve to UN.
 function assigneeForTask(t){
- if(!t||(!t.owner&&!(t.assigneeId||t.assignee_id||t.assignee)))return{initials:'UN',color:'#94A3B8',name:'Unassigned'}
- const direct=memberByAnyKey(t.owner||t.assigneeId||t.assignee_id||t.assignee)
- if(direct)return{initials:direct.initials,color:direct.color,name:direct.name}
- const raw=String(t.owner||t.assigneeId||t.assignee_id||t.assignee)
- return{initials:raw.slice(0,2).toUpperCase(),color:'#7DA6F0',name:raw}
+ return resolveTaskAssignee(t,project.members)
 }
 // Team meeting blocks: all members invited -> "All", a subset -> "X/4"
 function eventAttendeeCount(e){
@@ -99,20 +120,18 @@ function eventAttendeeLabel(e){
 function memberForEvent(e){
  // Team meetings show an "All" pill (rendered separately in the template)
  if(e.kind==='team')return{initials:eventAttendeeLabel(e),name:'All team members',color:'#7DA6F0',isAll:true}
- // Team-task blocks show the ASSIGNEE strictly from the linked task — never
- // the event creator or the signed-in user (JW bug).
- if(e.kind==='team-tasks'){
-  const task=project.projectTasks.find(t=>
-   String(t.id)===String(e.sourceTaskId)||
-   String(t.title||'').trim().toLowerCase()===String(e.title||'').trim().toLowerCase()
-  )
-  return assigneeForTask(task)
+ // Linked task blocks show the ASSIGNEE strictly from the live task — never
+ // the event creator or the currently signed-in user.
+ const lid=e.id?taskIdByEventId.value[e.id]:''
+ if(isLinkedTaskEvent(e,lid)){
+  const task=findTaskForEvent(e,project.projectTasks,lid)
+  if(task)return assigneeForTask(task)
+  return resolveTaskAssignee({owner:e.owner||aiBlockOwner(e),assigneeId:e.assigneeId},project.members)
  }
- // Personal events: resolve the creator (owner name, AI-block note, createdBy
- // name, or DB created_by id) and fall back to the signed-in user.
- const direct=memberByIdOrName(e.owner||aiBlockOwner(e)||e.createdBy||e.created_by)
- const name=direct?.name||e.owner||aiBlockOwner(e)||e.createdBy||currentUserName.value
- if(name)return project.members.find(m=>m.name===name)||{initials:(name||'?').slice(0,2).toUpperCase(),color:'#7DA6F0',name}
+ // Personal events: resolve the creator (owner, createdById, createdBy) and fall back to signed-in user.
+ const direct=resolveMember(project.members,{assigneeId:e.createdById||e.created_by||'',owner:e.owner||e.createdBy||''})
+ const name=direct?.name||e.owner||e.createdBy||currentUserName.value
+ if(name)return direct||{initials:(name||'?').slice(0,2).toUpperCase(),color:'#7DA6F0',name}
  return {initials:'?',color:'#7DA6F0',name:''}
 }
 // Badge identity for a task calendar block (linked event or derived block)
@@ -120,12 +139,8 @@ function assigneeForEvent(e){
  const resolved=memberForEvent(e)
  return resolved&&resolved.initials?resolved:{initials:'UN',color:'#94A3B8',name:'Unassigned'}
 }
-// AI planner blocks carry the assignee in the note ("[AI] Recommended by AI · Owner · ...")
-// which survives the DB round-trip when the owner field itself does not.
 function aiBlockOwner(e){
- if(!(e.note||'').startsWith('[AI]'))return ''
- const parts=String(e.note).split('·').map(p=>p.trim())
- return (parts[1]&&parts[1]!=='You')?parts[1]:''
+ return extractAiNoteOwner(e?.note||'')
 }
 // Lighten any hex color into a soft pastel tint (schedule blocks stay airy)
 function pastelTint(hex){
@@ -162,36 +177,22 @@ function isAiWorkBlock(e){
  return n.startsWith('[AI]')||n.includes('Recommended by AI')
 }
 function isPersonalVisible(e){
- // Regular personal events: visible when they have no owner or belong to the current user
- const owner=String(e.owner||e.createdBy||'').toLowerCase()
- const me=currentUserName.value.toLowerCase()
+ // Regular personal events stay private to their creator (matched by user ID first)
+ if(e.createdById&&auth.user?.id)return String(e.createdById)===String(auth.user.id)
+ const owner=String(e.owner||e.createdBy||'').trim().toLowerCase()
+ const me=currentUserName.value.trim().toLowerCase()
  if(!owner)return true
- if(me&&(owner===me||me.includes(owner)))return true
- return owner==='you'
-}
-// Resolve who a task work block belongs to (AI blocks keep the owner in the note)
-function taskBlockOwner(e){
- const direct=String(e.owner||'').trim()
- if(direct)return direct
- if(isAiWorkBlock(e)){
-  const parts=String(e.note).split('·').map(p=>p.trim())
-  if(parts[1]&&parts[1]!=='You')return parts[1]
- }
- const task=e.sourceTaskId
-   ?project.projectTasks.find(t=>String(t.id)===String(e.sourceTaskId))
-   :project.projectTasks.find(t=>String(t.title||'').trim().toLowerCase()===String(e.title||'').trim().toLowerCase())
- return task?.owner||''
+ if(!auth.user?.id&&owner==='you')return true
+ return Boolean(me&&owner===me)
 }
 function isTaskMine(e){
- const owner=taskBlockOwner(e)
- if(!owner)return true
- const me=currentUserName.value.toLowerCase()
- return owner.toLowerCase()==='you'||(me&&(owner.toLowerCase()===me||me.includes(owner.toLowerCase())))
+ const lid=e.id?taskIdByEventId.value[e.id]:''
+ const task=findTaskForEvent(e,project.projectTasks,lid)
+ if(task)return isTaskAssignedToUser(task,currentUserIdentity.value,project.members)
+ const fallbackOwner=String(e.owner||aiBlockOwner(e)||'').trim()
+ return isTaskAssignedToUser({owner:fallbackOwner,assigneeId:e.assigneeId||''},currentUserIdentity.value,project.members)
 }
 function isTaskVisible(e){
- // Task work blocks (AI blocks + team-task blocks):
- // Personal filter = only the CURRENT USER's tasks (all statuses)
- // Team tasks filter = ALL members' tasks, to review the whole team's load
  const showMine=filters.value.includes('personal')&&isTaskMine(e)
  const showAll=filters.value.includes('team-tasks')
  return showMine||showAll
@@ -222,60 +223,59 @@ const days=computed(()=>mode.value==='Day'?[selected.value]:Array.from({length:7
 // The now-indicator only renders when the currently viewed week/day includes today
 const daysIncludeToday=computed(()=>days.value.includes(clock.value.date))
 const monthDays=computed(()=>{const first=selected.value.slice(0,7)+'-01',start=weekStart(first,clock.value.weekStartDay??1);return Array.from({length:42},(_,i)=>shiftDay(start,i))})
-const events=computed(()=>calendar.events.filter(e=>{
- if(e.project!==project.selected)return false
- // AI task work blocks follow the Personal/Team tasks filters, not the personal-owner rule
- if(e.kind==='personal'&&isAiWorkBlock(e))return isTaskVisible(e)
- // Team-task events are derived from the live tasks array (single source of
- // truth) — hide legacy/duplicate calendar_events rows for the same task so a
- // stale block (old date/time/assignee) can never render next to the live one.
- if(e.kind==='team-tasks')return !isTaskCoveredByLiveTask(e)
- return filters.value.includes(e.kind)&&isPersonalVisible(e)
-}))
-// A team-tasks calendar event is "covered" when a live, schedulable task with
-// the same id or normalized title exists — its derived block replaces any
-// stale calendar_events row.
-function isTaskCoveredByLiveTask(e){
- const titleKey=String(e.title||'').replace(/\s*\(pending\)$/,'').trim().toLowerCase()
- return project.projectTasks.some(t=>{
-  if(t.status==='Done')return false
-  if(String(t.id)===String(e.sourceTaskId))return true
-  return titleKey&&String(t.title||'').trim().toLowerCase()===titleKey
- })
-}
-// Is this task assigned to the signed-in user? Matches by uuid/id, email, or
-// case-insensitive member name — never by creator.
+// Unified single-source task & calendar rendering:
+// 1) Persisted calendar_events linked to a live task keep their authoritative
+//    date/start/end/color/location while pulling live title, assignee, and
+//    kind ('team-tasks') from project.projectTasks.
+// 2) Only live non-Done assigned tasks WITHOUT a persisted calendar_events row
+//    synthesize a fallback derived block (zero duplicates, zero stale slots).
+const resolvedCalendarState=computed(()=>{
+ const persisted=[]
+ const coveredTaskIds=new Set()
+ const projEvents=calendar.events.filter(e=>e.project===project.selected)
+ for(const e of projEvents){
+  const lid=e.id?taskIdByEventId.value[e.id]:''
+  if(isLinkedTaskEvent(e,lid)){
+   const task=findTaskForEvent(e,project.projectTasks,lid)
+   if(task){
+    coveredTaskIds.add(String(task.id))
+    if(task.status==='Done')continue
+    if(!isTaskBlockVisible(task))continue
+    persisted.push(buildLinkedTaskEventView(e,task,project.members))
+   }else{
+    if(!isTaskVisible(e))continue
+    const normalized=e.kind==='team-tasks'?e:{...e,kind:'team-tasks'}
+    persisted.push(normalized)
+   }
+  }else if(filters.value.includes(e.kind)&&(e.kind!=='personal'||isPersonalVisible(e))){
+   persisted.push(e)
+  }
+ }
+ return {persisted,coveredTaskIds}
+})
+const events=computed(()=>resolvedCalendarState.value.persisted)
+// Is this task assigned to the signed-in user? Authoritatively matched by
+// member user ID first (never by creator or substring name matching).
 function isTaskAssignedToCurrentUser(t){
- const key=String(t.owner||t.assigneeId||t.assignee_id||t.assignee||'').trim()
- if(!key||key==='Unassigned')return false
- const me=currentUserName.value
- if(!me)return false
- const lower=key.toLowerCase(),meLower=me.toLowerCase()
- const member=memberByAnyKey(key)
- if(member&&(member.id===auth.user?.id||(member.email&&auth.user?.email&&member.email.toLowerCase()===auth.user.email.toLowerCase())))return true
- return lower===meLower||meLower.includes(lower)||lower.includes(meLower)
+ return isTaskAssignedToUser(t,currentUserIdentity.value,project.members)
 }
 // Should this task block be visible? Team tasks filter shows all; the
-// Personal (Me) filter also includes tasks assigned to the current user.
-// Single boolean check => zero duplicate blocks when both are checked.
+// Personal (Me) filter includes only tasks assigned to the current user.
 function isTaskBlockVisible(t){
  return filters.value.includes('team-tasks')||
   (filters.value.includes('personal')&&isTaskAssignedToCurrentUser(t))
 }
-// Task-derived calendar blocks ("Team tasks" + "mine under Personal"):
-// the live tasks array is the SINGLE SOURCE OF TRUTH — every visible task
-// renders exactly one block at its normalized ISO due date (default
-// 09:00–10:00 when no saved slot), so board edits reflect here instantly.
 const taskCalendarBlocks=computed(()=>{
  if(!filters.value.includes('team-tasks')&&!filters.value.includes('personal'))return []
+ const covered=resolvedCalendarState.value.coveredTaskIds
  return project.projectTasks
-  .filter(t=>t.status!=='Done'&&t.owner&&t.owner!=='Unassigned'&&isTaskBlockVisible(t))
+  .filter(t=>t.status!=='Done'&&!covered.has(String(t.id))&&(t.assigneeId||(t.owner&&t.owner!=='Unassigned'))&&isTaskBlockVisible(t))
   .map(t=>{
    const date=isDateOnly(t.due)?t.due:(t.due?normalizeDateInput(t.due):'')
    if(!date)return null
    const {start,end}=taskSlotTimes(t)
    const assignee=assigneeForTask(t)
-   return {id:`derived-task-${t.id}`,project:project.selected,title:t.title,date,start,end,kind:'team-tasks',owner:assignee.name,initials:assignee.initials,memberColor:assignee.color,note:'Task due — from Task Progress',derivedFromTaskId:String(t.id)}
+   return {id:`derived-task-${t.id}`,sourceTaskId:String(t.id),derivedFromTaskId:String(t.id),project:project.selected,title:t.title,date,start,end,kind:'team-tasks',owner:assignee.name,assigneeId:assignee.id,initials:assignee.initials,memberColor:assignee.color,note:'Task due — from Task Progress'}
   })
   .filter(Boolean)
 })
@@ -329,9 +329,21 @@ function startEventDrag(event,mode,pointerEvent){event=event.sourceEvent||event;
 function onEventDragMove(e){const d=drag.value;if(!d||e.pointerId!==d.pointerId)return;if(!d.moved&&Math.abs(e.clientX-d.originX)<DRAG_THRESHOLD&&Math.abs(e.clientY-d.originY)<DRAG_THRESHOLD)return;d.moved=true;const lo=gridStart.value*60,hi=gridEndHour.value*60;if(d.mode==='move'){const dy=e.clientY-d.originY;const dMin=Math.round(dy/GRID_ROW*60/SNAP_MIN)*SNAP_MIN;let idx=d.dateIndex;const dayEls=[...document.querySelectorAll('.calendar-day')];dayEls.forEach((el,i)=>{const r=el.getBoundingClientRect();if(e.clientX>=r.left&&e.clientX<=r.right)idx=i});const nd=days.value[Math.min(Math.max(idx,0),days.value.length-1)]||d.date;const sMin=Math.max(lo,Math.min(hi-15,minutes(d.startStart)+dMin));const eMin=Math.min(hi,sMin+(Date.parse(eventInstants(d.event).endsAt)-Date.parse(eventInstants(d.event).startsAt))/60000);d.deltaMin=dMin;d.endDate=nd;d.endStart=fmt(sMin);d.endEnd=fmt(eMin)}else{const dy=e.clientY-d.originY;const dMin=Math.round(dy/GRID_ROW*60/SNAP_MIN)*SNAP_MIN;let eMin=Math.max(minutes(d.startStart)+30,Math.min(hi===1440?1439:hi,minutes(d.startEnd)+dMin));d.endEnd=fmt(eMin)}}
 function fmt(m){return String(Math.floor(m/60)).padStart(2,'0')+':'+String(m%60).padStart(2,'0')}
 let suppressClickUntil=0
-async function onEventDragEnd(e){const d=drag.value;drag.value=null;window.removeEventListener('pointermove',onEventDragMove);window.removeEventListener('pointerup',onEventDragEnd);window.removeEventListener('pointercancel',onEventDragEnd);if(!d||e.type==='pointercancel')return;if(d.moved){suppressClickUntil=Date.now()+300;const patch={date:d.endDate,start:d.endStart,end:d.endEnd};if(patch.date===d.event.date&&patch.start===d.event.start&&patch.end===d.event.end)return;try{await calendar.save(d.mode==='move'?moveEvent(d.event,patch.date,patch.start):{...d.event,...patch,endDate:patch.date,timeZone:preferredTimeZone()})}catch(cause){project.notify(cause.message);return}selected.value=patch.date;if(minutes(patch.start)<gridStart.value*60||minutes(patch.end)>gridEndHour.value*60)setTimeframe('full',true)}}
-async function openEvent(event=null,date=selected.value,hour=9,endTime=null){event=event?.sourceEvent||event;error.value='';draft.value=event?{...event}:{id:null,project:project.selected,title:'',date,start:typeof hour==='string'?hour:String(hour).padStart(2,'0')+':00',end:endTime||fmt(Math.min((typeof hour==='string'?minutes(hour):Number(hour)*60)+60,1439)),kind:eventMode.value==='propose'?'team':'personal',location:'',note:'',color:''};syncAttendees(draft.value.kind);attendees.value=draft.value.id&&draft.value.kind==='team'&&attendees.value.length?attendees.value:(draft.value.kind==='team'?project.members.map(m=>m.name):[]);await nextTick();dialog.value.showModal()}
-async function save(){if(eventMode.value==='propose'&&!draft.value.id){await meetingsProposalSave();return}error.value=eventError(draft.value);if(error.value)return;const wasExisting=Boolean(draft.value.id);const normalizedDate=normalizeDateInput(draft.value.date);if(!normalizedDate){error.value='Choose a valid date (DD/MM/YYYY or YYYY-MM-DD).';return}draft.value.date=normalizedDate;const toSave={...draft.value,project:project.selected,createdBy:draft.value.createdBy||currentUserName.value,endDate:normalizeDateInput(draft.value.endDate)||normalizedDate,timeZone:preferredTimeZone()};if(!toSave.status||toSave.status==='pending'&&toSave.kind!=='team')toSave.status='confirmed';if(toSave.kind==='team'){if(!wasExisting||!toSave.attendeeResponses){toSave.attendees=[...attendees.value];toSave.attendeeResponses=Object.fromEntries(attendees.value.map(n=>[n,n==='You'?'confirmed':'pending']));toSave.status='pending'}}else delete toSave.attendeeResponses;let saved;try{saved=await calendar.save(toSave)}catch(cause){error.value=cause.message;return}draft.value={...(saved||toSave)};scheduleView.value='events';selected.value=draft.value.date;dialog.value.close();await nextTick();if(minutes(draft.value.start)<gridStart.value*60||minutes(draft.value.end)>gridEndHour.value*60)setTimeframe('full',true);if(draft.value.kind==='team'&&!wasExisting){const who=attendees.value.join(', ');project.pushNotification(`You scheduled '${draft.value.title}' for ${label(draft.value.date,{month:'short',day:'numeric'})}, ${draft.value.start}–${draft.value.end} — invited: ${who}.`);project.notify(`Meeting saved — all ${attendees.value.length} team members added and notified.`)}else project.notify(wasExisting?'Event updated.':'Event added.')}
+async function syncLinkedTaskAfterScheduleEdit(savedEvent,{allowTitleSync=false}={}){
+ if(!savedEvent)return
+ const lid=savedEvent.id?taskIdByEventId.value[savedEvent.id]:''
+ const task=findTaskForEvent(savedEvent,project.projectTasks,lid)
+ if(!task)return
+ // Keep official task deadline (`task.due`) strictly intact when moving/resizing a working session!
+ if(isValidSlotTime(savedEvent.start))task.startTime=savedEvent.start
+ if(isValidSlotTime(savedEvent.end))task.endTime=savedEvent.end
+ if(allowTitleSync&&savedEvent.title&&savedEvent.title.trim()&&savedEvent.title.trim()!==task.title){
+  await project.updateTask(task.id,{title:savedEvent.title.trim(),startTime:savedEvent.start,endTime:savedEvent.end},{syncCalendar:false,silent:true})
+ }
+}
+async function onEventDragEnd(e){const d=drag.value;drag.value=null;window.removeEventListener('pointermove',onEventDragMove);window.removeEventListener('pointerup',onEventDragEnd);window.removeEventListener('pointercancel',onEventDragEnd);if(!d||e.type==='pointercancel')return;if(d.moved){suppressClickUntil=Date.now()+300;const patch={date:d.endDate,start:d.endStart,end:d.endEnd};if(patch.date===d.event.date&&patch.start===d.event.start&&patch.end===d.event.end)return;const lid=d.event.id?taskIdByEventId.value[d.event.id]:'';const linkedTask=isLinkedTaskEvent(d.event,lid)?findTaskForEvent(d.event,project.projectTasks,lid):null;const baseEvent=linkedTask?buildLinkedTaskEventView(d.event,linkedTask,project.members):d.event;let saved;try{saved=await calendar.save(d.mode==='move'?moveEvent(baseEvent,patch.date,patch.start):{...baseEvent,...patch,endDate:patch.date,timeZone:preferredTimeZone()})}catch(cause){project.notify(cause.message);return}await syncLinkedTaskAfterScheduleEdit(saved||baseEvent);selected.value=patch.date;if(minutes(patch.start)<gridStart.value*60||minutes(patch.end)>gridEndHour.value*60)setTimeframe('full',true)}}
+async function openEvent(event=null,date=selected.value,hour=9,endTime=null){event=event?.sourceEvent||event;error.value='';if(event){const lid=event.id?taskIdByEventId.value[event.id]:'';const liveEvent=calendar.events.find(e=>e.id===event.id)||event;const task=isLinkedTaskEvent(liveEvent,lid)?findTaskForEvent(liveEvent,project.projectTasks,lid):null;draft.value=task?buildLinkedTaskEventView(liveEvent,task,project.members):(isLinkedTaskEvent(liveEvent,lid)?{...liveEvent,kind:'team-tasks'}:{...liveEvent})}else{draft.value={id:null,project:project.selected,title:'',date,start:typeof hour==='string'?hour:String(hour).padStart(2,'0')+':00',end:endTime||fmt(Math.min((typeof hour==='string'?minutes(hour):Number(hour)*60)+60,1439)),kind:eventMode.value==='propose'?'team':'personal',location:'',note:'',color:''}}syncAttendees(draft.value.kind);attendees.value=draft.value.id&&draft.value.kind==='team'&&attendees.value.length?attendees.value:(draft.value.kind==='team'?project.members.map(m=>m.name):[]);await nextTick();dialog.value.showModal()}
+async function save(){if(eventMode.value==='propose'&&!draft.value.id){await meetingsProposalSave();return}error.value=eventError(draft.value);if(error.value)return;const wasExisting=Boolean(draft.value.id);const normalizedDate=normalizeDateInput(draft.value.date);if(!normalizedDate){error.value='Choose a valid date (DD/MM/YYYY or YYYY-MM-DD).';return}draft.value.date=normalizedDate;const linkedTask=draftLinkedTask.value;const assignee=linkedTask?resolveTaskAssignee(linkedTask,project.members):null;const toSave={...draft.value,project:project.selected,createdBy:draft.value.createdBy||currentUserName.value,endDate:normalizeDateInput(draft.value.endDate)||normalizedDate,timeZone:preferredTimeZone(),...(linkedTask?{kind:'team-tasks',sourceTaskId:String(linkedTask.id),owner:assignee.name,assigneeId:assignee.id,note:syncTaskNoteAssignee(draft.value.note||'',assignee.name)}:{})};if(!toSave.status||toSave.status==='pending'&&toSave.kind!=='team')toSave.status='confirmed';if(toSave.kind==='team'){if(!wasExisting||!toSave.attendeeResponses){toSave.attendees=[...attendees.value];toSave.attendeeResponses=Object.fromEntries(attendees.value.map(n=>[n,n==='You'?'confirmed':'pending']));toSave.status='pending'}}else delete toSave.attendeeResponses;let saved;try{saved=await calendar.save(toSave)}catch(cause){error.value=cause.message;return}await syncLinkedTaskAfterScheduleEdit(saved||toSave,{allowTitleSync:true});draft.value={...(saved||toSave)};scheduleView.value='events';selected.value=draft.value.date;dialog.value.close();await nextTick();if(minutes(draft.value.start)<gridStart.value*60||minutes(draft.value.end)>gridEndHour.value*60)setTimeframe('full',true);if(draft.value.kind==='team'&&!wasExisting){const who=attendees.value.join(', ');project.pushNotification(`You scheduled '${draft.value.title}' for ${label(draft.value.date,{month:'short',day:'numeric'})}, ${draft.value.start}–${draft.value.end} — invited: ${who}.`);project.notify(`Meeting saved — all ${attendees.value.length} team members added and notified.`)}else project.notify(wasExisting?'Event updated.':'Event added.')}
 async function meetingsProposalSave(){if(!draft.value.title.trim()){error.value='Give the meeting a title.';return}if(draft.value.end<=draft.value.start){error.value='The end time must be after the start time.';return}
  const proposalDate=normalizeDateInput(draft.value.date)
  if(!proposalDate){error.value='Choose a valid date (DD/MM/YYYY or YYYY-MM-DD).';return}
@@ -398,5 +410,5 @@ const viewOptions=[{value:'Day',label:'Day'},{value:'Week',label:'Week'},{value:
  <div class="slot-members-section"><h3>Busy / unavailable</h3><div v-if="slotBusy().length" class="slot-member-list"><div v-for="m in slotBusy()" :key="'b'+(m.id||m.name)" class="slot-member"><span class="avatar" :style="{background:m.color}">{{m.initials}}</span><div class="slot-member-status"><span>{{m.name}}</span><small>{{busyReason(m)}}</small></div></div></div><p v-else class="slot-empty">Everyone is free — no conflicts.</p></div>
  <footer><button type="button" class="button secondary" @click="closeSlotDetails">Close</button><button class="button primary" :disabled="!slotFree().length">{{slotFree().length?'Propose meeting':'Unavailable'}}</button></footer></form></dialog>
  <dialog ref="dialog" class="event-dialog" @click="e=>{if(e.target===dialog)dialog.close()}"><form @submit.prevent="save"><header><div class="event-dialog-title"><div><p class="eyebrow">{{eventMode==='propose'&&!draft.id?'COORDINATE YOUR TEAM':'A MOMENT ON YOUR CALENDAR'}}</p><h2>{{draft.id?'Edit event':eventMode==='propose'?'Propose meeting':'Create event'}}</h2></div><button type="button" class="icon-button" aria-label="Close event editor" @click="dialog.close()"><Icon name="X"/></button></div></header><div v-if="!draft.id" class="event-mode-toggle" role="tablist"><button type="button" :class="{active:eventMode==='event'}" @click="eventMode='event';draft.kind='personal'"><Icon name="CalendarDays" :size="14"/>Schedule event</button><button type="button" :class="{active:eventMode==='propose'}" @click="eventMode='propose';draft.kind='team'"><Icon name="Users" :size="14"/>Propose meeting</button></div><label>Event title<input v-model="draft.title" :required="!(eventMode==='propose'&&!draft.id)" autofocus maxlength="100" placeholder="What’s happening?"></label><MeetingProposalForm v-if="eventMode==='propose'&&!draft.id" ref="meetingsProposal" :selected="selected" v-model:title="draft.title" v-model:date="draft.date" v-model:start="draft.start" v-model:end="draft.end" @proposed="meetingProposed" @slot-applied="onSlotApplied" />
-<div class="event-form-row"><label>Date<input type="date" :required="!(eventMode==='propose'&&!draft.id)" v-model="draft.date"></label><label>Calendar<AppSelect v-model="draft.kind" :options="categorySelectOptions" :disabled="eventMode==='propose'&&!draft.id" aria-label="Event calendar" full-width /></label><label class="block-color-field">Block color<span class="color-picker-row"><button v-for="c in BLOCK_COLORS" :key="c" type="button" class="color-swatch" :class="{picked:draft.color===c}" :style="{background:c}" :aria-label="`Pick block color ${c}`" @click="draft.color=draft.color===c?'':c"></button></span></label></div><div v-if="isTeamDraft&&(attendees.length||draft.attendeeResponses)" class="attendees-row rsvp-row"><div class="attendees-header"><strong>Attendees &amp; RSVP ({{draft.id&&draft.attendeeResponses?confirmedCount(draft):0}} of {{draft.id&&draft.attendeeResponses?Object.keys(draft.attendeeResponses).length:attendees.length}} confirmed)</strong><span class="attendees-badge">{{draft.id&&draft.attendeeResponses&&confirmedCount(draft)===Object.keys(draft.attendeeResponses).length&&Object.keys(draft.attendeeResponses).length>0?'Confirmed':'Pending confirmation'}}</span></div><div class="attendees-grid"><label v-for="m in project.members.filter(mm=>draft.id&&draft.attendeeResponses?draft.attendeeResponses[mm.name]!==undefined:attendees.includes(mm.name))" :key="m.id||m.name" class="attendee-chip unified" :class="{off:draft.id&&draft.attendeeResponses&&!draft.attendeeResponses[m.name], locked:m.name==='You'}"><span class="attendee-left"><span class="avatar" :style="{background:m.color}">{{m.initials}}</span><span class="attendee-name">{{m.name}}</span></span><span class="attendee-right"><template v-if="draft.id&&draft.attendeeResponses"><em class="rsvp-status" :class="draft.attendeeResponses[m.name]==='confirmed'?'rsvp-yes':'rsvp-wait'">{{draft.attendeeResponses[m.name]==='confirmed'?'Confirmed ✓':'Pending ⏳'}}</em><button v-if="m.name==='You'&&draft.attendeeResponses[m.name]!=='confirmed'" type="button" class="rsvp-confirm-btn" @click="confirmAttendance(draft,m.name)">Confirm attendance</button><button v-if="m.name==='You'&&draft.attendeeResponses[m.name]!=='confirmed'" type="button" class="rsvp-decline-btn" @click="declineAttendance(draft,m.name)">Decline</button><button v-if="!draft.id&&m.name!=='You'" type="button" class="attendee-remove" :aria-label="'Remove ' + m.name" @click.prevent="toggleAttendee(m.name)">×</button></template><template v-else><input type="checkbox" :checked="attendees.includes(m.name)" :disabled="m.name==='You'" @change="toggleAttendee(m.name)"></template></span></label></div></div><div class="event-form-row" ref="timeRowRef" :class="{'time-row-pulse':timeRowPulsing}"><label>Starts<input type="time" required v-model="draft.start"></label><label>Ends<input type="time" required v-model="draft.end"></label></div><label v-if="(draft.endDate && draft.endDate!==draft.date) || draft.end<=draft.start">End date<input type="date" :min="draft.date" v-model="draft.endDate" required></label><label>Location <small>optional</small><input v-model="draft.location" maxlength="100" placeholder="A room, a place, a video link"></label><label>Notes <small>optional</small><textarea v-model="draft.note" rows="2" maxlength="1000" placeholder="A little context for your team"></textarea></label><p v-if="error" role="alert" class="event-error">{{error}}</p><footer><button v-if="draft.id" type="button" class="delete-event" @click="remove">Delete event</button><span v-else class="event-timezone">{{ tzSummary }}</span><div><button type="button" class="button secondary" @click="dialog.close()">Cancel</button><button class="button primary">{{draft.id?'Save changes':eventMode==='propose'?'Propose meeting':'Create event'}}</button></div></footer></form></dialog>
+<div class="event-form-row"><label>Date<input type="date" :required="!(eventMode==='propose'&&!draft.id)" v-model="draft.date"></label><label>Calendar<AppSelect v-model="draft.kind" :options="categorySelectOptions" :disabled="(eventMode==='propose'&&!draft.id)||Boolean(draftLinkedTask)" aria-label="Event calendar" full-width /></label><div v-if="draftTaskAssignee" class="event-task-meta" role="note"><span class="event-task-meta-item"><span class="event-task-meta-label">Assignee</span><span class="event-task-assignee-chip"><span class="member-pill" :style="{background:draftTaskAssignee.color}">{{draftTaskAssignee.initials}}</span><strong>{{draftTaskAssignee.name}}</strong></span></span><span v-if="draftLinkedTask&&draftLinkedTask.due" class="event-task-meta-item"><span class="event-task-meta-label">Task due</span><span>{{label(draftLinkedTask.due,{month:'short',day:'numeric',year:'numeric'})}}</span></span></div><label class="block-color-field">Block color<span class="color-picker-row" role="group" aria-label="Block color"><button v-for="c in BLOCK_COLORS" :key="c.hex" type="button" class="color-swatch" :class="{picked:draft.color===c.hex}" :style="{background:c.hex}" :title="c.name" :aria-label="`Block color: ${c.name}`" :aria-pressed="draft.color===c.hex" @click="draft.color=draft.color===c.hex?'':c.hex"></button></span></label></div><div v-if="isTeamDraft&&(attendees.length||draft.attendeeResponses)" class="attendees-row rsvp-row"><div class="attendees-header"><strong>Attendees &amp; RSVP ({{draft.id&&draft.attendeeResponses?confirmedCount(draft):0}} of {{draft.id&&draft.attendeeResponses?Object.keys(draft.attendeeResponses).length:attendees.length}} confirmed)</strong><span class="attendees-badge">{{draft.id&&draft.attendeeResponses&&confirmedCount(draft)===Object.keys(draft.attendeeResponses).length&&Object.keys(draft.attendeeResponses).length>0?'Confirmed':'Pending confirmation'}}</span></div><div class="attendees-grid"><label v-for="m in project.members.filter(mm=>draft.id&&draft.attendeeResponses?draft.attendeeResponses[mm.name]!==undefined:attendees.includes(mm.name))" :key="m.id||m.name" class="attendee-chip unified" :class="{off:draft.id&&draft.attendeeResponses&&!draft.attendeeResponses[m.name], locked:m.name==='You'}"><span class="attendee-left"><span class="avatar" :style="{background:m.color}">{{m.initials}}</span><span class="attendee-name">{{m.name}}</span></span><span class="attendee-right"><template v-if="draft.id&&draft.attendeeResponses"><em class="rsvp-status" :class="draft.attendeeResponses[m.name]==='confirmed'?'rsvp-yes':'rsvp-wait'">{{draft.attendeeResponses[m.name]==='confirmed'?'Confirmed ✓':'Pending ⏳'}}</em><button v-if="m.name==='You'&&draft.attendeeResponses[m.name]!=='confirmed'" type="button" class="rsvp-confirm-btn" @click="confirmAttendance(draft,m.name)">Confirm attendance</button><button v-if="m.name==='You'&&draft.attendeeResponses[m.name]!=='confirmed'" type="button" class="rsvp-decline-btn" @click="declineAttendance(draft,m.name)">Decline</button><button v-if="!draft.id&&m.name!=='You'" type="button" class="attendee-remove" :aria-label="'Remove ' + m.name" @click.prevent="toggleAttendee(m.name)">×</button></template><template v-else><input type="checkbox" :checked="attendees.includes(m.name)" :disabled="m.name==='You'" @change="toggleAttendee(m.name)"></template></span></label></div></div><div class="event-form-row" ref="timeRowRef" :class="{'time-row-pulse':timeRowPulsing}"><label>Starts<input type="time" required v-model="draft.start"></label><label>Ends<input type="time" required v-model="draft.end"></label></div><label v-if="(draft.endDate && draft.endDate!==draft.date) || draft.end<=draft.start">End date<input type="date" :min="draft.date" v-model="draft.endDate" required></label><label>Location <small>optional</small><input v-model="draft.location" maxlength="100" placeholder="A room, a place, a video link"></label><label>Notes <small>optional</small><textarea v-model="draft.note" rows="2" maxlength="1000" placeholder="A little context for your team"></textarea></label><p v-if="error" role="alert" class="event-error">{{error}}</p><footer><button v-if="draft.id" type="button" class="delete-event" @click="remove">Delete event</button><span v-else class="event-timezone">{{ tzSummary }}</span><div><button type="button" class="button secondary" @click="dialog.close()">Cancel</button><button class="button primary">{{draft.id?'Save changes':eventMode==='propose'?'Propose meeting':'Create event'}}</button></div></footer></form></dialog>
 </template>
