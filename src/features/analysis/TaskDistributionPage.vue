@@ -164,26 +164,6 @@ const totalScheduledHours = computed(() => workloadSummary.value.totals.totalSch
 const totalUnscheduledHours = computed(() => workloadSummary.value.totals.totalUnscheduledHours)
 const hasManualDraftEdits = computed(() => s.distributedTasks.some((t) => t?.editedByUser))
 
-const validationBannerMeta = computed(() => {
-  const v = planValidation.value
-  if (!v) return null
-  if (v.usedFallback) {
-    return {
-      tone: 'warning',
-      title: v.fullyValidated
-        ? 'Deterministic baseline plan (ILMU AI unavailable)'
-        : 'Deterministic baseline plan — needs review'
-    }
-  }
-  if (v.fullyValidated) {
-    return { tone: 'valid', title: 'Validated adaptive plan' }
-  }
-  if (v.validationStatus === 'infeasible' || (v.errors?.length > 0) || totalUnscheduledHours.value >= 0.5) {
-    return { tone: 'danger', title: 'Schedule conflicts or unscheduled work — review required' }
-  }
-  return { tone: 'warning', title: 'Plan needs review before saving' }
-})
-
 function markTaskEdited(task) {
   if (task) task.editedByUser = true
   s.persistProjectAnalysisContext(s.selected)
@@ -1507,6 +1487,10 @@ function deleteTaskById(id) {
                 <span>{{ q }}</span>
               </button>
             </div>
+            <p class="analysis-ask-syncy-hint">
+              <Icon name="Sparkles" :size="13" />
+              <span>Need custom adjustments or have other requests? Chat with <button type="button" class="analysis-ask-syncy-link" @click="s.assistantOpen = true">Ask Syncy</button> to refine your plan.</span>
+            </p>
 
             <div class="analysis-task-list">
               <div v-if="!s.distributedTasks.length && !loading" class="analysis-tasks-empty">
@@ -1516,42 +1500,6 @@ function deleteTaskById(id) {
                   Analyze with ILMU AI
                 </button>
                 <p v-else>No document uploaded yet. Add a document in Document &amp; team first.</p>
-              </div>
-
-              <div
-                v-if="planValidation && validationBannerMeta"
-                class="dist-validation-banner"
-                role="status"
-              >
-                <div class="dist-validation-head">
-                  <Icon :name="validationBannerMeta.tone === 'valid' ? 'ShieldCheck' : 'AlertTriangle'" :size="14" />
-                  <strong>{{ validationBannerMeta.title }}</strong>
-                  <span v-if="planValidation.validationMode" class="dist-plan-chip" style="margin-left: auto;">
-                    {{ planValidation.validationMode === 'rubric' ? 'Rubric-checked' : 'Requirements-checked' }}
-                  </span>
-                </div>
-                <p v-if="s.extractedFacts && (s.extractedFacts.officialStartDate || s.extractedFacts.officialDeadline || s.extractedFacts.milestones?.length)" class="dist-validation-assumption" style="margin: 4px 0 6px;">
-                  <strong>Document facts:</strong>
-                  <template v-if="s.extractedFacts.officialStartDate"> Start {{ s.extractedFacts.officialStartDate }}</template>
-                  <template v-if="s.extractedFacts.officialDeadline"> · Official deadline {{ s.extractedFacts.officialDeadline }}</template>
-                  <template v-if="s.extractedFacts.milestones?.length"> · {{ s.extractedFacts.milestones.length }} milestones</template>
-                  <template v-if="s.extractedFacts.hasRubric"> · Rubric ({{ s.extractedFacts.totalRubricMarks || 100 }} marks)</template>
-                </p>
-                <p v-if="planValidation.usedFallback && planValidation.fallbackReason" class="dist-plan-risk" style="margin: 0 0 6px;">
-                  {{ planValidation.fallbackReason }}
-                </p>
-                <ul v-if="planValidation.errors?.length" class="dist-validation-list">
-                  <li v-for="(e, i) in planValidation.errors.slice(0, 4)" :key="'e-' + i">{{ e.message }}</li>
-                </ul>
-                <ul v-if="planValidation.warnings?.length" class="dist-validation-list">
-                  <li v-for="(w, i) in planValidation.warnings.slice(0, 4)" :key="'w-' + i">{{ w.message }}</li>
-                </ul>
-                <p v-if="planValidation.remediationSuggestions?.length" class="dist-validation-assumption" style="margin: 4px 0;">
-                  <strong>Suggested fix:</strong> {{ planValidation.remediationSuggestions.slice(0, 2).join(' ') }}
-                </p>
-                <p v-if="planValidation.assumptions?.length" class="dist-validation-assumption">
-                  <strong>Assumptions:</strong> {{ planValidation.assumptions.slice(0, 2).join(' ') }}
-                </p>
               </div>
 
               <article
@@ -1596,15 +1544,6 @@ function deleteTaskById(id) {
                     <span v-else-if="taskUnscheduledHours(task) >= 0.5" class="dist-alloc-warning">{{ taskUnscheduledHours(task) }}h unscheduled</span>
                   </template>
                   <span v-else class="dist-alloc-label muted">Unscheduled ({{ taskEstimatedHours(task) }}h estimated)</span>
-                </div>
-
-                <div v-if="task.explanation || task.rubricRequirement || task.sourceRef || task.requirementType === 'suggested_support' || task.dependsOn?.length || task.schedulingRisk" class="dist-plan-notes">
-                  <span v-if="task.sourceRef" class="dist-plan-chip">{{ task.sourceRef }}</span>
-                  <span v-if="task.requirementType === 'suggested_support'" class="dist-plan-chip">AI suggested</span>
-                  <span v-if="task.rubricRequirement" class="dist-plan-chip">{{ planValidation?.validationMode === 'rubric' ? 'Rubric' : 'Requirement' }}: {{ task.rubricRequirement }}</span>
-                  <span v-if="task.dependsOn?.length" class="dist-plan-chip">After: {{ task.dependsOn.join(', ') }}</span>
-                  <p v-if="task.explanation" class="dist-plan-reason">{{ task.explanation }}</p>
-                  <p v-if="task.schedulingRisk" class="dist-plan-risk">Risk: {{ task.schedulingRisk }}</p>
                 </div>
 
                 <div class="dist-task-meta">
@@ -2700,7 +2639,12 @@ function deleteTaskById(id) {
   .distribution-grid { grid-template-columns: 1fr; }
   .distribution-side { position: static; }
 }
-.distribution-grid .analysis-tasks { width: 100%; margin: 0; }
+.distribution-grid .analysis-tasks {
+  width: 100%;
+  margin: 0;
+  min-height: 680px;
+  max-height: calc(100vh - 96px);
+}
 
 /* Right sticky summary panel */
 .distribution-side {

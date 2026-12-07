@@ -62,11 +62,11 @@ export async function detectProjectMetadata(params) {
 }
 
 export async function analyzeDocumentForTasks(params) {
-  return postAnalysis({ action: 'analyze', ...params })
+  return postAnalysis({ action: 'analyze', ...params }, { timeoutMs: 120000 })
 }
 
 export async function refineTasksInConversation(params) {
-  return postAnalysis({ action: 'refine', ...params })
+  return postAnalysis({ action: 'refine', ...params }, { timeoutMs: 120000 })
 }
 
 export async function verifySubmission(params) {
@@ -116,7 +116,7 @@ export async function requestWeeklyDocsReport(params) {
 }
 
 export async function requestOverallProjectReport(params) {
-  return postAnalysis({ action: 'overall-report', ...params })
+  return postAnalysis({ action: 'overall-report', ...params }, { timeoutMs: 120000 })
 }
 
 export async function askSyncyUnified(params) {
