@@ -450,6 +450,120 @@ input,textarea,select{transition:box-shadow .18s var(--ease),border-color .18s v
 }
 
 /* ===== Linked task metadata strip & session indicators ===== */
+.calendar-day {
+  overflow: hidden;
+}
+
+.calendar-event.clipped-top {
+  border-top-left-radius: 2px;
+  border-top-right-radius: 2px;
+  border-top: 1.5px dashed rgba(25, 29, 58, 0.32);
+}
+
+.calendar-event.clipped-bottom {
+  border-bottom-left-radius: 2px;
+  border-bottom-right-radius: 2px;
+  border-bottom: 1.5px dashed rgba(25, 29, 58, 0.32);
+}
+
+.event-continue-tag {
+  display: inline-flex;
+  align-items: center;
+  font-size: 0.52rem;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  opacity: 0.78;
+  line-height: 1.1;
+}
+
+.event-continue-tag.bottom {
+  margin-top: auto;
+}
+
+.outside-hours-bar {
+  display: grid;
+  grid-template-columns: 48px repeat(var(--days), minmax(0, 1fr));
+  align-items: center;
+  background: #F6F9FC;
+  border-bottom: 1px solid #E6ECEF;
+  min-height: 30px;
+}
+
+.outside-hours-bar.outside-hours-bottom {
+  border-bottom: 0;
+  border-top: 1px solid #E6ECEF;
+  position: sticky;
+  bottom: 0;
+  z-index: 4;
+}
+
+.outside-hours-gutter {
+  font-size: 0.56rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: #7D8E9C;
+  text-align: right;
+  padding-right: 8px;
+}
+
+.outside-hours-cell {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 4px 5px;
+  border-left: 1px solid rgba(148, 163, 184, 0.25);
+  min-width: 0;
+}
+
+.outside-hours-pill {
+  appearance: none;
+  border: 1px solid #CBD9EA;
+  background: #FFFFFF;
+  color: #264873;
+  border-radius: 999px;
+  padding: 2px 9px;
+  font-size: 0.66rem;
+  font-weight: 600;
+  line-height: 1.35;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.outside-hours-pill:hover {
+  background: #EAF2FD;
+  border-color: #93B4DF;
+  color: #1A365D;
+}
+
+.outside-hours-pill:focus-visible {
+  outline: 2px solid #3B82F6;
+  outline-offset: 2px;
+}
+
+.agenda-time-row {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.agenda-outside-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-style: normal;
+  font-size: 0.58rem;
+  font-weight: 700;
+  background: rgba(38, 72, 115, 0.12);
+  color: #264873;
+}
+
 .session-badge {
   display: inline-flex;
   align-items: center;

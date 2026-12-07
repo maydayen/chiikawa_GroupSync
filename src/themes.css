@@ -5386,6 +5386,41 @@ html[data-workspace-theme="midnight-aurora"] .event-dialog .conflict-override-ch
   color: #FED7AA;
 }
 
+html[data-workspace-theme="midnight-aurora"] .outside-hours-bar {
+  background: var(--dm-subtle);
+  border-color: var(--dm-border-subtle);
+}
+
+html[data-workspace-theme="midnight-aurora"] .outside-hours-gutter {
+  color: var(--dm-text-muted);
+}
+
+html[data-workspace-theme="midnight-aurora"] .outside-hours-cell {
+  border-left-color: var(--dm-border-subtle);
+}
+
+html[data-workspace-theme="midnight-aurora"] .outside-hours-pill {
+  background: var(--dm-raised);
+  border-color: var(--dm-border);
+  color: #C9DCFF;
+}
+
+html[data-workspace-theme="midnight-aurora"] .outside-hours-pill:hover {
+  background: rgba(125, 166, 240, 0.22);
+  border-color: #A7B6F4;
+  color: #FFFFFF;
+}
+
+html[data-workspace-theme="midnight-aurora"] .agenda-outside-badge {
+  background: rgba(167, 182, 244, 0.2);
+  color: #D7E2FF;
+}
+
+html[data-workspace-theme="midnight-aurora"] .calendar-event.clipped-top,
+html[data-workspace-theme="midnight-aurora"] .calendar-event.clipped-bottom {
+  border-color: rgba(241, 244, 252, 0.45);
+}
+
 html[data-workspace-theme="midnight-aurora"] .event-dialog .color-swatch {
   border-color: rgba(241, 244, 252, 0.28);
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.22);
