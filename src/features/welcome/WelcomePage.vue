@@ -189,8 +189,8 @@ onBeforeUnmount(() => {
         :aria-hidden="organized !== mode"
         :inert="arranging || organized !== mode"
       >
-        <span class="gs-eyebrow"><span></span>A little less chaos. A lot more together.</span>
-        <h1 v-if="!mode">Less chaos.<br /><span>More together.</span></h1>
+        <span class="gs-eyebrow"><span></span>Your team, always in sync.</span>
+        <h1 v-if="!mode">Less chaos.<br /><span>More sync.</span></h1>
         <h1 v-else>Everything <span>in sync.</span></h1>
         <p>
           {{
