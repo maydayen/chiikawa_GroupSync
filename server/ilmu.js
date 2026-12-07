@@ -568,6 +568,7 @@ export async function createChatCompletionWithFallback({
   }
 
   let lastErr = null
+  let timedOutOnce = false
   for (const model of candidateModels) {
     try {
       const requestBody = {
@@ -594,6 +595,14 @@ export async function createChatCompletionWithFallback({
       lastErr = err
       const shouldRetry = isRateLimitError(err) || (err?.status === 404 && /model/i.test(err.message || ''))
       if (shouldRetry) continue
+      // Transient provider timeouts: retry the same model once before giving
+      // up, since long document-analysis generations routinely exceed a
+      // single 45s window under provider load. Bounded to one retry so rate
+      // limits and genuine outages still fail fast into the fallback path.
+      if (err?.status === 504 && !timedOutOnce) {
+        timedOutOnce = true
+        continue
+      }
       throw err
     }
   }
@@ -1081,6 +1090,10 @@ export async function analyzeDocumentForTasks({
       attachment: docInfo.hasBinaryForModel ? { fileBase64: docInfo.cleanedBase64, fileMimeType, fileName } : null,
       responseFormat: TASK_DISTRIBUTION_FORMAT,
       temperature: 0.3,
+      // Full-document analysis routinely generates large JSON plans; allow a
+      // longer window than the 45s default so slow-but-successful generations
+      // are not discarded after one timeout retry.
+      timeoutMs: 90000,
       fetchImpl
     })
     parsed = parseJsonResponse(completion.outputText)
