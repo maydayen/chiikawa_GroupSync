@@ -874,9 +874,14 @@ watch(drawerOpen, (open) => {
   document.documentElement.classList.toggle('drawer-scroll-locked', open)
 })
 
+function handleOpenTeamWorkspacesEvent(event) {
+  openWorkspaceManager(event?.detail?.workspaceId || '')
+}
+
 onMounted(async () => {
   window.addEventListener('pointerdown', onDocumentPointerDown)
   window.addEventListener('resize', onWindowResize)
+  window.addEventListener('synkita:open-team-workspaces', handleOpenTeamWorkspacesEvent)
   if (!auth.ready && !isDemoMode) await auth.init()
   await syncSharedWorkspace()
   if (isDemoMode) {
@@ -896,6 +901,7 @@ onBeforeUnmount(() => {
   stopSyncyResize()
   window.removeEventListener('pointerdown', onDocumentPointerDown)
   window.removeEventListener('resize', onWindowResize)
+  window.removeEventListener('synkita:open-team-workspaces', handleOpenTeamWorkspacesEvent)
   if (typeof document !== 'undefined') {
     document.documentElement.classList.remove('drawer-scroll-locked')
   }

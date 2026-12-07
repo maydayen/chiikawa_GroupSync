@@ -2722,22 +2722,29 @@ export const useProjectStore = defineStore('project', {
           .select('id,name')
           .single()
         if (error || !inserted) {
-          if (isMissingTableError(error)) {
-            this.teamWorkspacesTableMissing = true
+          const isPermDenied = String(error?.code || '') === '42501' || /permission denied/i.test(String(error?.message || ''))
+          if (isMissingTableError(error) || isPermDenied) {
+            if (isMissingTableError(error)) this.teamWorkspacesTableMissing = true
             const ws = {
               id: `ws-${Date.now()}`,
               name: cleanName,
+              ownerId: auth.user.id,
               linkedProjectId: null,
               source: 'workspace',
               localFallback: true,
-              members: [selfMember]
+              members: [selfMember],
+              membersHydrated: true
             }
             this.teamWorkspaces.unshift(ws)
             saveStoredWorkspaces(this.teamWorkspaces.filter((w) => w.localFallback), auth.user?.id)
-            this.notify(`Created workspace "${cleanName}" (saved in browser — run migration-workspaces.sql in Supabase to sync across devices).`)
+            this.notify(
+              isPermDenied
+                ? `Created workspace "${cleanName}" locally — run migration-fix-table-privileges.sql in Supabase to sync workspaces across devices.`
+                : `Created workspace "${cleanName}" (saved in browser — run migration-workspaces.sql in Supabase to sync across devices).`
+            )
             return ws
           }
-          this.notify(dbError('create the workspace'))
+          this.notify(dbError('create the workspace', error))
           return null
         }
         await supabase.from('team_workspace_members').insert({

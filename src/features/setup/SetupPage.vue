@@ -143,6 +143,12 @@ function onManualEmailPaste(event) {
   }
 }
 
+function openTeamWorkspacesModal() {
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('synkita:open-team-workspaces'))
+  }
+}
+
 function removeInvitedMember(email) {
   invitedMembers.value = invitedMembers.value.filter((m) => m.email !== email)
   manualEmailError.value = ''
@@ -736,35 +742,6 @@ function skipSetup() {
           </span>
         </div>
 
-        <!-- Manual Add Member by Email -->
-        <div class="setup-manual-invite">
-          <h3 class="setup-manual-title">Add members directly by email</h3>
-          <p class="setup-manual-sub">They'll receive a workspace invitation email as soon as the project is created.</p>
-          <div class="setup-manual-row">
-            <input
-              ref="manualEmailInput"
-              v-model="manualEmail"
-              type="email"
-              class="setup-manual-input"
-              placeholder="teammate@example.com"
-              aria-label="Teammate email address"
-              @keyup.enter.prevent="addManualEmail"
-              @paste="onManualEmailPaste"
-            />
-            <button type="button" class="setup-manual-add" @click="addManualEmail">
-              <Icon name="Plus" :size="14" />Add
-            </button>
-          </div>
-          <p v-if="manualEmailError" class="setup-manual-error" role="alert">{{ manualEmailError }}</p>
-          <div v-if="invitedMembers.length" class="setup-manual-chips">
-            <span v-for="m in invitedMembers" :key="m.email" class="setup-manual-chip">
-              <span class="setup-manual-chip-avatar" :style="{ background: m.color }">{{ m.initials }}</span>
-              <span class="setup-manual-chip-email" :title="m.email">{{ m.email }}</span>
-              <button type="button" class="setup-manual-chip-remove" :aria-label="`Remove ${m.email}`" @click="removeInvitedMember(m.email)">×</button>
-            </span>
-          </div>
-        </div>
-
         <!-- Workspace Selection: Use existing workspace vs Create new workspace -->
         <div v-if="mode === 'create'" class="setup-ws-mode-block">
           <div class="setup-ws-mode-tabs" role="tablist" aria-label="Workspace selection mode">
@@ -783,9 +760,8 @@ function skipSetup() {
               type="button"
               role="tab"
               class="setup-ws-mode-tab"
-              :class="{ active: workspaceMode === 'new' }"
-              :aria-selected="workspaceMode === 'new'"
-              @click="workspaceMode = 'new'; selectedWorkspaceId = ''; assignedWorkspaceMembers = []; syncNotice = ''"
+              :aria-selected="false"
+              @click="openTeamWorkspacesModal"
             >
               <Icon name="Plus" :size="14" />
               <span>Create new workspace</span>
@@ -865,7 +841,7 @@ function skipSetup() {
                 <button
                   type="button"
                   class="setup-ws-select-btn"
-                  @click="workspaceMode = 'new'; selectedWorkspaceId = ''; assignedWorkspaceMembers = []; syncNotice = ''"
+                  @click="openTeamWorkspacesModal"
                 >
                   Create a new workspace
                 </button>

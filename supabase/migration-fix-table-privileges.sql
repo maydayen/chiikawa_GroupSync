@@ -19,7 +19,8 @@
 --
 -- Safe to re-run (idempotent). No data is modified.
 
-grant select on public.team_workspaces to authenticated;
-grant select on public.team_workspace_members to authenticated;
+grant select, insert, update, delete on public.team_workspaces to authenticated;
+grant select, insert, update, delete on public.team_workspace_members to authenticated;
+grant select, insert, update, delete on public.user_productivity_preferences to authenticated;
 
 notify pgrst, 'reload schema';
