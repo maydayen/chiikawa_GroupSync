@@ -5,6 +5,7 @@ import { useRoute } from 'vue-router'
 import { useGithubStore } from '../../stores/github'
 import { useProjectStore } from '../../stores/project'
 import { buildMemberWorkSummary } from '../../stores/githubAnalytics'
+import { renderMarkdown } from '../../utils/markdown'
 import Icon from '../../components/Icon.vue'
 import AppSelect from '../../components/AppSelect.vue'
 import './github.css'
@@ -949,7 +950,8 @@ onMounted(() => {
             <div class="gh-chat-history">
               <div v-for="msg in g.current.aiMessages" :key="msg.id" class="gh-chat-msg" :class="msg.role">
                 <small>{{ msg.role === 'user' ? 'You' : 'Syncy AI (Suggestion)' }}</small>
-                <p>{{ msg.text }}</p>
+                <div v-if="msg.role === 'assistant'" class="gh-chat-md" v-html="renderMarkdown(msg.text)"></div>
+                <p v-else>{{ msg.text }}</p>
               </div>
               <p v-if="!g.current.aiMessages.length && !g.aiLoading" class="muted">
                 Choose a prompt above or ask a question below to analyse real GitHub activity alongside your project tasks.

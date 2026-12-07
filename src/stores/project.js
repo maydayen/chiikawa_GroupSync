@@ -939,7 +939,7 @@ export const useProjectStore = defineStore('project', {
       if (!background && !this.contributionDoc.fileName && !this.contributionDoc.content.trim()) {
         try {
           const { data: kbDoc } = await supabase
-            .from('project_knowledge_documents')
+            .from('knowledge_documents')
             .select('title,content,source_id')
             .eq('project_id', projectId)
             .eq('source_type', 'rubric_brief')
@@ -3608,7 +3608,7 @@ export const useProjectStore = defineStore('project', {
         const briefTitle = `Assignment Brief / Rubric: ${fileName || 'Pasted Brief'}`
         const briefSourceId = fileName || 'brief'
         supabase
-          .from('project_knowledge_documents')
+          .from('knowledge_documents')
           .upsert(
             {
               project_id: targetProjectId,
@@ -3827,7 +3827,7 @@ export const useProjectStore = defineStore('project', {
           // Persist recovered PDF/DOCX text into Supabase knowledge base if newly extracted
           if (!isDemoMode && /^[0-9a-f-]{36}$/i.test(targetId) && result?.extractedDocumentText) {
             supabase
-              .from('project_knowledge_documents')
+              .from('knowledge_documents')
               .upsert(
                 {
                   project_id: targetId,
@@ -3914,18 +3914,18 @@ export const useProjectStore = defineStore('project', {
           title: t.title.trim() || `Task ${i + 1}`,
           owner: t.owner || 'You',
           due: t.officialDeadline || t.due || this.today,
-          ...(targetDate ? {
-            targetDate,
-            planningHistory: [buildPlanningHistoryEntry({
-              type: 'target_set',
-              newTarget: targetDate,
-              reason: t.explanation || 'AI-planned target set ahead of official deadline.',
-              actor: 'syncy'
-            })]
-          } : {}),
+          targetDate,
+          planningHistory: targetDate
+            ? [buildPlanningHistoryEntry({
+                type: 'target_set',
+                newTarget: targetDate,
+                reason: t.explanation || 'AI-planned target set ahead of official deadline.',
+                actor: 'syncy'
+              })]
+            : [],
           estimatedHours: est,
           remainingHours: est,
-          ...(Array.isArray(t.dependsOnTaskIds) && t.dependsOnTaskIds.length ? { dependsOnTaskIds: t.dependsOnTaskIds } : {}),
+          dependsOnTaskIds: Array.isArray(t.dependsOnTaskIds) ? t.dependsOnTaskIds : [],
           status: 'To do',
           priority: t.priority || 'Medium',
           effort: t.effort || `${est}h`
@@ -3941,15 +3941,15 @@ export const useProjectStore = defineStore('project', {
         }
         if (mapped.length) {
           let { error } = await supabase.from('tasks').insert(
-            mapped.map((t) => ({ project_id: this.selected, ...taskToDb(t, this.memberByName, { members: this.members }) }))
+            mapped.map((t) => ({ project_id: this.selected, ...taskToDb(t, this.memberByName, { members: this.members, strictUuids: true }) }))
           )
-          if (error && isMissingColumnError(error)) {
+          if (error && (isMissingColumnError(error) || String(error.code || '') === '22P02')) {
             const retry = await supabase.from('tasks').insert(
-              mapped.map((t) => ({ project_id: this.selected, ...taskToDb(t, this.memberByName, { includePlanning: false, members: this.members }) }))
+              mapped.map((t) => ({ project_id: this.selected, ...taskToDb(t, this.memberByName, { includePlanning: false, members: this.members, strictUuids: true }) }))
             )
             error = retry.error
           }
-          if (error) { this.notify(dbError('save the distributed tasks')); return }
+          if (error) { this.notify(dbError('save the distributed tasks', error)); return }
         }
         const { data } = await supabase.from('tasks').select('*').eq('project_id', this.selected)
         if (data) {
