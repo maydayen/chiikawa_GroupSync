@@ -210,7 +210,7 @@ export function isTaskAssignedToUser(task, currentUser = {}, members = []) {
 
 export function findTaskForEvent(event, tasks = [], linkedTaskId = '') {
   if (!event || !Array.isArray(tasks) || !tasks.length) return null
-  const targetTaskId = String(
+  const explicitTaskId = String(
     event.sourceTaskId ||
     event.derivedFromTaskId ||
     parseTaskIdFromEventId(event.id) ||
@@ -218,38 +218,186 @@ export function findTaskForEvent(event, tasks = [], linkedTaskId = '') {
     ''
   ).trim()
 
-  if (targetTaskId) {
-    const byId = tasks.find((t) => String(t.id) === targetTaskId)
-    if (byId) return byId
+  // When an event carries a stable task ID, match STRICTLY by that ID.
+  // Never fall back to title matching and hijack a different task with the same title.
+  if (explicitTaskId) {
+    return tasks.find((t) => String(t.id) === explicitTaskId) || null
   }
 
-  // Legacy fallback: only match by normalized title for events that are actually task/AI blocks
+  // Legacy fallback: only match unlinked task/AI blocks by title when the title is unique.
   if (!isLinkedTaskEvent(event, linkedTaskId)) return null
   const titleKey = normalizeTitleKey(event.title)
   if (!titleKey) return null
-  return tasks.find((t) => normalizeTitleKey(t.title) === titleKey) || null
+  const matches = tasks.filter((t) => normalizeTitleKey(t.title) === titleKey)
+  return matches.length === 1 ? matches[0] : null
 }
 
-export function findEventsForTask(task, events = [], projectId = '', linkedEventId = '') {
+export function findEventsForTask(task, events = [], projectId = '', linkedEventId = '', allTasks = null) {
   if (!task || !Array.isArray(events) || !events.length) return []
   const taskId = String(task.id)
   const scoped = projectId ? events.filter((e) => e.project === projectId) : events
 
-  const byStableLink = scoped.filter((e) =>
-    String(e.sourceTaskId || '') === taskId ||
-    String(e.derivedFromTaskId || '') === taskId ||
-    parseTaskIdFromEventId(e.id) === taskId ||
-    (linkedEventId && e.id === linkedEventId)
-  )
+  const byStableLink = scoped.filter((e) => {
+    const evTaskId = String(e.sourceTaskId || e.derivedFromTaskId || parseTaskIdFromEventId(e.id) || '').trim()
+    if (evTaskId) return evTaskId === taskId
+    return Boolean(linkedEventId && e.id === linkedEventId)
+  })
   if (byStableLink.length) {
-    return byStableLink.sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')) || String(a.start || '').localeCompare(String(b.start || '')))
+    return byStableLink.sort(
+      (a, b) =>
+        String(a.date || '').localeCompare(String(b.date || '')) ||
+        String(a.start || '').localeCompare(String(b.start || '')) ||
+        String(a.id || '').localeCompare(String(b.id || ''))
+    )
   }
 
+  // Legacy fallback: ONLY match events that have NO stable sourceTaskId yet,
+  // and never guess by title if multiple tasks in the project share the exact same title.
   const titleKey = normalizeTitleKey(task.title)
   if (!titleKey) return []
+  if (Array.isArray(allTasks) && allTasks.length > 1) {
+    const sameTitleCount = allTasks.filter((t) => normalizeTitleKey(t.title) === titleKey).length
+    if (sameTitleCount > 1) return []
+  }
   return scoped
-    .filter((e) => isLinkedTaskEvent(e) && normalizeTitleKey(e.title) === titleKey)
-    .sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')) || String(a.start || '').localeCompare(String(b.start || '')))
+    .filter((e) => {
+      const evTaskId = String(e.sourceTaskId || e.derivedFromTaskId || parseTaskIdFromEventId(e.id) || '').trim()
+      if (evTaskId) return false
+      return isLinkedTaskEvent(e) && normalizeTitleKey(e.title) === titleKey
+    })
+    .sort(
+      (a, b) =>
+        String(a.date || '').localeCompare(String(b.date || '')) ||
+        String(a.start || '').localeCompare(String(b.start || '')) ||
+        String(a.id || '').localeCompare(String(b.id || ''))
+    )
+}
+
+export function areCalendarEventsEquivalent(a, b) {
+  if (!a || !b) return false
+  const cleanNote = (v) => extractTaskLinkNote(v || '').note.trim()
+  return (
+    String(a.title || '').trim() === String(b.title || '').trim() &&
+    String(a.date || '') === String(b.date || '') &&
+    String(a.endDate || a.date || '') === String(b.endDate || b.date || '') &&
+    String(a.start || '') === String(b.start || '') &&
+    String(a.end || '') === String(b.end || '') &&
+    String(a.kind || '') === String(b.kind || '') &&
+    String(a.location || '').trim() === String(b.location || '').trim() &&
+    cleanNote(a.note) === cleanNote(b.note) &&
+    String(a.color || '') === String(b.color || '') &&
+    String(a.sourceTaskId || '') === String(b.sourceTaskId || '')
+  )
+}
+
+/**
+ * Safely analyses persisted calendar events to distinguish legitimate multi-session
+ * work blocks (different dates/times) from true redundant duplicates (exact same
+ * task + slot, or unlinked AI clone of an existing linked slot).
+ * Read-only: NEVER mutates or deletes database rows.
+ */
+export function detectDuplicateTaskEvents(events = [], tasks = [], projectId = '') {
+  const scoped = projectId ? events.filter((e) => e.project === projectId) : [...events]
+  const bySlotKey = new Map()
+  const canonicalEvents = []
+  const duplicateCandidates = []
+  const duplicateGroups = []
+
+  const isGeneratedOnlyNote = (rawNote) => {
+    const { note } = extractTaskLinkNote(rawNote || '')
+    const trimmed = note.trim()
+    if (!trimmed) return true
+    const lines = trimmed.split(/\r?\n/).map((l) => l.trim()).filter(Boolean)
+    return lines.every((line) => AI_NOTE_PATTERNS.some((p) => p.test(line)))
+  }
+
+  // Score which record in an exact-slot duplicate group is the best canonical record to keep
+  // (prefer linked sourceTaskId, user-edited notes, custom color/location, then stable ID).
+  const canonicalScore = (ev) => {
+    let score = 0
+    if (ev.sourceTaskId) score += 10
+    if (!isGeneratedOnlyNote(ev.note)) score += 6
+    if (ev.color) score += 3
+    if (ev.location) score += 2
+    if (!String(ev.id || '').startsWith('local-') && !String(ev.id || '').startsWith('ai-task-')) score += 4
+    return score
+  }
+
+  for (const ev of scoped) {
+    const linked = isLinkedTaskEvent(ev)
+    if (!linked) {
+      canonicalEvents.push(ev)
+      continue
+    }
+    const resolvedTask = findTaskForEvent(ev, tasks)
+    const stableTaskId = String(ev.sourceTaskId || resolvedTask?.id || '').trim()
+    // Key includes date + start + end so legitimate multi-session blocks on different
+    // days or times NEVER collide as duplicates.
+    const slotKey = stableTaskId
+      ? `task:${stableTaskId}|${ev.date}|${ev.start}|${ev.end}`
+      : `unlinked:${normalizeTitleKey(ev.title)}|${ev.date}|${ev.start}|${ev.end}`
+
+    if (!bySlotKey.has(slotKey)) {
+      bySlotKey.set(slotKey, [])
+    }
+    bySlotKey.get(slotKey).push({ ev, stableTaskId })
+  }
+
+  for (const [slotKey, group] of bySlotKey.entries()) {
+    if (group.length === 1) {
+      canonicalEvents.push(group[0].ev)
+      continue
+    }
+    const sorted = [...group].sort((a, b) => {
+      const diff = canonicalScore(b.ev) - canonicalScore(a.ev)
+      if (diff !== 0) return diff
+      return String(a.ev.id || '').localeCompare(String(b.ev.id || ''))
+    })
+    const keep = sorted[0].ev
+    canonicalEvents.push(keep)
+    const dupes = sorted.slice(1).map((item) => ({
+      eventId: item.ev.id,
+      canonicalEventId: keep.id,
+      taskId: item.stableTaskId || keep.sourceTaskId || '',
+      title: item.ev.title,
+      date: item.ev.date,
+      start: item.ev.start,
+      end: item.ev.end,
+      reason: item.ev.sourceTaskId
+        ? 'Exact duplicate session for the same task, date, and time window'
+        : 'Legacy unlinked AI session duplicating an existing canonical task session',
+      hasUserEdits: !isGeneratedOnlyNote(item.ev.note) || Boolean(item.ev.location) || Boolean(item.ev.color)
+    }))
+    duplicateCandidates.push(...dupes)
+    duplicateGroups.push({
+      slotKey,
+      canonicalEventId: keep.id,
+      taskId: sorted[0].stableTaskId || keep.sourceTaskId || '',
+      duplicates: dupes
+    })
+  }
+
+  return {
+    canonicalEvents,
+    duplicateCandidates,
+    duplicateGroups,
+    summary: {
+      totalScanned: scoped.length,
+      canonicalCount: canonicalEvents.length,
+      duplicateCount: duplicateCandidates.length,
+      safeAutoReviewCount: duplicateCandidates.filter((d) => !d.hasUserEdits).length
+    }
+  }
+}
+
+export function buildSafeDuplicateCleanupPlan(report) {
+  const candidates = Array.isArray(report?.duplicateCandidates) ? report.duplicateCandidates : []
+  return {
+    requiresManualApproval: true,
+    deleteIds: candidates.filter((c) => !c.hasUserEdits).map((c) => c.eventId),
+    needsUserReviewIds: candidates.filter((c) => c.hasUserEdits).map((c) => c.eventId),
+    candidates
+  }
 }
 
 /**

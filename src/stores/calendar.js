@@ -10,7 +10,10 @@ import {
   isTaskWorkBlockNote,
   syncTaskNoteAssignee,
   findEventsForTask,
-  normalizeTitleKey
+  normalizeTitleKey,
+  areCalendarEventsEquivalent,
+  detectDuplicateTaskEvents,
+  buildSafeDuplicateCleanupPlan
 } from '../utils/taskCalendarSync.js'
 
 const TASK_LINKS_KEY = 'synkita:task-event-links'
@@ -60,7 +63,8 @@ export const useCalendarStore=defineStore('calendar',{
    {id:'milestone',project:'campus',title:'First draft milestone',date:demoDay(7),start:'11:00',end:'11:30',kind:'deadline',location:'',note:'Share a draft for team feedback.'}
   ] : [],
   taskEventLinks: readStorageJson(TASK_LINKS_KEY),
-  localEventColors: readStorageJson(EVENT_COLORS_KEY)
+  localEventColors: readStorageJson(EVENT_COLORS_KEY),
+  duplicateReportByProject: {}
  }),
  actions:{
   getLinkedEventId(projectId, taskId) {
@@ -70,6 +74,22 @@ export const useCalendarStore=defineStore('calendar',{
     if (eid && this.events.some((e) => e.project === projectId && e.id === eid)) return eid
     const bySource = this.events.find((e) => e.project === projectId && String(e.sourceTaskId || '') === tid)
     return bySource ? bySource.id : null
+  },
+  getLinkedEventIds(projectId, taskId) {
+    const tid = String(taskId || '')
+    if (!projectId || !tid) return []
+    const ids = new Set()
+    for (const e of this.events) {
+      if (e.project === projectId && String(e.sourceTaskId || '') === tid) ids.add(e.id)
+    }
+    const stored = this.taskEventLinks?.[projectId]?.[tid]
+    if (stored && this.events.some((e) => e.project === projectId && e.id === stored)) ids.add(stored)
+    return [...ids]
+  },
+  inspectProjectDuplicates(projectId, tasks = []) {
+    const report = detectDuplicateTaskEvents(this.events, tasks, projectId)
+    this.duplicateReportByProject = { ...this.duplicateReportByProject, [projectId]: report }
+    return { report, cleanupPlan: buildSafeDuplicateCleanupPlan(report) }
   },
   hasLinkedTaskEvent(projectId, taskId) {
     return Boolean(this.getLinkedEventId(projectId, taskId))
@@ -126,32 +146,13 @@ export const useCalendarStore=defineStore('calendar',{
         meetingId: prev.meetingId
       }
     })
-    // Deduplicate true duplicate AI/task blocks (same task + slot or identical fingerprint)
-    // without dropping valid teammate-created blocks missing from localStorage.
-    const seen = new Set()
-    const stale = []
-    const kept = []
-    for (const e of loaded) {
-      if (e.sourceTaskId || this.isAiBlockEvent(e)) {
-        const dupKey = e.sourceTaskId
-          ? `task:${e.sourceTaskId}|${e.date}|${e.start}|${e.end}`
-          : `fp:${e.date}|${e.start}|${e.end}|${normalizeTitleKey(e.title)}`
-        if (seen.has(dupKey)) {
-          stale.push(e)
-          continue
-        }
-        seen.add(dupKey)
-      }
-      kept.push(e)
-    }
-    this.events = kept
+    // Analyse exact-slot duplicates safely without auto-deleting shared DB records.
+    // Legitimate multiple work sessions (same task, different dates/times) are all preserved.
+    const report = detectDuplicateTaskEvents(loaded, [], projectId)
+    this.duplicateReportByProject = { ...this.duplicateReportByProject, [projectId]: report }
+    this.events = report.canonicalEvents
     if (Object.keys(discoveredLinks).length) {
       this.linkProjectEvents(projectId, discoveredLinks)
-    }
-    if (stale.length && !isDemoMode) {
-      for (const e of stale) {
-        if (isUuid(String(e.id || ''))) supabase.from('calendar_events').delete().eq('id', e.id)
-      }
     }
   },
   applyRealtimeEvent(projectId, payload) {
@@ -186,9 +187,9 @@ export const useCalendarStore=defineStore('calendar',{
       const linkedTaskId = mapped.sourceTaskId || taskIdByEventId[mapped.id] || prev.sourceTaskId || ''
 
       // Do not let an in-flight local mutation's older echo clobber newer optimistic local edits.
-      const taskSeqKey = linkedTaskId ? `task:${projectId}:${linkedTaskId}` : ''
+      const taskInsertSeqKey = linkedTaskId ? `task-new:${projectId}:${linkedTaskId}` : ''
       const eventSeqKey = `event:${projectId}:${mapped.id}`
-      if ((taskSeqKey && _pendingEventKeys.has(taskSeqKey)) || _pendingEventKeys.has(eventSeqKey)) {
+      if ((taskInsertSeqKey && _pendingEventKeys.has(taskInsertSeqKey)) || _pendingEventKeys.has(eventSeqKey)) {
         return { handled: true, skippedPending: true, sourceTaskId: linkedTaskId }
       }
 
@@ -207,10 +208,18 @@ export const useCalendarStore=defineStore('calendar',{
         ...(prev.meetingId ? { meetingId: prev.meetingId } : {})
       }
 
-      // Replace matching DB id (and any stale local/placeholder block for the same linked task)
+      // Merge strictly by stable event ID. Only clear a local non-UUID placeholder that
+      // corresponds to this exact task+slot (preserving legitimate sibling sessions!).
       const nextEvents = this.events.filter((e) => {
         if (e.id === merged.id) return false
-        if (linkedTaskId && String(e.sourceTaskId || '') === String(linkedTaskId) && !isUuid(String(e.id || ''))) {
+        if (
+          linkedTaskId &&
+          String(e.sourceTaskId || '') === String(linkedTaskId) &&
+          !isUuid(String(e.id || '')) &&
+          e.date === merged.date &&
+          e.start === merged.start &&
+          e.end === merged.end
+        ) {
           return false
         }
         return true
@@ -222,10 +231,10 @@ export const useCalendarStore=defineStore('calendar',{
     }
     return { handled: false }
   },
-  async syncTaskMetadata(projectId, task, { ownerName, assigneeId, title, date, start, end } = {}) {
+  async syncTaskMetadata(projectId, task, { ownerName, assigneeId, title, date, start, end, allTasks = null } = {}) {
     if (!projectId || !task?.id) return []
     const linkedId = this.getLinkedEventId(projectId, task.id)
-    const linkedEvents = findEventsForTask(task, this.events, projectId, linkedId)
+    const linkedEvents = findEventsForTask(task, this.events, projectId, linkedId, allTasks)
     if (!linkedEvents.length) return []
     const nextOwner = ownerName !== undefined ? ownerName : (task.owner || 'Unassigned')
     const nextAssigneeId = assigneeId !== undefined ? assigneeId : (task.assigneeId || '')
@@ -256,8 +265,20 @@ export const useCalendarStore=defineStore('calendar',{
     const rawId = String(event?.id || '')
     const taskIdFromPrefix = parseTaskIdFromEventId(rawId)
     const sourceTaskId = String(event?.sourceTaskId || event?.derivedFromTaskId || taskIdFromPrefix || '').trim()
-    const linkedId = sourceTaskId ? this.getLinkedEventId(event.project, sourceTaskId) : null
-    const targetId = linkedId || (taskIdFromPrefix ? null : event.id)
+    const hasExplicitSessionId = Boolean(
+      rawId &&
+      !taskIdFromPrefix &&
+      (isUuid(rawId) || this.events.some((e) => e.id === rawId))
+    )
+    // Multi-session safe targeting:
+    // - If saving an existing specific session ID, ALWAYS update that exact session.
+    // - Only fall back to single linkedId when creating/saving via synthetic prefix or empty ID.
+    const linkedId = (!hasExplicitSessionId && sourceTaskId)
+      ? this.getLinkedEventId(event.project, sourceTaskId)
+      : null
+    const targetId = hasExplicitSessionId
+      ? rawId
+      : (linkedId || (taskIdFromPrefix ? null : event.id))
     const normalizedKind = sourceTaskId ? 'team-tasks' : event.kind
     const normalizedNote = sourceTaskId && event?.owner
       ? syncTaskNoteAssignee(event.note || '', event.owner)
@@ -276,6 +297,21 @@ export const useCalendarStore=defineStore('calendar',{
     Object.assign(working,eventInstants(working))
     if(working.endsAt<=working.startsAt)throw new Error('End time must be after start time.')
 
+    // Idempotent no-op guard: repeated saves with identical persisted data do not
+    // create additional events or emit redundant DB writes.
+    if (previous && (isDemoMode || isUuid(String(previous.id || ''))) && areCalendarEventsEquivalent(previous, working)) {
+      const updatedInPlace = {
+        ...previous,
+        ...(working.owner ? { owner: working.owner } : {}),
+        ...(working.assigneeId ? { assigneeId: working.assigneeId } : {}),
+        ...(working.initials ? { initials: working.initials } : {}),
+        ...(working.memberColor ? { memberColor: working.memberColor } : {})
+      }
+      const idx = this.events.findIndex((e) => e.id === previous.id)
+      if (idx >= 0) this.events[idx] = updatedInPlace
+      return updatedInPlace
+    }
+
     const existingIdx = working.id ? this.events.findIndex((e) => e.id === working.id) : -1
     const tempId = existingIdx >= 0 ? this.events[existingIdx].id : (working.id || `local-${crypto.randomUUID()}`)
     const optimistic = { ...working, id: tempId }
@@ -285,20 +321,24 @@ export const useCalendarStore=defineStore('calendar',{
       this.events.push(optimistic)
     }
     this.setLocalColor(tempId, working.color || '')
-    if (sourceTaskId) this.linkTaskEvent(working.project, sourceTaskId, tempId)
+    if (sourceTaskId && (!linkedId || existingIdx < 0)) {
+      this.linkTaskEvent(working.project, sourceTaskId, tempId)
+    }
 
     if (isDemoMode) return this.events.find((e) => e.id === tempId) || optimistic
 
-    const seqKey = sourceTaskId
-      ? `task:${working.project}:${sourceTaskId}`
-      : `event:${working.project}:${tempId}`
+    // Key per concrete session ID so concurrent edits to sibling sessions of the same task never collide.
+    const isUpdatingExistingDbRow = isUuid(String(working.id || ''))
+    const seqKey = isUpdatingExistingDbRow
+      ? `event:${working.project}:${working.id}`
+      : (sourceTaskId ? `task-new:${working.project}:${sourceTaskId}` : `event:${working.project}:${tempId}`)
     const seq = (_eventSaveSeq.get(seqKey) || 0) + 1
     _eventSaveSeq.set(seqKey, seq)
     _pendingEventKeys.add(seqKey)
 
     try {
       const dbPayload = eventToDb(working)
-      const data = await persistCalendarEvent(supabase,working.project,isUuid(String(working.id||''))?working.id:null,dbPayload)
+      const data = await persistCalendarEvent(supabase,working.project,isUpdatingExistingDbRow?working.id:null,dbPayload)
       const isLatest = _eventSaveSeq.get(seqKey) === seq
       if (isLatest) _pendingEventKeys.delete(seqKey)
       if(data) {
@@ -325,7 +365,7 @@ export const useCalendarStore=defineStore('calendar',{
             if (staleLocal) staleLocal.id = merged.id
             if (sourceTaskId) this.linkTaskEvent(working.project, sourceTaskId, merged.id)
           }
-          return this.events.find((e) => e.id === merged.id || (sourceTaskId && e.sourceTaskId === sourceTaskId)) || merged
+          return this.events.find((e) => e.id === merged.id || e.id === tempId) || merged
         }
         this.setLocalColor(tempId, '')
         this.setLocalColor(merged.id, merged.color || '')
@@ -344,7 +384,7 @@ export const useCalendarStore=defineStore('calendar',{
         if(previous) { if(index>=0)this.events[index]=previous;else this.events.push(previous) }
         else this.events=this.events.filter(e=>e.id!==tempId)
         this.setLocalColor(tempId,previous?.color||'')
-        if(sourceTaskId) {
+        if(sourceTaskId && !hasExplicitSessionId) {
           const links={...(this.taskEventLinks[working.project]||{})}
           if(linkedId)links[sourceTaskId]=linkedId;else delete links[sourceTaskId]
           this.taskEventLinks={...this.taskEventLinks,[working.project]:links}
@@ -375,95 +415,100 @@ export const useCalendarStore=defineStore('calendar',{
     }
   },
   async addPlannedTaskEvents(planned, { append = false } = {}){
-    // Idempotent re-planning: an existing AI block for the same project with
-    // the same date+start+end+title is the SAME intended work block. Repeated
-    // schedule generation must not accumulate duplicate rows in Supabase.
-    // AI blocks are recognized by id prefix OR note marker, since DB round-trips
-    // replace the local 'ai-task-' ids with real uuids (the "Recommended by AI"/
-    // "[AI]" note text survives, but the bracket prefix may not — accept both).
-    // In append mode (topping up newly added tasks) existing blocks are kept.
-    const fingerprint = (e) => `${e.date}|${e.start}|${e.end}|${String(e.title||'').trim().toLowerCase()}`
-    const isAiBlock = (e) => {
-      const n = String(e.note || '')
-      return String(e.id).startsWith('ai-task-') || n.startsWith('[AI]') || n.includes('Recommended by AI') || n.includes('AI-allocated')
-    }
-    const existingAi = this.events.filter(e => e.project === planned.project && isAiBlock(e))
-    const keepExisting = (e) => (e.project !== planned.project) || !isAiBlock(e)
-    const incomingKeys = new Set(planned.events.map(fingerprint))
-    const staleAi = append ? [] : existingAi.filter(e => !incomingKeys.has(fingerprint(e)))
-    this.events = append
-      ? [...this.events, ...planned.events]
-      : [...this.events.filter(keepExisting), ...planned.events]
-    // Persist task->event links so Task Progress can resolve the AI time period
-    // even after the blocks get real DB ids (the sourceTaskId marker is lost there)
-    const prevLinks = this.taskEventLinks?.[planned.project] || {}
-    const nextLinks = { ...prevLinks }
-    for (const e of planned.events) {
-      if (e.sourceTaskId) nextLinks[String(e.sourceTaskId)] = e.id
-    }
-    this.linkProjectEvents(planned.project, nextLinks)
+    // Strictly idempotent planned-session insertion:
+    // - Inspect existing project events BEFORE mutating store state so existing
+    //   DB rows are never re-inserted as duplicates.
+    // - Never auto-delete shared DB rows here; preserve existing sessions and
+    //   skip any incoming session whose (sourceTaskId, date, start, end) or
+    //   exact (date, start, end, title) already exists.
+    const projectId = planned?.project
+    const incomingRaw = Array.isArray(planned?.events) ? planned.events : []
+    if (!projectId || !incomingRaw.length) return
 
-    if(isDemoMode)return
+    const slotKey = (e) => e.sourceTaskId
+      ? `task:${String(e.sourceTaskId)}|${e.date}|${e.start}|${e.end}`
+      : `fp:${e.date}|${e.start}|${e.end}|${normalizeTitleKey(e.title)}`
+    const titleSlotKey = (e) => `fp:${e.date}|${e.start}|${e.end}|${normalizeTitleKey(e.title)}`
 
-    // Delete stale AI blocks in the DB that the new plan no longer contains
-    // (their fingerprint no longer matches any incoming event).
-    const staleIds = staleAi
-      .map(e => String(e.id))
-      .filter(id => isUuid(id.replace(/^ai-task-/, '')) || isUuid(id))
-    if (staleIds.length) {
-      await supabase.from('calendar_events').delete().in('id', staleIds)
+    const existingProjectEvents = this.events.filter((e) => e.project === projectId)
+    const existingKeys = new Set()
+    const existingTasksWithSessions = new Set()
+    for (const e of existingProjectEvents) {
+      existingKeys.add(slotKey(e))
+      existingKeys.add(titleSlotKey(e))
+      if (e.sourceTaskId) existingTasksWithSessions.add(String(e.sourceTaskId))
     }
 
-    // Skip events whose fingerprint already exists on a REAL (non-placeholder)
-    // DB row — those are the same intended block saved earlier; re-inserting
-    // would duplicate them.
-    const realRows = this.events.filter(e =>
-      e.project === planned.project &&
-      !String(e.id).startsWith('ai-task-') &&
-      !String(e.id).startsWith('local-')
-    )
-    const realKeys = new Set(realRows.map(fingerprint))
-    const freshEvents = planned.events.filter(e => !realKeys.has(fingerprint(e)))
-
-    const rows=freshEvents.map(e=>({project_id:planned.project,...eventToDb({ ...e, kind: e.sourceTaskId ? 'team-tasks' : e.kind })}))
-    if(rows.length){
-      // Strip any columns missing from the live schema (e.g. end_date before
-      // migration-date-time.sql is applied) so bulk AI-block inserts still land.
-      const result=await writeWithColumnFallback(
-        (payload)=>supabase.from('calendar_events').insert(payload).select('*'),
-        rows,
-        6,
-        'calendar_events'
-      )
-      const data=result.data
-      if(data){
-        // Replace the local placeholder ids with the database ids so later
-        // edits and deletes target real rows.
-        const saved=data.map((row, idx) => {
-          const mapped = eventFromDb(row)
-          const src = freshEvents[idx]
-          const sourceTaskId = mapped.sourceTaskId || src?.sourceTaskId || ''
-          return {
-            ...mapped,
-            ...(sourceTaskId ? { sourceTaskId: String(sourceTaskId), kind: 'team-tasks' } : {}),
-            ...(src?.owner ? { owner: src.owner } : {}),
-            ...(src?.assigneeId ? { assigneeId: src.assigneeId } : {})
-          }
-        })
-        this.events=this.events.filter(e=>!String(e.id).startsWith('ai-task-')||e.project!==planned.project)
-        this.events=[...this.events,...saved]
-        // Re-point the stored links from placeholder ids to the saved DB ids
-        const remapped = { ...nextLinks }
-        const localBlocks = freshEvents
-        for (const [tid, oldId] of Object.entries(nextLinks)) {
-          const idx = localBlocks.findIndex(b => b.id === oldId)
-          if (idx >= 0 && saved[idx]) remapped[tid] = saved[idx].id
-        }
-        for (const s of saved) {
-          if (s.sourceTaskId) remapped[String(s.sourceTaskId)] = s.id
-        }
-        this.linkProjectEvents(planned.project, remapped)
+    // Deduplicate incoming batch against both existing rows and itself
+    const seenIncoming = new Set()
+    const freshEvents = []
+    for (const raw of incomingRaw) {
+      const normalized = {
+        ...raw,
+        project: projectId,
+        kind: raw.sourceTaskId ? 'team-tasks' : (raw.kind || 'team-tasks')
       }
+      const sKey = slotKey(normalized)
+      const tKey = titleSlotKey(normalized)
+      if (existingKeys.has(sKey) || existingKeys.has(tKey)) continue
+      if (append && normalized.sourceTaskId && existingTasksWithSessions.has(String(normalized.sourceTaskId))) continue
+      if (seenIncoming.has(sKey)) continue
+      seenIncoming.add(sKey)
+      freshEvents.push(normalized)
+    }
+
+    if (!freshEvents.length) return
+
+    this.events = [...this.events, ...freshEvents]
+    const prevLinks = this.taskEventLinks?.[projectId] || {}
+    const nextLinks = { ...prevLinks }
+    for (const e of freshEvents) {
+      if (e.sourceTaskId && !nextLinks[String(e.sourceTaskId)]) {
+        nextLinks[String(e.sourceTaskId)] = e.id
+      }
+    }
+    this.linkProjectEvents(projectId, nextLinks)
+
+    if (isDemoMode) return
+
+    const rows = freshEvents.map((e) => ({
+      project_id: projectId,
+      ...eventToDb({ ...e, kind: e.sourceTaskId ? 'team-tasks' : e.kind })
+    }))
+    const result = await writeWithColumnFallback(
+      (payload) => supabase.from('calendar_events').insert(payload).select('*'),
+      rows,
+      6,
+      'calendar_events'
+    )
+    const data = result.data
+    if (data) {
+      const placeholderIds = new Set(freshEvents.map((e) => e.id))
+      const saved = data.map((row, idx) => {
+        const mapped = eventFromDb(row)
+        const src = freshEvents[idx]
+        const sourceTaskId = mapped.sourceTaskId || src?.sourceTaskId || ''
+        return {
+          ...mapped,
+          ...(sourceTaskId ? { sourceTaskId: String(sourceTaskId), kind: 'team-tasks' } : {}),
+          ...(src?.owner ? { owner: src.owner } : {}),
+          ...(src?.assigneeId ? { assigneeId: src.assigneeId } : {})
+        }
+      })
+      const savedIds = new Set(saved.map((s) => s.id))
+      this.events = [
+        ...this.events.filter((e) => !placeholderIds.has(e.id) && !savedIds.has(e.id)),
+        ...saved
+      ]
+      const remapped = { ...nextLinks }
+      for (const [tid, oldId] of Object.entries(nextLinks)) {
+        const idx = freshEvents.findIndex((b) => b.id === oldId)
+        if (idx >= 0 && saved[idx]) remapped[tid] = saved[idx].id
+      }
+      for (const s of saved) {
+        if (s.sourceTaskId) remapped[String(s.sourceTaskId)] = s.id
+      }
+      this.linkProjectEvents(projectId, remapped)
     }
   },
   linkProjectEvents(projectId, links) {
@@ -480,6 +525,7 @@ export const useCalendarStore=defineStore('calendar',{
     this.events = []
     this.taskEventLinks = {}
     this.localEventColors = {}
+    this.duplicateReportByProject = {}
     _eventSaveSeq.clear()
     _pendingEventKeys.clear()
   }

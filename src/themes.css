@@ -5238,7 +5238,9 @@ html[data-workspace-theme="midnight-aurora"] .event-dialog .eyebrow {
 }
 
 html[data-workspace-theme="midnight-aurora"] .event-dialog label,
+html[data-workspace-theme="midnight-aurora"] .event-dialog .event-field-label,
 html[data-workspace-theme="midnight-aurora"] .event-dialog label small,
+html[data-workspace-theme="midnight-aurora"] .event-dialog .event-field-label small,
 html[data-workspace-theme="midnight-aurora"] .event-timezone,
 html[data-workspace-theme="midnight-aurora"] .slot-members-section h3,
 html[data-workspace-theme="midnight-aurora"] .slot-member-status small,
@@ -5248,10 +5250,15 @@ html[data-workspace-theme="midnight-aurora"] .slot-empty {
 
 html[data-workspace-theme="midnight-aurora"] .event-dialog input,
 html[data-workspace-theme="midnight-aurora"] .event-dialog select,
-html[data-workspace-theme="midnight-aurora"] .event-dialog textarea {
+html[data-workspace-theme="midnight-aurora"] .event-dialog textarea,
+html[data-workspace-theme="midnight-aurora"] .event-dialog .app-select .as-trigger {
   background-color: var(--dm-input);
   border-color: var(--dm-border);
   color: var(--dm-text);
+}
+
+html[data-workspace-theme="midnight-aurora"] .event-dialog footer.event-dialog-footer {
+  border-top-color: var(--dm-border-subtle);
 }
 
 html[data-workspace-theme="midnight-aurora"] .event-dialog select {
@@ -5344,7 +5351,8 @@ html[data-workspace-theme="midnight-aurora"] .event-dialog .event-task-meta-labe
   color: var(--dm-muted);
 }
 
-html[data-workspace-theme="midnight-aurora"] .event-dialog .event-task-assignee-chip strong {
+html[data-workspace-theme="midnight-aurora"] .event-dialog .event-task-assignee-chip strong,
+html[data-workspace-theme="midnight-aurora"] .event-dialog .event-task-deadline strong {
   color: var(--dm-text);
 }
 

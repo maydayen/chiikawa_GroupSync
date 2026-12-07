@@ -11,7 +11,10 @@ import {
   findTaskForEvent,
   findEventsForTask,
   buildLinkedTaskEventView,
-  isLinkedTaskEvent
+  isLinkedTaskEvent,
+  areCalendarEventsEquivalent,
+  detectDuplicateTaskEvents,
+  buildSafeDuplicateCleanupPlan
 } from '../src/utils/taskCalendarSync.js'
 import { taskToDb, taskFromDb, eventToDb, eventFromDb } from '../src/stores/supabaseMaps.js'
 import { useCalendarStore } from '../src/stores/calendar.js'
@@ -408,24 +411,33 @@ test('8. writeWithColumnFallback caches missing columns to eliminate repeated PG
   assert.equal(calls, 1, 'Subsequent writes strip cached missing column and succeed on 1st attempt')
 })
 
-test('9. Block Color selector CSS enforces equal swatch size, non-clipping overflow, focus ring, and dark-mode parity', () => {
+test('9. Edit Event modal & Block Color selector CSS enforce unified spacing, aligned inputs, non-clipping swatches, responsive layout, and dark-mode parity', () => {
   const expCss = readFileSync(new URL('../src/experience.css', import.meta.url), 'utf8')
   const themesCss = readFileSync(new URL('../src/themes.css', import.meta.url), 'utf8')
   const meetingsVue = readFileSync(new URL('../src/features/meetings/MeetingsPage.vue', import.meta.url), 'utf8')
+  const distVue = readFileSync(new URL('../src/features/analysis/TaskDistributionPage.vue', import.meta.url), 'utf8')
 
-  // Swatch row must not clip selection/focus rings and must provide top spacing
+  // Unified flex spacing system inside Edit Event form (eliminates uneven field margins)
+  assert.match(expCss, /\.event-dialog form\.event-dialog-form\s*\{[^}]*display:\s*flex[^}]*flex-direction:\s*column[^}]*gap:\s*12px/)
+  // Date/Calendar and Starts/Ends use aligned 40px controls & responsive 2-column rows
+  assert.match(expCss, /\.event-dialog form\.event-dialog-form \.event-form-row\.event-row-date-cal\s*\{[^}]*grid-template-columns:/)
+  assert.match(expCss, /\.event-dialog form\.event-dialog-form \.app-select \.as-trigger\s*\{[^}]*height:\s*40px/)
+  assert.match(expCss, /@media\s*\(max-width:\s*520px\)/)
+  // Swatch row must not clip selection/focus rings and must not have excessive spacing
   assert.match(expCss, /\.color-picker-row\s*\{[^}]*overflow:\s*visible/)
-  assert.match(expCss, /\.color-picker-row\s*\{[^}]*margin-top:\s*8px/)
-  // Swatches have fixed identical width/height and no layout-shifting scale transform
   assert.match(expCss, /\.color-swatch\s*\{[^}]*width:\s*24px[^}]*height:\s*24px/)
   assert.doesNotMatch(expCss, /\.color-swatch(?::hover|\.picked)\s*\{[^}]*transform:\s*scale/)
   assert.match(expCss, /\.color-swatch:focus-visible\s*\{[^}]*outline:/)
-  // Dark mode rules exist for swatch, hover, focus-visible, and picked states
+  // Dark mode rules exist for modal inputs, AppSelect trigger, task meta, and swatch states
+  assert.match(themesCss, /midnight-aurora.*\.event-dialog \.app-select \.as-trigger/)
   assert.match(themesCss, /midnight-aurora.*color-swatch:focus-visible/)
   assert.match(themesCss, /midnight-aurora.*color-swatch\.picked/)
-  // Accessible aria-pressed and descriptive labels on swatch buttons
+  // Accessible aria-pressed, descriptive labels, and clear Task deadline label
   assert.match(meetingsVue, /:aria-pressed="draft\.color===c\.hex"/)
   assert.match(meetingsVue, /role="group"\s+aria-label="Block color"/)
+  assert.match(meetingsVue, /Task deadline/)
+  // Passive mount/watcher auto-regeneration must NOT exist in TaskDistributionPage
+  assert.doesNotMatch(distVue, /calendar\.addPlannedTaskEvents\([^)]*append:\s*true/)
 })
 
 test('10. Resolve task assignee handles unassigned tasks cleanly without falling back to current user', () => {
@@ -433,4 +445,204 @@ test('10. Resolve task assignee handles unassigned tasks cleanly without falling
   assert.equal(unassigned.name, 'Unassigned')
   assert.equal(unassigned.initials, 'UN')
   assert.equal(unassigned.id, '')
+})
+
+test('11. Repeated assignee changes, time reschedules, and identical saves never create duplicate sessions', async () => {
+  setActivePinia(createPinia())
+  const project = useProjectStore()
+  const calendar = useCalendarStore()
+
+  project.selected = 'campus'
+  project.members = MEMBERS
+  project.tasks = [
+    { id: 'task-1', project: 'campus', title: 'API Architecture', owner: 'Toh Shee Thong', assigneeId: 'u-toh', due: '2026-12-18', status: 'In progress', priority: 'High' }
+  ]
+  calendar.events = [
+    {
+      id: '11111111-1111-4111-8111-111111111111',
+      project: 'campus',
+      title: 'API Architecture',
+      date: '2026-12-16',
+      start: '09:00',
+      end: '11:00',
+      kind: 'team-tasks',
+      sourceTaskId: 'task-1',
+      owner: 'Toh Shee Thong',
+      note: '[AI] Recommended by AI · Toh Shee Thong · 2h total'
+    }
+  ]
+
+  // Repeatedly reassign A -> B -> C -> B
+  await project.updateTask('task-1', { owner: 'Jun Wei' })
+  await project.updateTask('task-1', { owner: 'May Yan' })
+  await project.updateTask('task-1', { owner: 'Jun Wei' })
+  assert.equal(calendar.events.length, 1)
+  assert.equal(calendar.events[0].owner, 'Jun Wei')
+  assert.equal(calendar.events[0].note, '[AI] Recommended by AI · Jun Wei · 2h total')
+
+  // Repeatedly reschedule time: obsolete placement replaced, count stays 1
+  await calendar.save({ ...calendar.events[0], start: '13:00', end: '15:00' })
+  await calendar.save({ ...calendar.events[0], date: '2026-12-17', start: '15:00', end: '17:00' })
+  assert.equal(calendar.events.length, 1)
+  assert.equal(calendar.events[0].date, '2026-12-17')
+  assert.equal(calendar.events[0].start, '15:00')
+  assert.equal(calendar.events[0].end, '17:00')
+
+  // Repeated identical saves are strictly idempotent
+  const snapshot = { ...calendar.events[0] }
+  assert.equal(areCalendarEventsEquivalent(calendar.events[0], snapshot), true)
+  await calendar.save(snapshot)
+  await calendar.save(snapshot)
+  assert.equal(calendar.events.length, 1)
+})
+
+test('12. Legitimate multiple work sessions for one task remain intact across edits, reassignment, and realtime updates', async () => {
+  setActivePinia(createPinia())
+  const project = useProjectStore()
+  const calendar = useCalendarStore()
+
+  project.selected = 'campus'
+  project.members = MEMBERS
+  project.tasks = [
+    { id: 'task-multi', project: 'campus', title: 'Frontend Integration', owner: 'Toh Shee Thong', assigneeId: 'u-toh', due: '2026-12-20', status: 'In progress', priority: 'High' }
+  ]
+  calendar.events = [
+    {
+      id: '22222222-2222-4222-8222-222222222221',
+      project: 'campus',
+      title: 'Frontend Integration',
+      date: '2026-12-16',
+      start: '09:00',
+      end: '11:00',
+      kind: 'team-tasks',
+      sourceTaskId: 'task-multi',
+      owner: 'Toh Shee Thong',
+      note: 'AI working session · Toh Shee Thong · 4h'
+    },
+    {
+      id: '22222222-2222-4222-8222-222222222222',
+      project: 'campus',
+      title: 'Frontend Integration',
+      date: '2026-12-18',
+      start: '14:00',
+      end: '16:00',
+      kind: 'team-tasks',
+      sourceTaskId: 'task-multi',
+      owner: 'Toh Shee Thong',
+      note: 'AI working session · Toh Shee Thong · 4h'
+    },
+    {
+      id: '33333333-3333-4333-8333-333333333333',
+      project: 'campus',
+      title: 'Weekly Team Standup',
+      date: '2026-12-16',
+      start: '11:30',
+      end: '12:00',
+      kind: 'team',
+      note: 'Team meeting'
+    },
+    {
+      id: '44444444-4444-4444-8444-444444444444',
+      project: 'campus',
+      title: 'Dentist Appointment',
+      date: '2026-12-17',
+      start: '10:00',
+      end: '11:00',
+      kind: 'personal',
+      createdById: 'u-may',
+      note: 'Personal'
+    }
+  ]
+
+  // Reassigning updates BOTH legitimate sessions without collapsing them into one
+  await project.updateTask('task-multi', { owner: 'Jun Wei' })
+  const multiSessions = calendar.events.filter((e) => e.sourceTaskId === 'task-multi')
+  assert.equal(multiSessions.length, 2)
+  assert.ok(multiSessions.every((e) => e.owner === 'Jun Wei' && e.note === 'AI working session · Jun Wei · 4h'))
+
+  // Editing session #1 explicitly updates ONLY session #1, keeping session #2 untouched
+  await calendar.save({ ...multiSessions[0], start: '10:00', end: '12:00' })
+  const afterEdit = calendar.events.filter((e) => e.sourceTaskId === 'task-multi')
+  assert.equal(afterEdit.length, 2)
+  assert.equal(afterEdit.find((e) => e.id === '22222222-2222-4222-8222-222222222221').start, '10:00')
+  assert.equal(afterEdit.find((e) => e.id === '22222222-2222-4222-8222-222222222222').start, '14:00')
+
+  // Realtime UPDATE merges by stable ID without duplicating or removing sibling session
+  calendar.applyRealtimeEvent('campus', {
+    eventType: 'UPDATE',
+    new: {
+      id: '22222222-2222-4222-8222-222222222222',
+      project_id: 'campus',
+      title: 'Frontend Integration',
+      date: '2026-12-19',
+      start_time: '15:00',
+      end_time: '17:00',
+      kind: 'milestone',
+      note: 'AI working session · Jun Wei · 4h\n[synkita-task:task-multi]',
+      color: '#DBEAFE'
+    }
+  })
+  assert.equal(calendar.events.filter((e) => e.sourceTaskId === 'task-multi').length, 2)
+  assert.equal(calendar.events.find((e) => e.id === '22222222-2222-4222-8222-222222222222').date, '2026-12-19')
+  // Personal events and team meetings remain untouched
+  assert.equal(calendar.events.some((e) => e.id === '33333333-3333-4333-8333-333333333333' && e.kind === 'team'), true)
+  assert.equal(calendar.events.some((e) => e.id === '44444444-4444-4444-8444-444444444444' && e.kind === 'personal'), true)
+})
+
+test('13. Different tasks with identical titles stay completely independent', () => {
+  const tasks = [
+    { id: 't-alpha', project: 'p1', title: 'Weekly Report', owner: 'Jun Wei', assigneeId: 'u-jun' },
+    { id: 't-beta', project: 'p1', title: 'Weekly Report', owner: 'May Yan', assigneeId: 'u-may' }
+  ]
+  const events = [
+    { id: 'ev-alpha', project: 'p1', title: 'Weekly Report', date: '2026-12-16', start: '09:00', end: '10:00', kind: 'team-tasks', sourceTaskId: 't-alpha' }
+  ]
+
+  // t-beta must NOT steal ev-alpha even though both tasks have identical title "Weekly Report"
+  assert.equal(findEventsForTask(tasks[0], events, 'p1', '', tasks).length, 1)
+  assert.equal(findEventsForTask(tasks[1], events, 'p1', '', tasks).length, 0)
+  // An event pointing to a deleted task ID must NOT hijack another task with the same title
+  assert.equal(findTaskForEvent({ id: 'ev-deleted', title: 'Weekly Report', sourceTaskId: 't-deleted', kind: 'team-tasks' }, tasks), null)
+  // An unlinked legacy event with an ambiguous shared title must NOT guess arbitrarily
+  assert.equal(findTaskForEvent({ id: 'ev-legacy', title: 'Weekly Report', kind: 'team-tasks' }, tasks), null)
+})
+
+test('14. Re-running addPlannedTaskEvents is strictly idempotent and safe duplicate detection never auto-deletes DB rows', async () => {
+  setActivePinia(createPinia())
+  const calendar = useCalendarStore()
+  calendar.events = [
+    { id: '55555555-5555-4555-8555-555555555551', project: 'campus', title: 'Task X', date: '2026-12-16', start: '09:00', end: '11:00', kind: 'team-tasks', sourceTaskId: 'tx', note: '[AI] Recommended by AI · Jun Wei · 2h total' }
+  ]
+
+  // Calling addPlannedTaskEvents repeatedly with the same session does NOT duplicate
+  await calendar.addPlannedTaskEvents({
+    project: 'campus',
+    events: [
+      { id: 'ai-task-campus-tx', project: 'campus', title: 'Task X', date: '2026-12-16', start: '09:00', end: '11:00', kind: 'team-tasks', sourceTaskId: 'tx', note: '[AI] Recommended by AI · Jun Wei · 2h total' }
+    ]
+  })
+  assert.equal(calendar.events.length, 1)
+  assert.equal(calendar.events[0].id, '55555555-5555-4555-8555-555555555551')
+
+  // Safe duplicate diagnostics distinguish exact-slot duplicates from legitimate multi-sessions
+  const rawDbEvents = [
+    // Canonical linked session on Dec 16
+    { id: 'ev-keep', project: 'campus', title: 'Task X', date: '2026-12-16', start: '09:00', end: '11:00', kind: 'team-tasks', sourceTaskId: 'tx', note: '[AI] Recommended by AI · Jun Wei · 2h total\nUser note', color: '#DBEAFE' },
+    // Exact duplicate on Dec 16 (unmodified AI clone)
+    { id: 'ev-dup-auto', project: 'campus', title: 'Task X', date: '2026-12-16', start: '09:00', end: '11:00', kind: 'team-tasks', sourceTaskId: 'tx', note: '[AI] Recommended by AI · Jun Wei · 2h total', color: '' },
+    // Exact duplicate on Dec 16 WITH user edits (must be flagged for manual review)
+    { id: 'ev-dup-edited', project: 'campus', title: 'Task X', date: '2026-12-16', start: '09:00', end: '11:00', kind: 'team-tasks', sourceTaskId: 'tx', note: 'Custom user note', location: 'Room 2', color: '' },
+    // Legitimate second session on Dec 18 (must be preserved as canonical!)
+    { id: 'ev-session-2', project: 'campus', title: 'Task X', date: '2026-12-18', start: '14:00', end: '16:00', kind: 'team-tasks', sourceTaskId: 'tx', note: '[AI] Recommended by AI · Jun Wei · 2h total', color: '' }
+  ]
+  const report = detectDuplicateTaskEvents(rawDbEvents, [{ id: 'tx', title: 'Task X' }], 'campus')
+  assert.equal(report.canonicalEvents.length, 2)
+  assert.ok(report.canonicalEvents.some((e) => e.id === 'ev-keep'))
+  assert.ok(report.canonicalEvents.some((e) => e.id === 'ev-session-2'))
+  assert.equal(report.duplicateCandidates.length, 2)
+
+  const plan = buildSafeDuplicateCleanupPlan(report)
+  assert.equal(plan.requiresManualApproval, true)
+  assert.deepEqual(plan.deleteIds, ['ev-dup-auto'])
+  assert.deepEqual(plan.needsUserReviewIds, ['ev-dup-edited'])
 })

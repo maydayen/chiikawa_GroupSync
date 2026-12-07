@@ -383,19 +383,15 @@ function hydrateDistributedFromProject() {
     title: t.title,
     description: t.description || '',
     owner: t.owner || 'You',
+    assigneeId: t.assigneeId || '',
     due: t.due || s.today,
     priority: t.priority || 'Medium',
     effort: t.effort || '2h'
   }))
-  // Re-run the planner so AI work blocks exist on the schedule for these tasks
-  // (blocks are in-memory and would otherwise vanish after a reload)
-  const planned = planTaskEvents({
-    tasks: s.distributedTasks,
-    projectId: s.selected,
-    events: calendar.events.filter((e) => e.project === s.selected && !e.id.startsWith('ai-task-')),
-    today: s.today
-  })
-  calendar.addPlannedTaskEvents({ project: s.selected, events: planned })
+  // Note: Do NOT passively invoke planTaskEvents / calendar.addPlannedTaskEvents
+  // on mount, navigation, or watcher ticks — existing scheduled sessions are
+  // already persisted in Supabase calendar_events, and unscheduled tasks render
+  // cleanly without inserting duplicate DB rows on every visit.
 }
 
 watch(
@@ -415,42 +411,6 @@ watch(
   () => {
     if (!hasDocument.value) hydrateDistributedFromProject()
   }
-)
-
-watch(
-  () => [stage.value, s.selected, s.projectTasks.length],
-  async () => {
-    if (stage.value !== 'board' || !s.projectTasks.length) return
-    // Top up blocks only for actionable tasks (not Done, assigned to someone)
-    // that have no scheduled AI block yet, so newly added tasks get a time
-    // period while Done/Unassigned tasks stay off the calendar.
-    const schedulable = new Set(schedulableTasks().map((t) => String(t.id)))
-    const missing = s.projectTasks.filter(
-      (t) => schedulable.has(String(t.id)) &&
-        !calendar.getLinkedEventId(s.selected, t.id) &&
-        !calendar.events.some((e) => e.project === s.selected && e.sourceTaskId === String(t.id))
-    )
-    // Also drop blocks that no longer belong to an actionable task
-    // (task completed, unassigned, or deleted).
-    const staleBlocks = calendar.events.filter(
-      (e) => e.project === s.selected &&
-        isAiTaskBlock(e) &&
-        e.sourceTaskId &&
-        !schedulable.has(String(e.sourceTaskId))
-    )
-    if (staleBlocks.length) {
-      for (const e of staleBlocks) await calendar.remove(e.id)
-    }
-    if (!missing.length) return
-    const planned = planTaskEvents({
-      tasks: missing,
-      projectId: s.selected,
-      events: calendar.events.filter((e) => e.project === s.selected && !isAiTaskBlock(e)),
-      today: s.today
-    })
-    calendar.addPlannedTaskEvents({ project: s.selected, events: planned }, { append: true })
-  },
-  { immediate: true }
 )
 
 function syncOnEntry() {
@@ -626,7 +586,7 @@ onUnmounted(() => {
 function linkedTaskEvent(task) {
   if (!task) return null
   const linkedId = calendar.getLinkedEventId(s.selected, task.id)
-  const matches = findEventsForTask(task, calendar.events, s.selected, linkedId)
+  const matches = findEventsForTask(task, calendar.events, s.selected, linkedId, s.projectTasks)
   return matches[0] || null
 }
 
@@ -922,7 +882,7 @@ function isAiTaskBlock(e) {
    to matching block titles. */
 function scheduledTimeFor(task) {
   const linkedId = calendar.getLinkedEventId(s.selected, task.id)
-  const blocks = findEventsForTask(task, calendar.events, s.selected, linkedId)
+  const blocks = findEventsForTask(task, calendar.events, s.selected, linkedId, s.projectTasks)
   if (!blocks.length) {
     if (isValidSlotTime(task?.startTime) && isValidSlotTime(task?.endTime)) {
       return `${task.startTime} – ${task.endTime}`
@@ -1073,7 +1033,9 @@ function keepEditing() {
 // Validation happens first, then the store's local write (synchronous) updates
 // the board, the modal closes immediately, and Supabase syncs in the
 // background. The store shows the toast and reverts + toasts on a DB error.
+const isSubmittingTask = ref(false)
 async function saveAndCloseTask() {
+  if (isSubmittingTask.value) return
   // Validate before touching any state
   if (isCreatingInModal.value && !editDraft.value.title.trim()) return
   if (isEditingInModal.value) {
@@ -1091,12 +1053,15 @@ async function saveAndCloseTask() {
     }
   }
 
-  // Fire the store action: its synchronous local write updates the board and
-  // shows the toast before any await. Background network work continues.
+  isSubmittingTask.value = true
+  // Fire the store action: its synchronous local write updates the board.
   let savePromise
   if (isCreatingInModal.value) savePromise = submitCreateTask()
   else if (isEditingInModal.value) savePromise = saveModalEdit()
-  else return
+  else {
+    isSubmittingTask.value = false
+    return
+  }
 
   // Reset the dirty/guard state and close both modal layers right away —
   // no awaiting the network.
@@ -1114,6 +1079,8 @@ async function saveAndCloseTask() {
   } catch (cause) {
     console.error('Task background sync failed:', cause)
     s.notify('Saved locally, but the background sync failed: ' + (cause?.message || 'unknown error'))
+  } finally {
+    isSubmittingTask.value = false
   }
 }
 
@@ -1284,12 +1251,18 @@ async function saveModalEdit() {
 
   // Find all linked calendar events BEFORE updating so title changes never break linkage
   const linkedId = calendar.getLinkedEventId(s.selected, task.id)
-  const existingEvents = findEventsForTask(task, calendar.events, s.selected, linkedId)
+  const existingEvents = findEventsForTask(task, calendar.events, s.selected, linkedId, s.projectTasks)
   const primaryEv = existingEvents[0] || null
   const extraEvents = existingEvents.slice(1)
+  const slotChanged = primaryEv
+    ? (primaryEv.start !== slotStart || primaryEv.end !== slotEnd)
+    : true
+  const dueChanged = dueDate !== (task.due || '')
 
-  // Persist task update and linked calendar event(s) CONCURRENTLY to minimize
-  // cross-user sync latency (eliminates sequential DB round-trip waterfall).
+  // Persist task update and linked calendar event(s) CONCURRENTLY.
+  // - Single linked session: update in place (replace obsolete date/time, zero duplicates).
+  // - Multiple legitimate sessions: preserve every sibling session's own date/time while
+  //   updating title/assignee/AI note across all of them (and updating primaryEv slot only when edited).
   const calendarSaves = primaryEv
     ? [
         calendar.save({
@@ -1301,9 +1274,9 @@ async function saveModalEdit() {
           owner: resolvedOwner,
           assigneeId: resolvedAssigneeId,
           note: syncTaskNoteAssignee(primaryEv.note || '', resolvedOwner),
-          date: dueDate,
-          start: slotStart,
-          end: slotEnd
+          date: extraEvents.length === 0 ? dueDate : (dueChanged && primaryEv.date === task.due ? dueDate : primaryEv.date),
+          start: extraEvents.length === 0 || slotChanged ? slotStart : primaryEv.start,
+          end: extraEvents.length === 0 || slotChanged ? slotEnd : primaryEv.end
         }),
         ...extraEvents.map((ev) =>
           calendar.save({

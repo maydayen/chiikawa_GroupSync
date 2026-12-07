@@ -153,17 +153,207 @@ input,textarea,select{transition:box-shadow .18s var(--ease),border-color .18s v
 .heat-cell.most{background:#bbf7d044}
 .heat-cell.light{background:#dcfce726}
 
-/* Unified Create/Propose modal: header row, segmented toggle, spacing */
-.event-dialog .event-dialog-title{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;min-width:0}
-.event-dialog .event-dialog-title h2{white-space:nowrap}
-.event-dialog .event-mode-toggle{display:grid;grid-template-columns:1fr 1fr;gap:4px;background:#F3F4F6;border-radius:10px;padding:4px;margin:16px 0 0}
-.event-dialog .event-mode-toggle button{display:flex;align-items:center;justify-content:center;gap:6px;border:0;background:transparent;border-radius:8px;padding:8px 10px;font-size:.8125rem;font-weight:600;color:#6b7280;cursor:pointer;transition:background .15s ease,color .15s ease,box-shadow .15s ease}
-.event-dialog .event-mode-toggle button:hover{color:#111827}
-.event-dialog .event-mode-toggle button.active{background:#FFFFFF;color:#111827;box-shadow:0 1px 3px rgba(0,0,0,0.12)}
-.event-dialog form>.event-mode-toggle+label,.event-dialog form>.event-mode-toggle+.event-form-row{margin-top:14px}
-.event-dialog label{margin:14px 0}
-.event-dialog .event-form-row{margin-top:14px}
-.event-dialog .meeting-proposal{margin-top:12px}
+/* Unified Create/Propose/Edit Event modal: clean spacing system & aligned fields */
+.event-dialog {
+  width: min(540px, calc(100vw - 28px));
+  max-height: min(90dvh, 760px);
+  margin: auto;
+  overflow-y: auto;
+  overflow-x: hidden;
+  border-radius: 18px;
+}
+.event-dialog form.event-dialog-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 22px 24px;
+  min-width: 0;
+}
+.event-dialog .event-dialog-header {
+  margin: 0 0 2px;
+  padding: 0;
+  width: 100%;
+}
+.event-dialog .event-dialog-title {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  min-width: 0;
+}
+.event-dialog .event-dialog-title > div {
+  min-width: 0;
+}
+.event-dialog .event-dialog-title h2 {
+  margin: 0;
+  font-size: 1.18rem;
+  line-height: 1.25;
+  white-space: nowrap;
+}
+.event-dialog .event-dialog-title .eyebrow {
+  margin: 0 0 4px;
+  font-size: 0.6rem;
+  letter-spacing: 0.12em;
+}
+.event-dialog .event-mode-toggle {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+  background: #F3F4F6;
+  border-radius: 10px;
+  padding: 4px;
+  margin: 0;
+}
+.event-dialog .event-mode-toggle button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border: 0;
+  background: transparent;
+  border-radius: 8px;
+  padding: 8px 10px;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: #6b7280;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
+}
+.event-dialog .event-mode-toggle button:hover { color: #111827; }
+.event-dialog .event-mode-toggle button.active { background: #FFFFFF; color: #111827; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12); }
+
+/* Reset legacy per-field margins inside the unified flex form */
+.event-dialog form.event-dialog-form label.event-field,
+.event-dialog form.event-dialog-form div.event-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  min-width: 0;
+  font-size: 0.8125rem;
+  color: #4B6275;
+}
+.event-dialog .event-field-label {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+  font-size: 0.8rem;
+  font-weight: 600;
+  line-height: 1.25;
+  color: #4B6275;
+}
+.event-dialog .event-field-label small {
+  font-size: 0.7rem;
+  font-weight: 500;
+  color: #8A9AA8;
+  margin-left: 2px;
+}
+.event-dialog form.event-dialog-form input,
+.event-dialog form.event-dialog-form select,
+.event-dialog form.event-dialog-form textarea {
+  margin-top: 0;
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  border-radius: 8px;
+  border: 1px solid #D7E2EC;
+  background: #FFFFFF;
+  color: #1F3246;
+  font-size: 0.85rem;
+}
+.event-dialog form.event-dialog-form input,
+.event-dialog form.event-dialog-form select {
+  height: 40px;
+  min-height: 40px;
+  padding: 0 12px;
+}
+.event-dialog form.event-dialog-form textarea {
+  padding: 9px 12px;
+  min-height: 76px;
+  line-height: 1.45;
+  resize: vertical;
+}
+.event-dialog form.event-dialog-form .app-select {
+  width: 100%;
+  min-width: 0;
+}
+.event-dialog form.event-dialog-form .app-select .as-trigger {
+  height: 40px;
+  min-height: 40px;
+  padding: 0 12px;
+  border-radius: 8px;
+  border-color: #D7E2EC;
+  font-size: 0.85rem;
+  font-weight: 500;
+  color: #1F3246;
+}
+.event-dialog form.event-dialog-form .event-form-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 12px;
+  align-items: start;
+  margin: 0;
+  min-width: 0;
+}
+.event-dialog form.event-dialog-form .event-form-row.event-row-date-cal {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr);
+}
+.event-dialog form.event-dialog-form .event-form-row.event-row-time {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+}
+.event-dialog .meeting-proposal { margin-top: 0; }
+.event-dialog .event-error {
+  margin: 0;
+  padding: 9px 12px;
+  border-radius: 8px;
+}
+.event-dialog form.event-dialog-form footer.event-dialog-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px 12px;
+  margin-top: 4px;
+  padding-top: 12px;
+  border-top: 1px solid #E8EFF5;
+}
+.event-dialog form.event-dialog-form .event-footer-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+.event-dialog form.event-dialog-form .button {
+  min-height: 38px;
+  height: 38px;
+  padding: 0 15px;
+  font-size: 0.8125rem;
+}
+.event-dialog form.event-dialog-form .delete-event {
+  min-height: 38px;
+  padding: 0 8px;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  border-radius: 8px;
+  color: #B44B58;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+.event-dialog form.event-dialog-form .delete-event:hover {
+  background: #FCEEF0;
+  color: #932D3B;
+}
+@media (max-width: 520px) {
+  .event-dialog form.event-dialog-form {
+    padding: 18px 16px;
+    gap: 10px;
+  }
+  .event-dialog form.event-dialog-form .event-form-row,
+  .event-dialog form.event-dialog-form .event-form-row.event-row-date-cal,
+  .event-dialog form.event-dialog-form .event-form-row.event-row-time {
+    grid-template-columns: 1fr;
+  }
+}
 
 /* Events | Team availability segmented pill */
 .view-switcher{display:flex;gap:3px;background:rgba(226,232,240,0.75);border:1px solid rgba(203,213,225,0.6);border-radius:10px;padding:3px}
@@ -260,55 +450,61 @@ input,textarea,select{transition:box-shadow .18s var(--ease),border-color .18s v
 }
 
 /* ===== Linked task metadata strip inside Edit Event dialog ===== */
-.event-form-row .event-task-meta {
-  grid-column: 1 / -1;
+.event-dialog .event-task-meta {
   display: flex;
   align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 8px 16px;
-  padding: 8px 12px;
+  padding: 9px 12px;
   border-radius: 9px;
   background: #F4F7FB;
   border: 1px solid #E2EAF2;
-  font-size: 0.78rem;
+  font-size: 0.8rem;
   color: #3D5166;
+  min-width: 0;
 }
 
 .event-task-meta-item {
   display: inline-flex;
   align-items: center;
   gap: 8px;
+  min-width: 0;
 }
 
 .event-task-meta-label {
   font-size: 0.72rem;
   font-weight: 600;
   color: #6B7E91;
+  white-space: nowrap;
 }
 
 .event-task-assignee-chip {
   display: inline-flex;
   align-items: center;
   gap: 6px;
+  min-width: 0;
 }
 
 .event-task-assignee-chip .member-pill {
-  min-width: 20px;
-  height: 20px;
-  font-size: 9px;
+  min-width: 22px;
+  height: 22px;
+  font-size: 9.5px;
   padding: 0 5px;
 }
 
-.event-task-assignee-chip strong {
+.event-task-assignee-chip strong,
+.event-task-deadline strong {
   font-weight: 600;
   color: #1F3246;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* ===== Block color customization ===== */
-.event-form-row .block-color-field {
-  grid-column: 1 / -1;
-  margin-top: 2px;
+.event-dialog .block-color-field {
+  margin: 0;
 }
 
 .color-picker-row {
@@ -317,7 +513,7 @@ input,textarea,select{transition:box-shadow .18s var(--ease),border-color .18s v
   flex-wrap: wrap;
   gap: 10px;
   min-width: 0;
-  margin-top: 8px;
+  margin-top: 2px;
   padding: 3px 2px;
   overflow: visible;
 }

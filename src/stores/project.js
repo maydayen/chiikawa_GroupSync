@@ -955,10 +955,10 @@ export const useProjectStore = defineStore('project', {
     syncTaskSlotsFromCalendar(projectId = this.selected) {
       if (!projectId) return
       const calendar = useCalendarStore()
-      for (const task of this.tasks) {
-        if (task.project !== projectId) continue
+      const projectTasks = this.tasks.filter((t) => t.project === projectId)
+      for (const task of projectTasks) {
         const linkedId = calendar.getLinkedEventId(projectId, task.id)
-        const linked = findEventsForTask(task, calendar.events, projectId, linkedId)
+        const linked = findEventsForTask(task, calendar.events, projectId, linkedId, projectTasks)
         const primary = linked[0]
         if (primary && isValidSlotTime(primary.start) && isValidSlotTime(primary.end)) {
           if (task.startTime !== primary.start) task.startTime = primary.start
@@ -1568,7 +1568,8 @@ export const useProjectStore = defineStore('project', {
           await calendar.syncTaskMetadata(this.selected, target, {
             ownerName: merged.owner,
             assigneeId: merged.assigneeId,
-            title: merged.title
+            title: merged.title,
+            allTasks: this.projectTasks
           })
         }
         if (!options?.silent) this.notify('Task updated.')
@@ -1603,7 +1604,8 @@ export const useProjectStore = defineStore('project', {
           ? calendar.syncTaskMetadata(this.selected, target, {
               ownerName: merged.owner,
               assigneeId: merged.assigneeId,
-              title: merged.title
+              title: merged.title,
+              allTasks: this.projectTasks
             }).catch((err) => {
               console.warn('Linked calendar metadata sync failed:', err)
             })
@@ -1825,8 +1827,9 @@ export const useProjectStore = defineStore('project', {
       const removed = index > -1 ? this.tasks[index] : null
       if (index > -1) this.tasks.splice(index, 1)
       const calendar = useCalendarStore()
+      const projectTasks = this.tasks.filter((t) => t.project === this.selected)
       const linkedEvents = removed
-        ? findEventsForTask(removed, calendar.events, this.selected, calendar.getLinkedEventId(this.selected, removed.id))
+        ? findEventsForTask(removed, calendar.events, this.selected, calendar.getLinkedEventId(this.selected, removed.id), [...projectTasks, removed])
         : []
       if (isDemoMode) {
         await Promise.all(linkedEvents.map((ev) => calendar.remove(ev.id)))
