@@ -1,5 +1,6 @@
 import { rangeToDb, rangeFromDb } from '../utils/dateTime.js'
 import { encodeTaskLinkNote, extractTaskLinkNote, isTaskWorkBlockNote } from '../utils/taskCalendarSync.js'
+import { getInitials } from '../utils/getInitials.js'
 // Bridges the UI's friendly labels and the Supabase schema's enums/fields.
 
 export const STATUS_TO_DB = {
@@ -43,17 +44,15 @@ export function colorForUser(id) {
   return PALETTE[hash % PALETTE.length]
 }
 
+// Shared global initials helper — identical 2-letter initials everywhere.
+// 'Jun wei' -> JW, 'May Yan' -> MY, 'JS Chew' -> JC, 'Toh SheeThong' -> TS;
+// emails use the local part (alice@gmail.com -> AL).
 export function initialsFor(name) {
-  const parts = String(name || '').trim().split(/\s+/).filter(Boolean)
-  if (!parts.length) return '?'
-  return parts.slice(0, 2).map((p) => p[0].toUpperCase()).join('')
+  return getInitials(name, '?')
 }
 
-// Invited teammates are shown by email until they sign up, so initials come
-// from the local part (alice@gmail.com -> AL).
 export function initialsForEmail(email) {
-  const handle = String(email || '').split('@')[0] || ''
-  return (handle.slice(0, 2) || '??').toUpperCase()
+  return getInitials(email, '??')
 }
 
 // UI task (owner is a member name) -> DB row (assignee_id uuid)
@@ -96,6 +95,17 @@ export function taskToDb(task, memberIdByName, options = {}) {
     due_date: task.due || null,
     status: statusToDb(task.status),
     priority: priorityToDb(task.priority)
+  }
+  // Persist the task's scheduled time window (HH:mm) when known so the
+  // Schedule page can derive task blocks from the tasks table itself.
+  const rawTaskStart = String(task.startTime || '').trim()
+  const rawTaskEnd = String(task.endTime || '').trim()
+  if (/^([01]\d|2[0-3]):[0-5]\d$/.test(rawTaskStart) && /^([01]\d|2[0-3]):[0-5]\d$/.test(rawTaskEnd)) {
+    row.start_time = rawTaskStart
+    row.end_time = rawTaskEnd
+  } else if (task.startTime !== undefined || task.endTime !== undefined) {
+    row.start_time = null
+    row.end_time = null
   }
 
   if (!includePlanning) return row
@@ -140,6 +150,8 @@ export function taskFromDb(row, memberById) {
     owner: member?.name || 'Unassigned',
     assigneeId: row.assignee_id || '',
     due: row.due_date || '',
+    startTime: row.start_time || '',
+    endTime: row.end_time || '',
     targetDate: row.ai_target_date || '',
     revisedTargetDate: row.revised_target_date || '',
     estimatedHours: Number.isFinite(est) && est > 0 ? est : null,

@@ -1,4 +1,5 @@
 import { todayKey } from '../utils/dateTime.js'
+import { getInitials } from '../utils/getInitials.js'
 /**
  * Pure GitHub contribution aggregation, member matching, and task-linking helpers.
  * Never fabricates activity; operates strictly on provided commits, files, PRs, reviews, and tasks.
@@ -192,7 +193,7 @@ export function buildMemberStats(members = [], commits = [], fileRecords = [], p
     if (!statsMap.has(memberName)) {
       statsMap.set(memberName, {
         memberName,
-        initials: defaults.initials || memberName.slice(0, 2).toUpperCase(),
+        initials: defaults.initials || getInitials(memberName),
         color: defaults.color || '#64748b',
         githubUsername: aliases?.[memberName] || defaults.githubUsername || '',
         commits: 0,

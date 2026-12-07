@@ -6,6 +6,7 @@ import { useAvailabilityStore } from '../../stores/availability'
 import { useCalendarStore } from '../../stores/calendar'
 import { suggestMeetingSlots } from '../../services/ilmuService'
 import { weekStart } from './calendar'
+import { getInitials } from '../../utils/getInitials.js'
 import Icon from '../../components/Icon.vue'
 
 const props = defineProps({
@@ -34,6 +35,8 @@ const projectMeetings = computed(() => meetings.forProject(project.selected)
   .sort((a, b) => a.date.localeCompare(b.date) || a.start.localeCompare(b.start)))
 const memberName = (userId) => project.members.find((m) => m.id === userId)?.name || 'Member'
 const memberColor = (userId) => project.members.find((m) => m.id === userId)?.color || '#64748b'
+// Direct scheduling: attendee chips are keyed by member NAME (stored on the meeting).
+const memberColorByName = (name) => project.members.find((m) => m.name === name)?.color || '#64748b'
 
 async function proposeMeeting() {
   if (!props.title.trim()) {
@@ -55,7 +58,7 @@ async function proposeMeeting() {
   proposing.value = false
   if (meeting) {
     emit('update:title', '')
-    project.notify(`Proposed "${meeting.title}" for ${meeting.date}. Members can now respond.`)
+    project.notify(`Meeting "${meeting.title}" scheduled for ${meeting.date} — added directly to selected members' schedules.`)
     emit('proposed', meeting)
     return true
   }
@@ -106,19 +109,11 @@ function fillFromSlot(slot) {
   emit('update:end', slot.end)
 }
 
-async function respond(meetingId, response) {
-  await meetings.respond(meetingId, response)
-  project.notify(response === 'confirmed' ? 'You confirmed this meeting.' : 'You rejected this meeting.')
-}
-
 async function cancelMeeting(meetingId) {
   await meetings.cancel(meetingId)
   project.notify('Meeting cancelled.')
 }
 
-async function toggleAttendance(meeting, userId, current) {
-  await meetings.markAttendance(meeting.id, userId, !current)
-}
 defineExpose({ submitProposal: proposeMeeting })
 </script>
 <template>
@@ -135,22 +130,11 @@ defineExpose({ submitProposal: proposeMeeting })
       <div v-for="meeting in projectMeetings" :key="meeting.id" class="meeting-item">
         <div class="meeting-head">
           <strong>{{ meeting.title }}</strong>
-          <span class="meeting-status" :class="meeting.status">{{ meeting.status }}</span>
+          <span v-if="meeting.status === 'cancelled'" class="meeting-status cancelled">Cancelled</span>
         </div>
         <span class="meeting-when">{{ meeting.date }} · {{ meeting.start }}–{{ meeting.end }}</span>
-        <div class="meeting-responses">
-          <span v-for="response in meetings.responsesFor(meeting.id)" :key="response.userId" class="meeting-member" :style="{ borderColor: memberColor(response.userId) }" :title="`${memberName(response.userId)}: ${response.response}${response.attended ? ' · attended' : ''}`">{{ memberName(response.userId).slice(0, 2).toUpperCase() }}</span>
-        </div>
-        <div class="meeting-actions">
-          <button type="button" class="meeting-btn confirm" @click="respond(meeting.id, 'confirmed')">Confirm</button>
-          <button type="button" class="meeting-btn reject" @click="respond(meeting.id, 'rejected')">Reject</button>
-        </div>
-        <div v-if="meeting.date <= project.today || meeting.status === 'confirmed'" class="meeting-attendance">
-          <span class="avail-hint">Attendance:</span>
-          <label v-for="response in meetings.responsesFor(meeting.id)" :key="response.userId" class="attendance-chip">
-            <input type="checkbox" :checked="response.attended" @change="toggleAttendance(meeting, response.userId, response.attended)" />
-            <span>{{ memberName(response.userId) }}</span>
-          </label>
+        <div v-if="meeting.attendees?.length" class="meeting-responses">
+          <span v-for="name in meeting.attendees" :key="name" class="meeting-member" :style="{ borderColor: memberColorByName(name) }" :title="name">{{ getInitials(name) }}</span>
         </div>
         <button v-if="meeting.status !== 'cancelled'" type="button" class="meeting-cancel" @click="cancelMeeting(meeting.id)">Cancel meeting</button>
       </div>

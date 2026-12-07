@@ -10,6 +10,7 @@ import {
   getActiveWorkspaceMembers
 } from '../../stores/workspaceHierarchy'
 import { normalizeEmail } from '../../stores/supabaseMaps'
+import { getInitials } from '../../utils/getInitials.js'
 import { lockAnalysisRoute, unlockAnalysisRoute } from '../../stores/analysisRouteLock'
 import { detectProjectMetadata } from '../../services/ilmuService'
 import { inferProjectMetadataFallback } from './setupMetadata'
@@ -56,12 +57,12 @@ const EXTRA_COLORS = ['#7c8ea6', '#947e9e', '#6a8f7b', '#b58863', '#5f8596', '#8
 const realMembers = computed(() => {
   const email = auth.user?.email || ''
   const name = auth.displayName || (email ? email.split('@')[0] : 'You')
-  const initials = (name.slice(0, 2) || 'YO').toUpperCase()
+  const initials = getInitials(name, 'YO')
   return [{ name, initials, color: '#25316D', email }]
 })
 function initialsForEmail(email) {
   const handle = String(email || '').split('@')[0] || ''
-  return (handle.slice(0, 2) || '??').toUpperCase()
+  return getInitials(handle, '??')
 }
 const QUICK_SIZES = [2, 3, 4, 5, 6]
 

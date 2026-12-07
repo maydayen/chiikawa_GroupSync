@@ -1,5 +1,6 @@
 <script setup>
 import { formatDate, isDateOnly } from '../../utils/dateTime.js'
+import { getInitials } from '../../utils/getInitials.js'
 import { ref, reactive, computed, nextTick, watch } from 'vue'
 import { useProjectStore } from '../../stores/project'
 import { useProductivityPreferencesStore } from '../../stores/productivityPreferences'
@@ -123,7 +124,7 @@ function tasksByStatus(status) {
 }
 
 function getMember(name) {
-  return s.members.find((m) => m.name === name) || { name, initials: name.slice(0, 2).toUpperCase(), color: '#64748b' }
+  return s.members.find((m) => m.name === name) || { name, initials: getInitials(name), color: '#64748b' }
 }
 
 function getDueBadge(task) {

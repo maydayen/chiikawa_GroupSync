@@ -1,5 +1,6 @@
 <script setup>
 import { formatTimestamp } from './utils/dateTime.js'
+import { getInitials } from './utils/getInitials.js'
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch, watchEffect } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { PanelLeftClose, PanelLeftOpen } from 'lucide-vue-next'
@@ -391,7 +392,7 @@ const nav = [
 
 const pageTitle = computed(() => nav.find(([path]) => path === route.path)?.[2] || route.meta.title)
 const accountName = computed(() => (auth.isSignedIn ? auth.displayName || auth.user?.email || 'Signed in' : store.displayName || 'Your workspace'))
-const initials = computed(() => (accountName.value ? accountName.value.slice(0, 2).toUpperCase() : 'SY'))
+const initials = computed(() => getInitials(accountName.value, 'SY'))
 
 const shellStyle = computed(() => ({
   '--workspace-nav-width': `${sidebarCollapsed.value ? SIDEBAR_COLLAPSED : sidebarWidth.value}px`
@@ -1224,8 +1225,8 @@ async function leave() {
       <footer class="page-footer">Synkita<span>A little less chaos. A lot more together.</span></footer>
     </div>
 
-    <div v-if="store.notice" class="toast" role="status">
-      <Icon name="CheckCircle2" :size="18" />
+    <div v-if="store.notice" class="toast" :class="{ 'toast-error': store.noticeKind === 'error' }" :role="store.noticeKind === 'error' ? 'alert' : 'status'">
+      <Icon :name="store.noticeKind === 'error' ? 'AlertTriangle' : 'CheckCircle2'" :size="18" />
       <span>{{ store.notice }}</span>
       <button type="button" class="icon-button" aria-label="Dismiss notification" @click="store.resetNotice()">
         <Icon name="X" :size="16" />

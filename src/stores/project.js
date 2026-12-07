@@ -7,7 +7,7 @@ import { useCalendarStore } from './calendar.js'
 import { useAvailabilityStore } from './availability.js'
 import { planTaskEvents } from './planner.js'
 import { hasValidAllocation, parseTime, formatTime, suggestMissingAllocations } from './allocation.js'
-import { supabase, isDemoMode } from '../services/supabase.js'
+import { supabase, isDemoMode, writeWithColumnFallback } from '../services/supabase.js'
 import { analyzeDocumentForTasks } from '../services/ilmuService.js'
 import { preferredTimeZone } from '../utils/dateTime.js'
 import { useAuthStore } from './auth.js'
@@ -171,8 +171,40 @@ function buildMembers(count) {
   })
 }
 
-function dbError(action) {
-  return `Could not ${action} in the shared workspace. Check your connection and try again.`
+// Classifies a Supabase/PostgREST error into a user-appropriate message.
+// Never blames the connection for permission, validation, or schema issues.
+function classifyDbError(action, error) {
+  const message = String(error?.message || error?.details || error?.hint || '')
+  const code = String(error?.code || '')
+  // Row-level security / privilege rejection (Postgres 42501, PostgREST 42501 or
+  // 'new row violates row-level security policy')
+  if (code === '42501' || /row-level security|permission denied|violates row-level/i.test(message)) {
+    return 'You do not have permission to update this task. Only workspace members can move shared tasks.'
+  }
+  // Foreign key / check constraint violations (invalid status value etc.)
+  if (code === '23503' || /foreign key/i.test(message)) {
+    return 'This task references a member or project that no longer exists. Refresh and try again.'
+  }
+  if (code === '23514' || /check constraint|invalid input value/i.test(message)) {
+    return 'That status is not a valid task status. Refresh the board and try again.'
+  }
+  // Missing column (schema drift)
+  if (/could not find the|does not exist|schema cache/i.test(message)) {
+    return 'Your app version is out of sync with the database. Refresh the page to load the latest version.'
+  }
+  // JWT / session problems
+  if (/JWT|session expired|not authenticated/i.test(message)) {
+    return 'Your session expired. Sign in again to update shared tasks.'
+  }
+  // Genuine network failure
+  if (error instanceof TypeError || /fetch|network|Failed to fetch/i.test(message)) {
+    return `Could not ${action} in the shared workspace. Check your connection and try again.`
+  }
+  return `Could not ${action} in the shared workspace${message ? `: ${message}` : '. Check your connection and try again.'}`
+}
+
+function dbError(action, error) {
+  return classifyDbError(action, error)
 }
 
 const TEAM_WORKSPACES_KEY = 'synkita:team-workspaces'
@@ -365,6 +397,7 @@ export const useProjectStore = defineStore('project', {
     sharedLoadedFor: '',
     realtimeChannel: null,
     notice: '',
+    noticeKind: 'success',
     notifications: [],
     assistantOpen: false
   }),
@@ -503,6 +536,13 @@ export const useProjectStore = defineStore('project', {
     },
     notify(message) {
       this.notice = message
+      this.noticeKind = 'success'
+    },
+    // Failure notifications render with an error icon/colour instead of the
+    // green success checkmark.
+    notifyError(message) {
+      this.notice = message
+      this.noticeKind = 'error'
     },
     pushNotification(message) {
       this.notifications.unshift({ id: (crypto.randomUUID ? crypto.randomUUID() : String(Date.now() + Math.random())), message, at: new Date().toISOString(), read: false })
@@ -965,6 +1005,7 @@ export const useProjectStore = defineStore('project', {
       if (!projectId) return
       const calendar = useCalendarStore()
       const projectTasks = this.tasks.filter((t) => t.project === projectId)
+      const slotPersistQueue = []
       for (const task of projectTasks) {
         const linkedId = calendar.getLinkedEventId(projectId, task.id)
         const linked = findEventsForTask(task, calendar.events, projectId, linkedId, projectTasks)
@@ -972,6 +1013,28 @@ export const useProjectStore = defineStore('project', {
         if (primary && isValidSlotTime(primary.start) && isValidSlotTime(primary.end)) {
           if (task.startTime !== primary.start) task.startTime = primary.start
           if (task.endTime !== primary.end) task.endTime = primary.end
+          // Persist the derived slot so it survives refresh and is available
+          // before any calendar_events sync lands (queued, throttled below).
+          if (primary.start !== primary.__persistedStart || !task.__slotPersisted) {
+            slotPersistQueue.push({ id: task.id, start: primary.start, end: primary.end })
+            task.__slotPersisted = true
+          }
+        }
+      }
+      // Fire-and-forget persistence; failures are non-fatal (slots re-derive
+      // from calendar events on the next sync). Skipped in demo mode, where
+      // no Supabase client exists. Uses the column-fallback writer so a
+      // not-yet-migrated database silently skips the optional slot columns.
+      if (!isDemoMode && slotPersistQueue.length) {
+        for (const { id, start, end } of slotPersistQueue) {
+          writeWithColumnFallback(
+            (payload) => supabase.from('tasks').update(payload).eq('id', id),
+            { start_time: start, end_time: end },
+            4,
+            'tasks:update'
+          ).then(({ error }) => {
+            if (error) console.warn('[TaskSlots] failed to persist time slot:', error.message)
+          })
         }
       }
     },
@@ -1061,6 +1124,13 @@ export const useProjectStore = defineStore('project', {
           })
         })
         .on('postgres_changes', { event: '*', schema: 'public', table: 'calendar_events', filter: `project_id=eq.${projectId}` }, (payload) => {
+          // Strict active-project scoping: a stale channel from a previously
+          // selected workspace must never merge its rows into the active
+          // project's calendar (cross-project flooding on #/meetings).
+          if (this.selected !== projectId) {
+            this.invalidateProjectCache(projectId)
+            return
+          }
           const result = calendar.applyRealtimeEvent(projectId, payload)
           if (result?.handled) {
             this.syncTaskSlotsFromCalendar(projectId)
@@ -1068,6 +1138,7 @@ export const useProjectStore = defineStore('project', {
             return
           }
           schedule('calendar_events', async () => {
+            if (this.selected !== projectId) return
             this.invalidateProjectCache(projectId)
             await calendar.loadFor(projectId)
             this.syncTaskSlotsFromCalendar(projectId)
@@ -1495,18 +1566,29 @@ export const useProjectStore = defineStore('project', {
         this.notify('Task added to the project.')
         return local
       }
-      let { data, error } = await supabase
-        .from('tasks')
-        .insert({ project_id: this.selected, ...taskToDb(enriched, this.memberByName, { includePlanning: _tasksIncludePlanning, members: this.members }) })
-        .select('*')
-        .single()
+      const result = await writeWithColumnFallback(
+        (payload) => supabase
+          .from('tasks')
+          .insert({ project_id: this.selected, ...payload })
+          .select('*')
+          .single(),
+        taskToDb(enriched, this.memberByName, { includePlanning: _tasksIncludePlanning, members: this.members }),
+        6,
+        'tasks:insert'
+      )
+      let { data, error } = result
       if (error && isMissingColumnError(error) && _tasksIncludePlanning) {
         _tasksIncludePlanning = false
-        const retry = await supabase
-          .from('tasks')
-          .insert({ project_id: this.selected, ...taskToDb(enriched, this.memberByName, { includePlanning: false, members: this.members }) })
-          .select('*')
-          .single()
+        const retry = await writeWithColumnFallback(
+          (payload) => supabase
+            .from('tasks')
+            .insert({ project_id: this.selected, ...payload })
+            .select('*')
+            .single(),
+          taskToDb(enriched, this.memberByName, { includePlanning: false, members: this.members }),
+          6,
+          'tasks:insert'
+        )
         data = retry.data
         error = retry.error
       }
@@ -1599,20 +1681,40 @@ export const useProjectStore = defineStore('project', {
       _taskMutationSeq.set(taskKey, seq)
       _pendingTaskMutations.add(taskKey)
 
+      // Status-only changes send the MINIMUM required payload: never rewrite
+      // deadlines, planned dates, assignees, or other fields when only the
+      // status changed. This also sidesteps any schema drift on columns a
+      // status move doesn't need to touch.
+      const statusOnly = Object.keys(patch).length === 1 && patch.status !== undefined
+      const buildPayload = () => statusOnly
+        ? { status: statusToDb(patch.status) }
+        : taskToDb(merged, this.memberByName, { includePlanning: _tasksIncludePlanning, members: this.members })
+
+      // Persist through the generic column-fallback writer: if the deployed
+      // database lacks any column in the payload (e.g. start_time/end_time or
+      // planning columns before their migration is applied), PostgREST's
+      // PGRST204/42703 rejection triggers a per-column strip-and-retry, and
+      // the missing columns are cached so later writes succeed first try.
       const persistTask = async () => {
-        let { error } = await supabase
-          .from('tasks')
-          .update(taskToDb(merged, this.memberByName, { includePlanning: _tasksIncludePlanning, members: this.members }))
-          .eq('id', id)
-        if (error && isMissingColumnError(error) && _tasksIncludePlanning) {
+        const result = await writeWithColumnFallback(
+          (payload) => supabase.from('tasks').update(payload).eq('id', id),
+          buildPayload(),
+          6,
+          'tasks:update'
+        )
+        // Belt-and-braces: fall back to the legacy planning-strip retry for
+        // older error shapes the generic parser may not recognise.
+        if (result.error && isMissingColumnError(result.error) && _tasksIncludePlanning && !statusOnly) {
           _tasksIncludePlanning = false
-          const retry = await supabase
-            .from('tasks')
-            .update(taskToDb(merged, this.memberByName, { includePlanning: false, members: this.members }))
-            .eq('id', id)
-          error = retry.error
+          const retry = await writeWithColumnFallback(
+            (payload) => supabase.from('tasks').update(payload).eq('id', id),
+            taskToDb(merged, this.memberByName, { includePlanning: false, members: this.members }),
+            6,
+            'tasks:update'
+          )
+          return retry.error
         }
-        return error
+        return result.error
       }
 
       const calendar = useCalendarStore()
@@ -1638,7 +1740,7 @@ export const useProjectStore = defineStore('project', {
           const idx = this.tasks.findIndex((t) => String(t.id) === taskKey)
           if (idx > -1) this.tasks[idx] = previous
         }
-        this.notify(dbError('update the task'))
+        this.notifyError(dbError('update the task', error))
         return false
       }
       this.invalidateProjectCache(this.selected)
@@ -4007,6 +4109,7 @@ export const useProjectStore = defineStore('project', {
     leaveDemoWorkspace() { this.assistantOpen = false },
     resetNotice() {
       this.notice = ''
+      this.noticeKind = 'success'
     }
   }
 })
