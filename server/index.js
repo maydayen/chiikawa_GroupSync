@@ -1,7 +1,8 @@
 import { createServer } from 'node:http'
-import { createReadStream, existsSync, statSync } from 'node:fs'
+import { createReadStream, existsSync, readFileSync, statSync } from 'node:fs'
 import { dirname, extname, join, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
+import { brotliCompressSync, constants as zlibConstants, gzipSync } from 'node:zlib'
 import { handleNodeAnalysisRequest } from './ilmu.js'
 import { handleNodeGithubRequest } from './github.js'
 import { handleNodeGdocsRequest } from './gdocs.js'
@@ -27,11 +28,55 @@ const MIME_TYPES = {
   '.txt': 'text/plain; charset=utf-8'
 }
 
-function sendStaticFile(res, filePath, isAsset) {
+const COMPRESSIBLE_EXTS = new Set(['.html', '.js', '.mjs', '.css', '.json', '.svg', '.txt'])
+const STATIC_ASSET_CACHE = new Map()
+const MAX_CACHED_ASSETS = 80
+
+function getCompressedStatic(filePath, encoding, isAsset) {
+  const key = `${filePath}|${encoding}`
+  if (isAsset && STATIC_ASSET_CACHE.has(key)) {
+    return STATIC_ASSET_CACHE.get(key)
+  }
+  const raw = readFileSync(filePath)
+  const payload =
+    encoding === 'br'
+      ? brotliCompressSync(raw, { params: { [zlibConstants.BROTLI_PARAM_QUALITY]: 5 } })
+      : encoding === 'gzip'
+        ? gzipSync(raw, { level: 6 })
+        : raw
+  if (isAsset) {
+    if (STATIC_ASSET_CACHE.size >= MAX_CACHED_ASSETS) {
+      const oldest = STATIC_ASSET_CACHE.keys().next().value
+      STATIC_ASSET_CACHE.delete(oldest)
+    }
+    STATIC_ASSET_CACHE.set(key, payload)
+  }
+  return payload
+}
+
+function sendStaticFile(req, res, filePath, isAsset) {
   const ext = extname(filePath).toLowerCase()
   res.statusCode = 200
   res.setHeader('Content-Type', MIME_TYPES[ext] || 'application/octet-stream')
   res.setHeader('Cache-Control', isAsset ? 'public, max-age=31536000, immutable' : 'no-cache')
+
+  if (COMPRESSIBLE_EXTS.has(ext)) {
+    const accept = String(req.headers?.['accept-encoding'] || '').toLowerCase()
+    const encoding = accept.includes('br') ? 'br' : accept.includes('gzip') ? 'gzip' : ''
+    res.setHeader('Vary', 'Accept-Encoding')
+    if (encoding) {
+      const payload = getCompressedStatic(filePath, encoding, isAsset)
+      res.setHeader('Content-Encoding', encoding)
+      res.setHeader('Content-Length', payload.byteLength)
+      res.end(req.method === 'HEAD' ? undefined : payload)
+      return
+    }
+  }
+
+  if (req.method === 'HEAD') {
+    res.end()
+    return
+  }
   createReadStream(filePath).pipe(res)
 }
 
@@ -90,12 +135,12 @@ export async function handleAppRequest(req, res, { distDir = DEFAULT_DIST_DIR, e
 
   if ((candidate === root || candidate.startsWith(`${root}\\`) || candidate.startsWith(`${root}/`)) && existsSync(candidate) && statSync(candidate).isFile()) {
     const isAsset = relPath.startsWith('assets/')
-    return sendStaticFile(res, candidate, isAsset)
+    return sendStaticFile(req, res, candidate, isAsset)
   }
 
   const indexFile = join(root, 'index.html')
   if (existsSync(indexFile)) {
-    return sendStaticFile(res, indexFile, false)
+    return sendStaticFile(req, res, indexFile, false)
   }
 
   res.statusCode = 404

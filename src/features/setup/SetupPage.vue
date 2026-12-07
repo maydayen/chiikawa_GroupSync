@@ -1,8 +1,14 @@
 <script setup>
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useProjectStore } from '../../stores/project'
 import { useAuthStore } from '../../stores/auth'
+import { isDemoMode } from '../../services/supabase'
+import {
+  countActiveWorkspaceMembers,
+  filterWorkspacesForTeamSize,
+  getActiveWorkspaceMembers
+} from '../../stores/workspaceHierarchy'
 import { normalizeEmail } from '../../stores/supabaseMaps'
 import { lockAnalysisRoute, unlockAnalysisRoute } from '../../stores/analysisRouteLock'
 import { detectProjectMetadata } from '../../services/ilmuService'
@@ -39,7 +45,10 @@ const projectCourse = ref(mode.value === 'edit' ? (s.project?.course || '') : ''
 const metadataEditedByUser = ref(false)
 const detectingMetadata = ref(false)
 const extractedFileText = ref('')
+const detectedStructuredFacts = ref(null)
+const extractionWarning = ref('')
 let detectSeq = 0
+let inFlightDetectPromise = null
 let pasteDetectTimer = null
 
 const EXTRA_COLORS = ['#7c8ea6', '#947e9e', '#6a8f7b', '#b58863', '#5f8596', '#8f7b72', '#7185a8', '#a68378']
@@ -61,6 +70,7 @@ const fileSize = ref(0)
 const fileMimeType = ref('')
 const fileBase64 = ref('')
 const pastedText = ref('')
+const detectedDueDate = ref('')
 const teamSize = ref(Math.max(1, Math.min(12, Number(s.teamSize) || 4)))
 const dragging = ref(false)
 const saving = ref(false)
@@ -139,32 +149,108 @@ function removeInvitedMember(email) {
 
 const selectedWorkspaceId = ref('')
 const assignedWorkspaceMembers = ref([])
+const workspaceMode = ref('existing') // 'existing' | 'new'
+const showAllWorkspaces = ref(false)
+const syncNotice = ref('')
+let syncingFromWorkspace = false
+const newWorkspaceName = ref('')
+const newInviteDraft = ref('')
+const newWorkspaceInviteEmails = ref([])
+
+const authorizedWorkspaces = computed(() =>
+  filterWorkspacesForTeamSize(s.workspaceHierarchy || [], {
+    teamSize: teamSize.value,
+    user: auth.user,
+    isDemoMode,
+    showAll: true
+  })
+)
+
+const matchingWorkspaces = computed(() =>
+  filterWorkspacesForTeamSize(s.workspaceHierarchy || [], {
+    teamSize: teamSize.value,
+    user: auth.user,
+    isDemoMode,
+    showAll: false
+  })
+)
+
+const visibleWorkspaces = computed(() =>
+  showAllWorkspaces.value ? authorizedWorkspaces.value : matchingWorkspaces.value
+)
+
+watch(teamSize, (nextSize) => {
+  if (syncingFromWorkspace) return
+  syncNotice.value = ''
+  if (!selectedWorkspaceId.value) return
+  const selected = authorizedWorkspaces.value.find((w) => w.id === selectedWorkspaceId.value)
+  if (!selected || selected.activeMemberCount !== nextSize) {
+    selectedWorkspaceId.value = ''
+    assignedWorkspaceMembers.value = []
+  }
+})
 
 onMounted(async () => {
   if (!s.workspacesLoaded) {
     await s.loadTeamWorkspaces()
   }
-})
-
-const matchingWorkspaces = computed(() => s.matchingWorkspacesForSize(teamSize.value))
-
-watch(teamSize, (nextSize) => {
-  const stillMatches = matchingWorkspaces.value.some((w) => w.id === selectedWorkspaceId.value)
-  if (!stillMatches) {
-    selectedWorkspaceId.value = ''
-    assignedWorkspaceMembers.value = []
+  const queryWsId = String(route.query.workspace || '').trim()
+  if (queryWsId) {
+    const match = authorizedWorkspaces.value.find((w) => w.id === queryWsId)
+    if (match) {
+      workspaceMode.value = 'existing'
+      assignWorkspace(match)
+      return
+    }
   }
-  return nextSize
+  if (!authorizedWorkspaces.value.length) {
+    workspaceMode.value = 'new'
+  }
 })
+
+function addNewWorkspaceInvite() {
+  const email = normalizeEmail(newInviteDraft.value)
+  if (!email) {
+    error.value = 'Enter a valid email address to invite a teammate.'
+    return
+  }
+  const selfEmail = String(auth.user?.email || '').toLowerCase()
+  if (email === selfEmail) {
+    error.value = 'You are already the owner of this workspace.'
+    return
+  }
+  if (!newWorkspaceInviteEmails.value.includes(email)) {
+    newWorkspaceInviteEmails.value.push(email)
+  }
+  newInviteDraft.value = ''
+  error.value = ''
+}
+
+function removeNewWorkspaceInvite(email) {
+  newWorkspaceInviteEmails.value = newWorkspaceInviteEmails.value.filter((e) => e !== email)
+}
 
 function assignWorkspace(ws) {
   if (selectedWorkspaceId.value === ws.id) {
     selectedWorkspaceId.value = ''
     assignedWorkspaceMembers.value = []
+    syncNotice.value = ''
     return
   }
+  const activeMembers = getActiveWorkspaceMembers(ws)
+  const activeCount = countActiveWorkspaceMembers(ws)
   selectedWorkspaceId.value = ws.id
-  assignedWorkspaceMembers.value = ws.members.map((m) => ({ ...m }))
+  assignedWorkspaceMembers.value = activeMembers.map((m) => ({ ...m }))
+
+  if (activeCount >= 1 && activeCount !== teamSize.value) {
+    const prev = teamSize.value
+    syncingFromWorkspace = true
+    teamSize.value = Math.max(1, Math.min(12, activeCount))
+    syncNotice.value = `Team size synced from ${prev} to ${teamSize.value} to match "${ws.name}" (${activeCount} active ${activeCount === 1 ? 'member' : 'members'}).`
+    nextTick(() => { syncingFromWorkspace = false })
+  } else {
+    syncNotice.value = ''
+  }
 }
 
 function toggleAssignedMember(member) {
@@ -186,20 +272,15 @@ function isMemberAssigned(member) {
 const hasDocument = computed(() => Boolean(fileName.value || pastedText.value.trim()))
 const canContinue = computed(() => hasDocument.value)
 const previewMembers = computed(() => {
-  if (assignedWorkspaceMembers.value.length) {
-    const base = assignedWorkspaceMembers.value.map((m, idx) => ({
+  // When an existing workspace is selected, show ONLY actual selected active
+  // workspace members — never pad with placeholder "Member N" entries.
+  if (selectedWorkspaceId.value && assignedWorkspaceMembers.value.length) {
+    return assignedWorkspaceMembers.value.map((m, idx) => ({
       name: m.name || m.email || `Member ${idx + 1}`,
       initials: m.initials || initialsForEmail(m.email || m.name),
       color: m.color || EXTRA_COLORS[idx % EXTRA_COLORS.length],
-      invited: m.status === 'invited'
+      invited: false
     }))
-    const n = Math.max(teamSize.value, base.length)
-    const rest = Array.from({ length: Math.max(0, n - base.length) }, (_, i) => ({
-      name: `Member ${base.length + i + 1}`,
-      initials: `M${base.length + i + 1}`,
-      color: EXTRA_COLORS[i % EXTRA_COLORS.length]
-    }))
-    return [...base, ...rest]
   }
 
   const known = [...realMembers.value, ...invitedMembers.value]
@@ -247,25 +328,51 @@ async function runMetadataDetection(force = false) {
   const seq = ++detectSeq
   const textToInspect = pastedText.value.trim() || extractedFileText.value.trim()
   detectingMetadata.value = true
-  try {
-    const res = await detectProjectMetadata({
-      documentText: textToInspect,
-      fileName: fileName.value,
-      fileMimeType: fileMimeType.value,
-      fileBase64: fileBase64.value
-    })
-    if (seq !== detectSeq) return
-    const fallback = inferProjectMetadataFallback({ text: textToInspect, fileName: fileName.value })
-    projectName.value = String(res?.projectName || fallback.projectName || '').trim().slice(0, 60)
-    projectCourse.value = String(res?.course ?? fallback.course ?? '').trim().slice(0, 60)
-  } catch {
-    if (seq !== detectSeq) return
-    const fallback = inferProjectMetadataFallback({ text: textToInspect, fileName: fileName.value })
-    projectName.value = fallback.projectName
-    projectCourse.value = fallback.course
-  } finally {
-    if (seq === detectSeq) detectingMetadata.value = false
-  }
+  extractionWarning.value = ''
+  const run = (async () => {
+    try {
+      const res = await detectProjectMetadata({
+        documentText: textToInspect,
+        fileName: fileName.value,
+        fileMimeType: fileMimeType.value,
+        fileBase64: fileBase64.value
+      })
+      if (seq !== detectSeq) return
+      const fallback = inferProjectMetadataFallback({ text: textToInspect, fileName: fileName.value })
+      if (!metadataEditedByUser.value || !projectName.value.trim()) {
+        projectName.value = String(res?.projectName || fallback.projectName || '').trim().slice(0, 60)
+      }
+      if (!metadataEditedByUser.value || !projectCourse.value.trim()) {
+        projectCourse.value = String(res?.course ?? fallback.course ?? '').trim().slice(0, 60)
+      }
+      if (res?.dueDate) detectedDueDate.value = String(res.dueDate).trim()
+      if (res?.extractedText && !extractedFileText.value) {
+        extractedFileText.value = String(res.extractedText).slice(0, 36000)
+      }
+      if (res?.structuredFacts) {
+        detectedStructuredFacts.value = res.structuredFacts
+      }
+      if (Array.isArray(res?.extractionWarnings) && res.extractionWarnings.length) {
+        extractionWarning.value = res.extractionWarnings[0]
+      }
+    } catch {
+      if (seq !== detectSeq) return
+      const fallback = inferProjectMetadataFallback({ text: textToInspect, fileName: fileName.value })
+      if (!metadataEditedByUser.value || !projectName.value.trim()) {
+        projectName.value = fallback.projectName
+      }
+      if (!metadataEditedByUser.value || !projectCourse.value.trim()) {
+        projectCourse.value = fallback.course
+      }
+    } finally {
+      if (seq === detectSeq) {
+        detectingMetadata.value = false
+        inFlightDetectPromise = null
+      }
+    }
+  })()
+  inFlightDetectPromise = run
+  return run
 }
 
 watch(pastedText, (val) => {
@@ -318,12 +425,16 @@ function readFile(file) {
 
 function clearFile() {
   detectSeq++
+  inFlightDetectPromise = null
   detectingMetadata.value = false
   fileName.value = ''
   fileSize.value = 0
   fileMimeType.value = ''
   fileBase64.value = ''
   extractedFileText.value = ''
+  detectedDueDate.value = ''
+  detectedStructuredFacts.value = null
+  extractionWarning.value = ''
   if (!pastedText.value.trim() && !metadataEditedByUser.value) {
     projectName.value = mode.value === 'edit' ? (s.project?.name || '') : ''
     projectCourse.value = mode.value === 'edit' ? (s.project?.course || '') : ''
@@ -336,8 +447,15 @@ async function continueToAnalysis() {
     error.value = 'Add a document first: drop a file or paste your brief above.'
     return
   }
-  if (detectingMetadata.value && !projectName.value.trim()) {
-    // Wait briefly or fall back cleanly so user can enter straight away
+  // If metadata/text extraction for an uploaded file is still settling, wait briefly (up to 3.5s)
+  // so extracted text, deadline, and structured facts persist cleanly with the project.
+  if (inFlightDetectPromise) {
+    await Promise.race([
+      inFlightDetectPromise.catch(() => {}),
+      new Promise((resolve) => setTimeout(resolve, 3500))
+    ])
+  }
+  if (!projectName.value.trim()) {
     const fallback = inferProjectMetadataFallback({
       text: pastedText.value.trim() || extractedFileText.value.trim(),
       fileName: fileName.value
@@ -363,29 +481,55 @@ async function continueToAnalysis() {
       .filter((e) => e && e !== selfEmail && !manualEmails.includes(e))
     const allInviteEmails = [...new Set([...manualEmails, ...workspaceInviteEmails])]
     const docContent = pastedText.value.trim() || extractedFileText.value.trim()
+    let targetProjectId = s.selected
 
     if (mode.value === 'create') {
+      const useExisting = workspaceMode.value === 'existing' && Boolean(selectedWorkspaceId.value)
+      if (workspaceMode.value === 'existing' && !selectedWorkspaceId.value) {
+        error.value = authorizedWorkspaces.value.length
+          ? 'Select an existing workspace below, or switch to "Create new workspace".'
+          : 'No existing workspace is selected. Click "Create a new workspace" to confirm creating one.'
+        return
+      }
+      const participantKeys = useExisting
+        ? assignedWorkspaceMembers.value.map((m) => m.id || m.email || m.name).filter(Boolean)
+        : null
+      const wsNameForNew = !useExisting
+        ? (newWorkspaceName.value.trim() || resolvedName)
+        : ''
+      const inviteListForNew = !useExisting
+        ? [...new Set([...newWorkspaceInviteEmails.value, ...manualEmails])]
+        : []
+
       const id = await s.addProject({
         name: resolvedName,
         course: resolvedCourse,
-        budget: 0
+        ...(detectedDueDate.value ? { due: detectedDueDate.value } : {}),
+        budget: 0,
+        ...(useExisting
+          ? { workspaceId: selectedWorkspaceId.value, participantKeys }
+          : { createWorkspaceName: wsNameForNew, inviteEmails: inviteListForNew })
       })
       if (!id) {
         error.value = 'Could not create the project. Try again in a moment.'
         return
       }
-      for (const email of allInviteEmails) {
-        await s.inviteMember(email)
+      targetProjectId = id
+      // Also invite any manually added emails when reusing an existing workspace
+      if (useExisting && manualEmails.length) {
+        for (const email of manualEmails) {
+          await s.inviteMember(email)
+        }
       }
-      const invited = allInviteEmails.length
       const ok = s.saveContributionSetup({
         fileName: fileName.value,
         fileSize: fileSize.value,
         fileMimeType: fileMimeType.value,
         fileBase64: fileBase64.value,
         content: docContent,
-        teamSize: teamSize.value,
-        assignedMembers: assignedWorkspaceMembers.value,
+        extractedFacts: detectedStructuredFacts.value,
+        teamSize: useExisting ? assignedWorkspaceMembers.value.length : teamSize.value,
+        assignedMembers: useExisting ? assignedWorkspaceMembers.value : [],
         // create mode lands on the AI task-distribution review screen:
         // enterSpace=false keeps the stage at 'analysis' so TaskDistributionPage
         // mounts in "AI-distributed tasks" review mode with the doc + team
@@ -396,13 +540,23 @@ async function continueToAnalysis() {
         error.value = 'Add a document first: drop a file or paste your brief above.'
         return
       }
-      s.notify(`Entered "${resolvedName}"${invited ? ` with ${invited} invited ${invited === 1 ? 'teammate' : 'teammates'}` : ''}.`)
+      if (useExisting) {
+        const ws = authorizedWorkspaces.value.find((w) => w.id === selectedWorkspaceId.value)
+        const extra = manualEmails.length ? ` (+${manualEmails.length} invited)` : ''
+        s.notify(`Created "${resolvedName}" inside "${ws?.name || 'your workspace'}"${extra} — analyzing your document now.`)
+      } else {
+        const invited = inviteListForNew.length
+        s.notify(`Created "${resolvedName}" in new workspace "${wsNameForNew}"${invited ? ` with ${invited} invited ${invited === 1 ? 'teammate' : 'teammates'}` : ''} — analyzing your document now.`)
+      }
       invitedMembers.value = []
     } else {
       if (resolvedName !== (s.project?.name || '') || resolvedCourse !== (s.project?.course || '')) {
         await s.updateProjectDetails({ name: resolvedName, course: resolvedCourse })
       }
-      for (const email of workspaceInviteEmails) {
+      if (detectedDueDate.value && s.project && (!s.project.due || s.project.due === 'TBD')) {
+        s.project.due = detectedDueDate.value
+      }
+      for (const email of allInviteEmails) {
         await s.inviteMember(email)
       }
       const ok = s.saveContributionSetup({
@@ -411,6 +565,7 @@ async function continueToAnalysis() {
         fileMimeType: fileMimeType.value,
         fileBase64: fileBase64.value,
         content: docContent,
+        extractedFacts: detectedStructuredFacts.value,
         teamSize: teamSize.value,
         assignedMembers: assignedWorkspaceMembers.value,
         enterSpace: true
@@ -419,9 +574,11 @@ async function continueToAnalysis() {
         error.value = 'Add a document first: drop a file or paste your brief above.'
         return
       }
-      s.notify(`Saved setup for "${resolvedName}".`)
+      targetProjectId = s.selected
+      s.notify(`Saved setup for "${resolvedName}" — analyzing your document now.`)
       invitedMembers.value = []
     }
+
     // Both create and edit/assign-team modes land on the AI task-distribution
     // review screen; "Save to overview" there transitions to the dashboard
     // when the user confirms.
@@ -429,6 +586,8 @@ async function continueToAnalysis() {
     // defaults a new shared project's stage to 'dashboard', and that async
     // work can settle after saveContributionSetup ran — keep 'analysis' so
     // guards/watchers don't bounce /distribution back to /dashboard.
+    // The ILMU document analysis itself is deduplicated per project+document
+    // and persisted across navigation/refresh.
     s.setOverviewStage('analysis')
     lockAnalysisRoute(2000)
     console.log('[SetupDebug] Enter project space -> /distribution?stage=analysis', {
@@ -569,7 +728,7 @@ function skipSetup() {
             >{{ member.initials }}</span>
           </div>
           <span class="setup-preview-text">
-            {{ teamSize }} {{ teamSize === 1 ? 'person' : 'people' }} in this team
+            {{ selectedWorkspaceId ? assignedWorkspaceMembers.length : teamSize }} {{ (selectedWorkspaceId ? assignedWorkspaceMembers.length : teamSize) === 1 ? 'person' : 'people' }} in this team
             <template v-if="assignedWorkspaceMembers.length">
               · Assigned from workspace ({{ assignedWorkspaceMembers.map(m => m.name).join(', ') }})
             </template>
@@ -605,53 +764,157 @@ function skipSetup() {
           </div>
         </div>
 
-        <!-- Matching Workspaces for chosen teamSize -->
-        <div v-if="matchingWorkspaces.length" class="setup-ws-match-box">
-          <div class="setup-ws-match-head">
-            <strong>Workspaces with {{ teamSize }} {{ teamSize === 1 ? 'person' : 'people' }}</strong>
-            <small>Select a joined workspace below to assign its members to this team.</small>
-          </div>
-          <div class="setup-ws-cards">
-            <div
-              v-for="ws in matchingWorkspaces"
-              :key="ws.id"
-              class="setup-ws-card"
-              :class="{ selected: selectedWorkspaceId === ws.id }"
+        <!-- Workspace Selection: Use existing workspace vs Create new workspace -->
+        <div v-if="mode === 'create'" class="setup-ws-mode-block">
+          <div class="setup-ws-mode-tabs" role="tablist" aria-label="Workspace selection mode">
+            <button
+              type="button"
+              role="tab"
+              class="setup-ws-mode-tab"
+              :class="{ active: workspaceMode === 'existing' }"
+              :aria-selected="workspaceMode === 'existing'"
+              @click="workspaceMode = 'existing'"
             >
-              <div class="setup-ws-card-top">
-                <div>
-                  <strong>{{ ws.name }}</strong>
-                  <span>{{ ws.members.length }} {{ ws.members.length === 1 ? 'person' : 'people' }}</span>
+              <Icon name="Folder" :size="14" />
+              <span>Use existing workspace</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              class="setup-ws-mode-tab"
+              :class="{ active: workspaceMode === 'new' }"
+              :aria-selected="workspaceMode === 'new'"
+              @click="workspaceMode = 'new'; selectedWorkspaceId = ''; assignedWorkspaceMembers = []; syncNotice = ''"
+            >
+              <Icon name="Plus" :size="14" />
+              <span>Create new workspace</span>
+            </button>
+          </div>
+
+          <div v-if="workspaceMode === 'existing'" class="setup-ws-match-box">
+            <div class="setup-ws-match-head setup-ws-match-head-row">
+              <div>
+                <strong>
+                  {{ showAllWorkspaces ? `All existing workspaces (${authorizedWorkspaces.length})` : `Workspaces with ${teamSize} active ${teamSize === 1 ? 'member' : 'members'} (${matchingWorkspaces.length})` }}
+                </strong>
+                <small>Reuses the workspace ID and active members — no duplicate workspace or extra invitations.</small>
+              </div>
+              <button
+                v-if="authorizedWorkspaces.length"
+                type="button"
+                class="setup-ws-showall-btn"
+                @click="showAllWorkspaces = !showAllWorkspaces"
+              >
+                {{ showAllWorkspaces ? `Match ${teamSize} only` : `Show all (${authorizedWorkspaces.length})` }}
+              </button>
+            </div>
+
+            <p v-if="syncNotice" class="setup-ws-sync-note" role="status">
+              <Icon name="Info" :size="13" />
+              <span>{{ syncNotice }}</span>
+            </p>
+
+            <div v-if="visibleWorkspaces.length" class="setup-ws-cards">
+              <div
+                v-for="ws in visibleWorkspaces"
+                :key="ws.id"
+                class="setup-ws-card"
+                :class="{ selected: selectedWorkspaceId === ws.id }"
+              >
+                <div class="setup-ws-card-top">
+                  <div>
+                    <strong>{{ ws.name }}</strong>
+                    <span>
+                      {{ ws.activeMemberCount }} active {{ ws.activeMemberCount === 1 ? 'member' : 'members' }}
+                      · {{ ws.projects.length }} {{ ws.projects.length === 1 ? 'project' : 'projects' }}
+                      <em v-if="!ws.matchesTeamSize" class="setup-ws-size-diff"> · differs from {{ teamSize }} selected</em>
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    class="setup-ws-select-btn"
+                    :class="{ active: selectedWorkspaceId === ws.id }"
+                    @click="assignWorkspace(ws)"
+                  >
+                    {{ selectedWorkspaceId === ws.id ? 'Selected' : 'Use workspace' }}
+                  </button>
                 </div>
+                <div class="setup-ws-members">
+                  <button
+                    v-for="m in ws.activeMembers"
+                    :key="m.email || m.id || m.name"
+                    type="button"
+                    class="setup-ws-member-chip"
+                    :class="{ picked: selectedWorkspaceId === ws.id && isMemberAssigned(m) }"
+                    :disabled="selectedWorkspaceId !== ws.id"
+                    @click="toggleAssignedMember(m)"
+                  >
+                    <span class="setup-ws-chip-dot" :style="{ background: m.color }">{{ m.initials }}</span>
+                    <span>{{ m.name }}</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <div v-else class="setup-ws-empty-state">
+              <p class="setup-ws-empty-hint" style="margin: 0;">
+                No existing workspaces with {{ teamSize }} active members.
+              </p>
+              <div class="setup-ws-empty-actions">
                 <button
                   type="button"
                   class="setup-ws-select-btn"
-                  :class="{ active: selectedWorkspaceId === ws.id }"
-                  @click="assignWorkspace(ws)"
+                  @click="workspaceMode = 'new'; selectedWorkspaceId = ''; assignedWorkspaceMembers = []; syncNotice = ''"
                 >
-                  {{ selectedWorkspaceId === ws.id ? 'Assigned' : 'Assign team' }}
+                  Create a new workspace
                 </button>
-              </div>
-              <div class="setup-ws-members">
                 <button
-                  v-for="m in ws.members"
-                  :key="m.email || m.id || m.name"
+                  v-if="authorizedWorkspaces.length"
                   type="button"
-                  class="setup-ws-member-chip"
-                  :class="{ picked: selectedWorkspaceId === ws.id && isMemberAssigned(m) }"
-                  :disabled="selectedWorkspaceId !== ws.id"
-                  @click="toggleAssignedMember(m)"
+                  class="setup-ws-showall-btn"
+                  @click="showAllWorkspaces = true"
                 >
-                  <span class="setup-ws-chip-dot" :style="{ background: m.color }">{{ m.initials }}</span>
-                  <span>{{ m.name }}</span>
+                  View all existing workspaces ({{ authorizedWorkspaces.length }})
                 </button>
               </div>
             </div>
           </div>
+
+          <div v-else class="setup-ws-match-box">
+            <div class="setup-ws-match-head">
+              <strong>New workspace details</strong>
+              <small>Creates one reusable team workspace and puts this project inside it. You can add more projects to it later.</small>
+            </div>
+            <label class="setup-ws-new-field">
+              <span>Workspace name</span>
+              <input
+                v-model="newWorkspaceName"
+                type="text"
+                maxlength="50"
+                :placeholder="projectName || 'e.g. SECV3032 Group 4'"
+              />
+            </label>
+            <div class="setup-invite-row">
+              <input
+                v-model="newInviteDraft"
+                type="email"
+                placeholder="Invite teammate by Gmail (optional)"
+                aria-label="Invite teammate email"
+                @keydown.enter.prevent="addNewWorkspaceInvite"
+              />
+              <button type="button" class="setup-invite-add" @click="addNewWorkspaceInvite">
+                <Icon name="UserPlus" :size="14" />
+                <span>Add</span>
+              </button>
+            </div>
+            <div v-if="newWorkspaceInviteEmails.length" class="setup-invite-chips">
+              <span v-for="em in newWorkspaceInviteEmails" :key="em" class="setup-invite-chip">
+                <span>{{ em }}</span>
+                <button type="button" class="setup-invite-remove" :aria-label="`Remove ${em}`" @click="removeNewWorkspaceInvite(em)">×</button>
+              </span>
+            </div>
+          </div>
         </div>
-        <p v-else class="setup-ws-empty-hint">
-          No joined workspace currently has {{ teamSize }} {{ teamSize === 1 ? 'person' : 'people' }}. You can invite members to any workspace under <strong>Your team</strong> in the sidebar.
-        </p>
       </div>
 
       <p v-if="error" class="setup-error" role="alert">{{ error }}</p>

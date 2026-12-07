@@ -142,3 +142,7 @@ export async function cancelAskSyncyAction(params) {
 export async function fetchAskSyncyActionLogs(params) {
   return postAnalysis({ action: 'ask-syncy-action-logs', ...params })
 }
+
+export async function requestAdaptiveReplan(params) {
+  return postAnalysis({ action: 'replan', ...params })
+}

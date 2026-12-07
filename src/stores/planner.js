@@ -1,5 +1,6 @@
 import { todayKey, zonedParts, preferredTimeZone, eventsOnDay } from '../utils/dateTime.js'
 import { minutes, shiftDay } from '../features/meetings/calendar.js'
+import { computeNonOverlappingMinutes, memberIdentityMatches } from '../utils/taskCalendarSync.js'
 
 const WORK_START = 540  // 09:00
 const WORK_END = 1080   // 18:00
@@ -7,6 +8,7 @@ const MAX_BLOCK_MINUTES = 120
 const MAX_LOOKBACK_DAYS = 7
 
 export function effortHours(effort) {
+  if (typeof effort === 'number' && Number.isFinite(effort) && effort > 0) return effort
   const match = /^\s*(\d+(?:\.\d+)?)\s*(h|d)/i.exec(String(effort || ''))
   if (!match) return 2
   const value = Number(match[1])
@@ -35,46 +37,116 @@ function toTime(totalMinutes) {
   return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`
 }
 
-// Plans recommended work blocks for tasks in free calendar slots between today
-// (or the deadline, whichever is later scope) and the deadline, avoiding busy times.
-export function planTaskEvents({ tasks, projectId, events, today = todayKey(), now = Date.now(), timeZone = preferredTimeZone() }) {
+function eventBlocksTaskMember(ev, task, members = []) {
+  if (!ev) return false
+  if (ev.kind === 'team' || ev.kind === 'meeting') return true
+  if (task?.id && ev.sourceTaskId && String(ev.sourceTaskId) === String(task.id)) return true
+  const taskHasOwner = Boolean(task?.assigneeId || (task?.owner && String(task.owner).toLowerCase() !== 'unassigned'))
+  const evHasOwner = Boolean(ev.assigneeId || ev.createdById || ev.owner)
+  // Unowned busy events (e.g. generic fixture blocks) block everyone; owned blocks only block the same member
+  if (!taskHasOwner || !evHasOwner) return true
+  return memberIdentityMatches(
+    { assigneeId: task?.assigneeId || '', owner: task?.owner || '' },
+    { assigneeId: ev.assigneeId || ev.createdById || '', owner: ev.owner || '' },
+    members
+  )
+}
+
+function busyAvailabilityForTask(availability = [], task, members = []) {
+  if (!Array.isArray(availability) || !availability.length) return []
+  return availability
+    .filter((row) => {
+      if (!row || row.kind !== 'busy' || !row.date) return false
+      return memberIdentityMatches(
+        { assigneeId: task?.assigneeId || '', owner: task?.owner || '' },
+        { assigneeId: row.user_id || row.userId || '', owner: row.userName || row.owner || '' },
+        members
+      )
+    })
+    .map((row) => ({
+      date: row.date,
+      start: row.start || row.start_time,
+      end: row.end || row.end_time,
+      kind: 'personal',
+      owner: task?.owner || '',
+      assigneeId: task?.assigneeId || ''
+    }))
+}
+
+// Plans recommended non-overlapping work blocks for tasks in free calendar slots
+// between today and the deadline:
+// - Allows different team members to work simultaneously.
+// - Prevents same-member & same-task overlaps, respecting meetings & busy availability.
+// - Accounts for existing persisted sessions of the same task so total scheduled hours
+//   match estimated effort instead of repeatedly over-allocating.
+export function planTaskEvents({
+  tasks,
+  projectId,
+  events = [],
+  members = [],
+  availability = [],
+  today = todayKey(),
+  now = Date.now(),
+  timeZone = preferredTimeZone()
+}) {
   const planned = []
   const busy = [...events]
+  const current = zonedParts(now, timeZone)
 
   for (const [index, task] of tasks.entries()) {
     const due = task.due || today
     const lookbackStart = shiftDay(due, -(MAX_LOOKBACK_DAYS - 1))
     const startDay = lookbackStart < today ? today : lookbackStart
-    // Overdue tasks (due before today) still get blocks, starting today
+    // Overdue tasks (due before today) still get blocks starting today;
+    // future tasks never schedule past their official deadline.
     const endDay = due < startDay ? startDay : due
 
-    let remaining = effortHours(task.effort) * 60
-    const current=zonedParts(now,timeZone)
+    const totalRequiredMinutes = Math.round(effortHours(task.estimatedHours ?? task.effort) * 60)
+    const alreadyScheduled = task?.id
+      ? busy.filter((e) => e.project === projectId && String(e.sourceTaskId || '') === String(task.id))
+      : []
+    const alreadyMinutes = computeNonOverlappingMinutes(alreadyScheduled)
+    let remaining = Math.max(0, totalRequiredMinutes - alreadyMinutes)
+    if (remaining < 30) continue
+
+    const memberAvailBusy = busyAvailabilityForTask(availability, task, members)
     let day = startDay
+    let sessionSeq = alreadyScheduled.length
     while (remaining > 0 && day <= endDay) {
-      const gaps = freeGaps(eventsOnDay(busy,day))
+      if (day < current.date) {
+        day = shiftDay(day, 1)
+        continue
+      }
+      const memberBusyEvents = [
+        ...busy.filter((e) => eventBlocksTaskMember(e, task, members)),
+        ...memberAvailBusy
+      ]
+      const gaps = freeGaps(eventsOnDay(memberBusyEvents, day))
       for (const [gapStart, gapEnd] of gaps) {
         if (remaining <= 0) break
-        const cutoff=day===current.date?Math.ceil((Number(current.time.slice(0,2))*60+Number(current.time.slice(3))+1)/15)*15:0
-        let cursor = Math.max(gapStart,cutoff)
-        if(day<current.date)continue
+        const cutoff = day === current.date
+          ? Math.ceil((Number(current.time.slice(0, 2)) * 60 + Number(current.time.slice(3)) + 1) / 15) * 15
+          : 0
+        let cursor = Math.max(gapStart, cutoff)
         while (remaining > 0 && gapEnd - cursor >= 60) {
           const block = Math.min(MAX_BLOCK_MINUTES, remaining, gapEnd - cursor)
-          planned.push({
-            id: `ai-task-${projectId}-${index}-${planned.length}-${task.id}`,
+          const blockEvent = {
+            id: `ai-task-${projectId}-${task.id ?? index}-${sessionSeq++}`,
             project: projectId,
             title: task.title.trim() || `Task ${index + 1}`,
             date: day,
             timeZone,
             start: toTime(cursor),
             end: toTime(cursor + block),
-            kind: 'personal',
+            kind: 'team-tasks',
             location: '',
-            note: `[AI] Recommended by AI · ${task.owner || 'You'} · ${task.effort || '2h'} total`,
+            note: `[AI] Recommended by AI · ${task.owner || 'Unassigned'} · ${task.effort || `${Math.round(totalRequiredMinutes / 60 * 10) / 10}h`} total`,
             owner: task.owner || '',
+            assigneeId: task.assigneeId || '',
             sourceTaskId: String(task.id)
-          })
-          busy.push(planned[planned.length - 1])
+          }
+          planned.push(blockEvent)
+          busy.push(blockEvent)
           remaining -= block
           cursor += block
         }

@@ -1,30 +1,80 @@
 <script setup>
-import { formatDate, isDateOnly } from '../../utils/dateTime.js'
-import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+defineOptions({ name: 'TaskDistributionPage' })
+import { formatDate, isDateOnly, preferredTimeZone } from '../../utils/dateTime.js'
+import { computed, nextTick, onActivated, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useProjectStore } from '../../stores/project'
 import { useAuthStore } from '../../stores/auth'
 import { useCalendarStore } from '../../stores/calendar'
+import { useAvailabilityStore } from '../../stores/availability'
+import { useProductivityPreferencesStore } from '../../stores/productivityPreferences'
 import { useGithubStore } from '../../stores/github'
 import { useGdocsStore } from '../../stores/gdocs'
 import { taskCodeFor } from '../../stores/githubAnalytics'
 import { unlockAnalysisRoute } from '../../stores/analysisRouteLock'
 import { analyzeDocumentForTasks, refineTasksInConversation } from '../../services/ilmuService'
 import { effortHours, planTaskEvents } from '../../stores/planner.js'
-import { suggestMissingAllocations, memberWorkloadSummary, dailyTimeBlocks, hasValidAllocation, prettyTime, clashesWithEvents } from '../../stores/allocation.js'
+import {
+  findEventsForTask,
+  resolveMember,
+  syncTaskNoteAssignee,
+  isValidSlotTime,
+  detectMemberScheduleConflicts,
+  isLinkedTaskEvent
+} from '../../utils/taskCalendarSync.js'
+import {
+  suggestMissingAllocations,
+  memberWorkloadSummary,
+  dailyTimeBlocks,
+  hasValidAllocation,
+  prettyTime,
+  clashesWithEvents,
+  taskEstimatedHours,
+  taskScheduledHours,
+  taskUnscheduledHours
+} from '../../stores/allocation.js'
 import Icon from '../../components/Icon.vue'
 import Otter from '../../components/Otter.vue'
+import AppSelect from '../../components/AppSelect.vue'
 import '../analysis/analysis.css'
 
 const s = useProjectStore()
 const auth = useAuthStore()
 const calendar = useCalendarStore()
+const availabilityStore = useAvailabilityStore()
+const prodStore = useProductivityPreferencesStore()
 const g = useGithubStore()
 const gd = useGdocsStore()
 const router = useRouter()
 const route = useRoute()
+const planValidation = computed({
+  get: () => s.planValidation,
+  set: (val) => { s.planValidation = val }
+})
+const showSaveConfirm = ref(false)
+const refining = ref(false)
 
-const hasDocument = computed(() => Boolean(s.contributionDoc.fileName || s.contributionDoc.content.trim()))
+async function collectMemberPreferences() {
+  const uid = auth.user?.id || ''
+  const memberIds = s.teamWithInvites.map((m) => m?.id).filter(Boolean)
+  let teamMap = {}
+  if (memberIds.length) {
+    try {
+      teamMap = await prodStore.loadTeamPreferences(memberIds)
+    } catch {
+      teamMap = {}
+    }
+  }
+  const activePrefs = { ...prodStore.prefs }
+  const map = { ...teamMap }
+  if (uid) map[uid] = activePrefs
+  const selfName = auth.displayName || s.displayName || ''
+  if (selfName) map[selfName] = activePrefs
+  map.You = activePrefs
+  return map
+}
+
+const hasDocument = computed(() => Boolean(s.contributionDoc.fileName || String(s.contributionDoc.content || '').trim() || s.contributionDoc.fileBase64))
 
 /* Stage: 'analysis' (distribution result) → 'board' (after Save to overview).
    Only an explicit ?stage=analysis deep-link opens the analysis stage; the
@@ -57,8 +107,9 @@ onUnmounted(() => {
 })
 
 /* ===== Analysis conversation & refinement ===== */
-const loading = ref(false)
+const loading = computed(() => refining.value || s.analysisStatus === 'analyzing')
 const errorMessage = ref('')
+const effectiveErrorMessage = computed(() => errorMessage.value || (s.analysisStatus === 'error' || s.analysisStatus === 'needs_clarification' ? s.analysisError : ''))
 const promptInput = ref('')
 const chatScroll = ref(null)
 
@@ -94,26 +145,63 @@ const quickPrompts = [
 const activePrompt = ref('')
 
 const memberLoad = computed(() =>
-  s.teamWithInvites.map(m => ({
-    ...m,
-    count: s.distributedTasks.filter(t => t.owner === m.name).length
-  }))
+  s.teamWithInvites.map(m => {
+    const owned = s.distributedTasks.filter(t => t.owner === m.name)
+    const hours = Math.round(owned.reduce((sum, t) => sum + taskEstimatedHours(t), 0) * 10) / 10
+    return { ...m, count: owned.length, hours }
+  })
 )
 
 function effortPointsFor(task) {
-  return effortHours(task?.effort)
+  return taskEstimatedHours(task)
 }
 
 const projectCalendarEvents = computed(() => calendar.events.filter((e) => e.project === s.selected))
 const workloadSummary = computed(() => memberWorkloadSummary(s.distributedTasks, s.teamWithInvites))
 const dailyBlocks = computed(() => dailyTimeBlocks(s.distributedTasks))
-const totalAllocatedHours = computed(() => workloadSummary.value.list.reduce((sum, m) => sum + m.hours, 0))
+const totalEstimatedHours = computed(() => workloadSummary.value.totals.totalEstimatedHours)
+const totalScheduledHours = computed(() => workloadSummary.value.totals.totalScheduledHours)
+const totalUnscheduledHours = computed(() => workloadSummary.value.totals.totalUnscheduledHours)
+const hasManualDraftEdits = computed(() => s.distributedTasks.some((t) => t?.editedByUser))
+
+const validationBannerMeta = computed(() => {
+  const v = planValidation.value
+  if (!v) return null
+  if (v.usedFallback) {
+    return {
+      tone: 'warning',
+      title: v.fullyValidated
+        ? 'Deterministic baseline plan (ILMU AI unavailable)'
+        : 'Deterministic baseline plan — needs review'
+    }
+  }
+  if (v.fullyValidated) {
+    return { tone: 'valid', title: 'Validated adaptive plan' }
+  }
+  if (v.validationStatus === 'infeasible' || (v.errors?.length > 0) || totalUnscheduledHours.value >= 0.5) {
+    return { tone: 'danger', title: 'Schedule conflicts or unscheduled work — review required' }
+  }
+  return { tone: 'warning', title: 'Plan needs review before saving' }
+})
+
+function markTaskEdited(task) {
+  if (task) task.editedByUser = true
+  s.persistProjectAnalysisContext(s.selected)
+}
+
 function taskClashes(task) {
   return clashesWithEvents(task, projectCalendarEvents.value)
 }
 function slotLabel(task) {
   if (!hasValidAllocation(task)) return ''
-  return prettyTime(task.allocatedStart) + ' - ' + prettyTime(task.allocatedEnd)
+  const slotDate = task.allocatedDate || task.suggestedSessions?.[0]?.date || ''
+  const prefix = isDateOnly(slotDate)
+    ? `${formatDate(slotDate, { weekday: 'short', day: 'numeric', month: 'short' })} · `
+    : ''
+  const extraCount = Array.isArray(task.suggestedSessions) && task.suggestedSessions.length > 1
+    ? ` (+${task.suggestedSessions.length - 1} more)`
+    : ''
+  return `${prefix}${prettyTime(task.allocatedStart)} - ${prettyTime(task.allocatedEnd)}${extraCount}`
 }
 
 function workloadSnapshot() {
@@ -139,45 +227,53 @@ function applyFairness(result) {
     ? result.memberWorkloads
     : s.teamWithInvites.map(m => {
         const assigned = result.tasks.filter(t => t.owner === m.name)
-        const pts = assigned.reduce((sum, t) => sum + effortPointsFor(t), 0)
-        return { member: m.name, previousPoints: 0, assignedPoints: pts, newTotalPoints: pts, fairnessNote: pts ? 'Balanced locally from assigned effort points.' : 'No tasks assigned yet.' }
+        const pts = Math.round(assigned.reduce((sum, t) => sum + effortPointsFor(t), 0) * 10) / 10
+        return { member: m.name, previousPoints: 0, assignedPoints: pts, newTotalPoints: pts, fairnessNote: pts ? 'Balanced from estimated effort hours.' : 'No tasks assigned yet.' }
       })
+  s.persistProjectAnalysisContext(s.selected)
 }
 
-async function runInitialAnalysis() {
-  if (loading.value) return
+async function runInitialAnalysis({ force = false, preserveManualEdits = false } = {}) {
+  if (s.analysisStatus === 'analyzing' && !force) return
+  if (!hasDocument.value) return
   const requestProject = s.selected
-  loading.value = true
   errorMessage.value = ''
+  showSaveConfirm.value = false
   await nextTick()
 
   try {
-    const result = await analyzeDocumentForTasks({
-      documentText: s.contributionDoc.content,
-      fileName: s.contributionDoc.fileName,
-      fileMimeType: s.contributionDoc.fileMimeType,
-      fileBase64: s.contributionDoc.fileBase64,
-      members: s.teamWithInvites,
-      projectName: s.project.name,
-      projectDue: s.project.due,
-      today: s.today,
-      calendarEvents: calendar.events.filter((e) => e.project === s.selected),
-      workloadSnapshot: workloadSnapshot()
+    const memberPreferences = await collectMemberPreferences()
+    const result = await s.runDocumentAnalysis({
+      projectId: requestProject,
+      force,
+      preserveManualEdits,
+      memberPreferences,
+      availability: availabilityStore.forProject(requestProject),
+      calendarEvents: calendar.events.filter((e) => e.project === requestProject)
     })
     if (s.selected !== requestProject) return
-    if (!Array.isArray(result?.tasks) || !result.tasks.length) throw new Error('No tasks were generated. Please retry or add more project details.')
-    suggestMissingAllocations(result.tasks, calendar.events.filter((e) => e.project === s.selected))
-    applyFairness(result)
-    s.analysisMessages.push({
-      id: 'a-init-' + Date.now(),
-      role: 'assistant',
-      text: `${result.summary || `Generated ${result.tasks.length} tasks across your team.`}\n\nTell me here what information should be modified (assignee, priority, due date, effort, or splitting a task).`
-    })
-    await scrollChatToBottom()
+    if (result?.tasks?.length) {
+      await scrollChatToBottom()
+    }
   } catch (err) {
-    errorMessage.value = err?.message || 'Failed to analyze document with ILMU AI.'
-  } finally {
-    loading.value = false
+    if (s.selected === requestProject) {
+      errorMessage.value = err?.message || 'Failed to analyze document with ILMU AI.'
+    }
+  }
+}
+
+function handleManualReanalyze() {
+  runInitialAnalysis({ force: true, preserveManualEdits: hasManualDraftEdits.value })
+}
+
+function maybeAutoAnalyze() {
+  if (stage.value !== 'analysis') return
+  if (!hasDocument.value) return
+  if (s.analysisStatus === 'analyzing' || s.analysisStatus === 'needs_clarification') return
+  const fp = s.documentFingerprint()
+  const needsFreshRun = !s.distributedTasks.length || (fp && s.analyzedDocFingerprint && s.analyzedDocFingerprint !== fp)
+  if (needsFreshRun) {
+    runInitialAnalysis({ force: false })
   }
 }
 
@@ -190,25 +286,35 @@ async function runRefine(promptOverride) {
   const before = s.distributedTasks.map(t => ({ ...t }))
   activePrompt.value = typeof promptOverride === 'string' ? text : ''
   s.analysisMessages.push({ id: 'u-' + Date.now(), role: 'user', text })
-  loading.value = true
+  refining.value = true
   errorMessage.value = ''
   await scrollChatToBottom()
   try {
+    const memberPreferences = await collectMemberPreferences()
     const result = await refineTasksInConversation({
       message: text,
       currentTasks: s.distributedTasks,
       members: s.teamWithInvites,
+      memberPreferences,
+      availability: availabilityStore.forProject(s.selected),
       previousInteractionId: s.analysisInteractionId,
       history: s.analysisMessages.slice(0, -1),
       projectName: s.project.name,
+      projectDue: s.project.due,
+      projectStartDate: s.extractedFacts?.officialStartDate || '',
+      documentText: s.contributionDoc.content || '',
+      documentFacts: s.extractedFacts || null,
       today: s.today,
+      timeZone: preferredTimeZone(),
       calendarEvents: calendar.events.filter((e) => e.project === s.selected),
-      workloadSnapshot: workloadSnapshot()
+      workloadSnapshot: workloadSnapshot(),
+      allowFallback: true
     })
     if (s.selected !== requestProject) return
+    if (result?.validation) planValidation.value = result.validation
     const changeLines = []
     if (Array.isArray(result?.tasks) && result.tasks.length) {
-      suggestMissingAllocations(result.tasks, calendar.events.filter((e) => e.project === s.selected))
+      suggestMissingAllocations(result.tasks, calendar.events.filter((e) => e.project === s.selected), s.members)
       applyFairness(result)
       changeLines.push(...summarizeTaskChanges(before, result.tasks))
     }
@@ -221,10 +327,11 @@ async function runRefine(promptOverride) {
       role: 'assistant',
       text: body ? `${header}\n\n${body}` : header
     })
+    s.persistProjectAnalysisContext(requestProject)
   } catch (err) {
     errorMessage.value = err?.message || 'Failed to update tasks with ILMU AI.'
   } finally {
-    loading.value = false
+    refining.value = false
     activePrompt.value = ''
     await scrollChatToBottom()
   }
@@ -234,14 +341,31 @@ function backToSetup() {
 }
 
 function backToProgress() {
+  showSaveConfirm.value = false
   stage.value = 'board'
   if (route.query.stage) router.replace('/distribution')
   window.scrollTo({ top: 0 })
 }
 
-async function saveToProject() {
+const futureTaskSessionCount = computed(() =>
+  calendar.events.filter(
+    (e) => e.project === s.selected && isLinkedTaskEvent(e) && (!s.today || !e.date || e.date >= s.today)
+  ).length
+)
+
+function requestSaveToProject() {
+  if (loading.value || !s.distributedTasks.length) return
+  if ((s.projectTasks.length > 0 || futureTaskSessionCount.value > 0) && !showSaveConfirm.value) {
+    showSaveConfirm.value = true
+    return
+  }
+  saveToProject('replace')
+}
+
+async function saveToProject(mode = 'replace') {
+  showSaveConfirm.value = false
   unlockAnalysisRoute()
-  await s.applyDistributedTasksToProject()
+  await s.applyDistributedTasksToProject({ mode })
   s.setOverviewStage('dashboard')
   if (s.project) s.project.onboarded = true
   stage.value = 'board'
@@ -274,20 +398,28 @@ function hydrateDistributedFromProject() {
     title: t.title,
     description: t.description || '',
     owner: t.owner || 'You',
+    assigneeId: t.assigneeId || '',
     due: t.due || s.today,
     priority: t.priority || 'Medium',
     effort: t.effort || '2h'
   }))
-  // Re-run the planner so AI work blocks exist on the schedule for these tasks
-  // (blocks are in-memory and would otherwise vanish after a reload)
-  const planned = planTaskEvents({
-    tasks: s.distributedTasks,
-    projectId: s.selected,
-    events: calendar.events.filter((e) => e.project === s.selected && !e.id.startsWith('ai-task-')),
-    today: s.today
-  })
-  calendar.addPlannedTaskEvents({ project: s.selected, events: planned })
+  // Note: Do NOT passively invoke planTaskEvents / calendar.addPlannedTaskEvents
+  // on mount, navigation, or watcher ticks — existing scheduled sessions are
+  // already persisted in Supabase calendar_events, and unscheduled tasks render
+  // cleanly without inserting duplicate DB rows on every visit.
 }
+
+watch(
+  () => [stage.value, s.selected, hasDocument.value, s.documentFingerprint()],
+  () => {
+    showSaveConfirm.value = false
+    if (stage.value === 'analysis') {
+      maybeAutoAnalyze()
+    } else if (!hasDocument.value) {
+      hydrateDistributedFromProject()
+    }
+  }
+)
 
 watch(
   () => [s.selected, s.projectTasks.length],
@@ -296,48 +428,17 @@ watch(
   }
 )
 
-watch(
-  () => [stage.value, s.selected, s.projectTasks.length],
-  async () => {
-    if (stage.value !== 'board' || !s.projectTasks.length) return
-    // Top up blocks only for actionable tasks (not Done, assigned to someone)
-    // that have no scheduled AI block yet, so newly added tasks get a time
-    // period while Done/Unassigned tasks stay off the calendar.
-    const schedulable = new Set(schedulableTasks().map((t) => String(t.id)))
-    const missing = s.projectTasks.filter(
-      (t) => schedulable.has(String(t.id)) &&
-        !calendar.getLinkedEventId(s.selected, t.id) &&
-        !calendar.events.some((e) => e.project === s.selected && e.sourceTaskId === String(t.id))
-    )
-    // Also drop blocks that no longer belong to an actionable task
-    // (task completed, unassigned, or deleted).
-    const staleBlocks = calendar.events.filter(
-      (e) => e.project === s.selected &&
-        isAiTaskBlock(e) &&
-        e.sourceTaskId &&
-        !schedulable.has(String(e.sourceTaskId))
-    )
-    if (staleBlocks.length) {
-      for (const e of staleBlocks) await calendar.remove(e.id)
-    }
-    if (!missing.length) return
-    const planned = planTaskEvents({
-      tasks: missing,
-      projectId: s.selected,
-      events: calendar.events.filter((e) => e.project === s.selected && !isAiTaskBlock(e)),
-      today: s.today
-    })
-    calendar.addPlannedTaskEvents({ project: s.selected, events: planned }, { append: true })
-  },
-  { immediate: true }
-)
-
-onMounted(() => {
-  if (stage.value === 'analysis' && !s.distributedTasks.length && hasDocument.value) {
-    runInitialAnalysis()
+function syncOnEntry() {
+  if (route.query.stage === 'analysis') stage.value = 'analysis'
+  if (stage.value === 'analysis' && hasDocument.value) {
+    maybeAutoAnalyze()
   } else if (!hasDocument.value) {
     hydrateDistributedFromProject()
   }
+}
+
+onMounted(() => {
+  syncOnEntry()
 
   // Deep-link from the dashboard's New task / Add task buttons: open the To Do
   // column's inline creator with the title focused, then clear the flag.
@@ -360,6 +461,10 @@ onMounted(() => {
     }
     router.replace({ path: '/distribution' })
   }
+})
+
+onActivated(() => {
+  syncOnEntry()
 })
 
 /* ===== Tasks board (copied from TasksPage) ===== */
@@ -496,10 +601,8 @@ onUnmounted(() => {
 function linkedTaskEvent(task) {
   if (!task) return null
   const linkedId = calendar.getLinkedEventId(s.selected, task.id)
-  return calendar.events.find((e) => {
-    if (linkedId && e.id === linkedId) return true
-    return e.sourceTaskId === String(task.id)
-  }) || null
+  const matches = findEventsForTask(task, calendar.events, s.selected, linkedId, s.projectTasks)
+  return matches[0] || null
 }
 
 function toMinutes(hhmm) {
@@ -508,19 +611,33 @@ function toMinutes(hhmm) {
   return h * 60 + (m || 0)
 }
 
-// Live conflict check: overlaps with another event/task block on that date
-function slotConflict(date, start, end, excludeTaskId) {
+// Member-aware live conflict check:
+// - Flags same-task overlaps, same-member overlaps, team meetings, and busy availability.
+// - Explicitly allows different team members to work simultaneously.
+function slotConflict(date, start, end, excludeTaskId, ownerName = '') {
   if (!date || !start || !end) return null
   const startMin = toMinutes(start)
   const endMin = toMinutes(end)
   if (startMin < 0 || endMin < 0 || endMin <= startMin) return null
-  const clash = calendar.events.find((e) => {
-    if (e.date !== date) return false
-    if (excludeTaskId && (String(e.sourceTaskId) === String(excludeTaskId) || String(e.id) === calendar.getLinkedEventId(s.selected, excludeTaskId))) return false
-    if (e.project !== s.selected) return false
-    return toMinutes(e.start) < endMin && toMinutes(e.end) > startMin
+  const targetOwner = ownerName || editDraft.value?.owner || ''
+  const member = resolveMember(s.members, { owner: targetOwner })
+  const check = detectMemberScheduleConflicts({
+    candidate: {
+      date,
+      start,
+      end,
+      owner: member?.name || targetOwner,
+      assigneeId: member?.id || '',
+      sourceTaskId: excludeTaskId ? String(excludeTaskId) : ''
+    },
+    projectEvents: calendar.events.filter((e) => e.project === s.selected),
+    tasks: s.projectTasks,
+    members: s.members,
+    availabilityRows: availabilityStore.forProject(s.selected),
+    excludeTaskId: excludeTaskId ? String(excludeTaskId) : ''
   })
-  return clash || null
+  const firstHard = check.conflicts.find((c) => c.severity === 'error')
+  return firstHard || null
 }
 
 // Suggest the next open slots on the requested date (30-minute grid)
@@ -555,7 +672,10 @@ function suggestOpenSlots(date, excludeTaskId) {
 // Open the Task Detail modal directly in edit mode (no view switch)
 function hydrateTimeSlot(task) {
   const ev = linkedTaskEvent(task)
-  if (ev) return { start: ev.start, end: ev.end }
+  if (ev && isValidSlotTime(ev.start) && isValidSlotTime(ev.end)) return { start: ev.start, end: ev.end }
+  if (isValidSlotTime(task?.startTime) && isValidSlotTime(task?.endTime)) {
+    return { start: task.startTime, end: task.endTime }
+  }
   const allocated = slotLabel(task)
   if (allocated) {
     const m = allocated.match(/(\d{2}:\d{2})\s*-\s*(\d{2}:\d{2})/)
@@ -584,8 +704,14 @@ function openTaskEditModal(task) {
   isEditingInModal.value = true
 }
 function setTaskStatus(task, status) {
-  task.status = status
+  if (!task) return
   closeStatusMenu()
+  if (task.status === status) return
+  if (s.updateTask) {
+    s.updateTask(task.id, { status })
+  } else {
+    task.status = status
+  }
 }
 
 /* ===== Interactive status pill in the Create/Edit Task modal header ===== */
@@ -598,8 +724,15 @@ function closeStatusPillMenu() {
   statusPillMenuOpen.value = false
 }
 function chooseModalStatus(status) {
-  if (isCreatingInModal.value) createStatus.value = status
-  else if (detailTask.value) detailTask.value.status = status
+  if (isCreatingInModal.value) {
+    createStatus.value = status
+  } else if (detailTask.value) {
+    if (isEditingInModal.value) {
+      detailTask.value.status = status
+    } else if (detailTask.value.status !== status) {
+      s.updateTask(detailTask.value.id, { status })
+    }
+  }
   statusPillMenuOpen.value = false
 }
 const modalStatusValue = computed(() =>
@@ -778,14 +911,13 @@ function isAiTaskBlock(e) {
    to matching block titles. */
 function scheduledTimeFor(task) {
   const linkedId = calendar.getLinkedEventId(s.selected, task.id)
-  const blocks = calendar.events
-    .filter((e) => {
-      if (linkedId || e.sourceTaskId === String(task.id)) return e.id === linkedId || e.sourceTaskId === String(task.id)
-      if (!isAiTaskBlock(e)) return false
-      return String(e.title || '').trim().toLowerCase() === String(task.title || '').trim().toLowerCase()
-    })
-    .sort((a, b) => a.date.localeCompare(b.date) || a.start.localeCompare(b.start))
-  if (!blocks.length) return ''
+  const blocks = findEventsForTask(task, calendar.events, s.selected, linkedId, s.projectTasks)
+  if (!blocks.length) {
+    if (isValidSlotTime(task?.startTime) && isValidSlotTime(task?.endTime)) {
+      return `${task.startTime} – ${task.endTime}`
+    }
+    return ''
+  }
   const first = blocks[0]
   const count = new Set(blocks.map((b) => b.id)).size
   if (count === 1) return `${first.start} – ${first.end}`
@@ -930,7 +1062,9 @@ function keepEditing() {
 // Validation happens first, then the store's local write (synchronous) updates
 // the board, the modal closes immediately, and Supabase syncs in the
 // background. The store shows the toast and reverts + toasts on a DB error.
+const isSubmittingTask = ref(false)
 async function saveAndCloseTask() {
+  if (isSubmittingTask.value) return
   // Validate before touching any state
   if (isCreatingInModal.value && !editDraft.value.title.trim()) return
   if (isEditingInModal.value) {
@@ -948,12 +1082,15 @@ async function saveAndCloseTask() {
     }
   }
 
-  // Fire the store action: its synchronous local write updates the board and
-  // shows the toast before any await. Background network work continues.
+  isSubmittingTask.value = true
+  // Fire the store action: its synchronous local write updates the board.
   let savePromise
   if (isCreatingInModal.value) savePromise = submitCreateTask()
   else if (isEditingInModal.value) savePromise = saveModalEdit()
-  else return
+  else {
+    isSubmittingTask.value = false
+    return
+  }
 
   // Reset the dirty/guard state and close both modal layers right away —
   // no awaiting the network.
@@ -971,6 +1108,8 @@ async function saveAndCloseTask() {
   } catch (cause) {
     console.error('Task background sync failed:', cause)
     s.notify('Saved locally, but the background sync failed: ' + (cause?.message || 'unknown error'))
+  } finally {
+    isSubmittingTask.value = false
   }
 }
 
@@ -1022,9 +1161,11 @@ async function submitCreateTask() {
   const dueDate = normalizeDateInput(draft.due) || normalizeDateInput(s.today) || s.today
   const slotStart = normalizeSlotTime(draft.slotStart, TASK_DEFAULT_START)
   const slotEnd = normalizeSlotTime(draft.slotEnd, TASK_DEFAULT_END)
-  await s.addTask({
+  const assigneeMember = resolveMember(s.members, { owner: draft.owner })
+  const created = await s.addTask({
     title: trimmedTitle,
-    owner: draft.owner,
+    owner: assigneeMember?.name || draft.owner,
+    assigneeId: assigneeMember?.id || '',
     due: dueDate,
     priority: draft.priority,
     status: createStatus.value,
@@ -1033,13 +1174,15 @@ async function submitCreateTask() {
     ...(parsedTags.length ? { tags: parsedTags } : {})
   })
 
-  // Find the freshly created task and schedule its time slot on the calendar
-  const created = [...s.projectTasks].reverse().find((t) => t.title === trimmedTitle)
-  if (created) {
+  // Schedule the newly created task's linked calendar block using its stable task ID
+  if (created?.id) {
     await calendar.save({
       id: `team-task-${created.id}`,
+      sourceTaskId: String(created.id),
       project: s.selected,
       title: trimmedTitle,
+      owner: created.owner || draft.owner,
+      assigneeId: created.assigneeId || assigneeMember?.id || '',
       date: dueDate,
       start: slotStart,
       end: slotEnd,
@@ -1131,47 +1274,105 @@ async function saveModalEdit() {
   const dueDate = normalizeDateInput(draft.due) || task.due || s.today
   const slotStart = normalizeSlotTime(draft.slotStart, TASK_DEFAULT_START)
   const slotEnd = normalizeSlotTime(draft.slotEnd, TASK_DEFAULT_END)
-  await s.updateTask(task.id, {
-    title: trimmedTitle,
-    owner: draft.owner,
-    due: dueDate,
-    priority: draft.priority,
-    status: modalStatusValue.value,
-    startTime: slotStart,
-    endTime: slotEnd,
-    ...(parsedTags.length ? { tags: parsedTags } : {})
-  })
+  const assigneeMember = resolveMember(s.members, { owner: draft.owner })
+  const resolvedOwner = assigneeMember?.name || (draft.owner || 'Unassigned')
+  const resolvedAssigneeId = assigneeMember?.id || ''
 
-  // Push the new time slot into the linked calendar event so the change
-  // shows up on the Schedule page, in the detail modal, and in badges.
-  const ev = linkedTaskEvent(task)
-  if (ev) {
-    await calendar.save({
-      ...ev,
-      title: trimmedTitle,
-      owner: draft.owner,
-      date: dueDate,
-      start: slotStart,
-      end: slotEnd,
-      project: ev.project || s.selected
-    })
-  } else {
-    // No linked event yet — create one so the task appears on the calendar
-    await calendar.save({
-      id: `team-task-${task.id}`,
-      project: s.selected,
-      title: trimmedTitle,
-      owner: draft.owner,
-      date: dueDate,
-      start: slotStart,
-      end: slotEnd,
-      kind: 'team-tasks'
-    })
-  }
+  // Find all linked calendar events BEFORE updating so title changes never break linkage
+  const linkedId = calendar.getLinkedEventId(s.selected, task.id)
+  const existingEvents = findEventsForTask(task, calendar.events, s.selected, linkedId, s.projectTasks)
+  const primaryEv = existingEvents[0] || null
+  const extraEvents = existingEvents.slice(1)
+  const slotChanged = primaryEv
+    ? (primaryEv.start !== slotStart || primaryEv.end !== slotEnd)
+    : true
+  const dueChanged = dueDate !== (task.due || '')
+
+  // Persist task update and linked calendar event(s) CONCURRENTLY.
+  // - Single linked session: update in place (replace obsolete date/time, zero duplicates).
+  // - Multiple legitimate sessions: preserve every sibling session's own date/time while
+  //   updating title/assignee/AI note across all of them (and updating primaryEv slot only when edited).
+  const calendarSaves = primaryEv
+    ? [
+        calendar.save({
+          ...primaryEv,
+          project: primaryEv.project || s.selected,
+          kind: 'team-tasks',
+          sourceTaskId: String(task.id),
+          title: trimmedTitle,
+          owner: resolvedOwner,
+          assigneeId: resolvedAssigneeId,
+          note: syncTaskNoteAssignee(primaryEv.note || '', resolvedOwner),
+          date: extraEvents.length === 0 ? dueDate : (dueChanged && primaryEv.date === task.due ? dueDate : primaryEv.date),
+          start: extraEvents.length === 0 || slotChanged ? slotStart : primaryEv.start,
+          end: extraEvents.length === 0 || slotChanged ? slotEnd : primaryEv.end
+        }),
+        ...extraEvents.map((ev) =>
+          calendar.save({
+            ...ev,
+            project: ev.project || s.selected,
+            kind: 'team-tasks',
+            sourceTaskId: String(task.id),
+            title: trimmedTitle,
+            owner: resolvedOwner,
+            assigneeId: resolvedAssigneeId,
+            note: syncTaskNoteAssignee(ev.note || '', resolvedOwner)
+          })
+        )
+      ]
+    : [
+        calendar.save({
+          id: `team-task-${task.id}`,
+          sourceTaskId: String(task.id),
+          project: s.selected,
+          title: trimmedTitle,
+          owner: resolvedOwner,
+          assigneeId: resolvedAssigneeId,
+          date: dueDate,
+          start: slotStart,
+          end: slotEnd,
+          kind: 'team-tasks'
+        })
+      ]
+
+  await Promise.all([
+    s.updateTask(
+      task.id,
+      {
+        title: trimmedTitle,
+        owner: resolvedOwner,
+        assigneeId: resolvedAssigneeId,
+        due: dueDate,
+        priority: draft.priority,
+        status: modalStatusValue.value,
+        startTime: slotStart,
+        endTime: slotEnd,
+        ...(parsedTags.length ? { tags: parsedTags } : {})
+      },
+      { syncCalendar: false }
+    ),
+    ...calendarSaves
+  ])
 
   // Note: state guard reset + modal close happen synchronously in
   // saveAndCloseTask() before this background sync completes.
   slotWarning.value = null
+}
+
+const distOwnerOptions = computed(() =>
+  s.teamWithInvites.map((m) => ({ value: m.name, label: m.name }))
+)
+const distPriorityOptions = [
+  { value: 'High', label: 'High' },
+  { value: 'Medium', label: 'Medium' },
+  { value: 'Low', label: 'Low' }
+]
+function quickPromptIcon(prompt) {
+  const lower = String(prompt || '').toLowerCase()
+  if (lower.includes('balance') || lower.includes('workload')) return 'Users'
+  if (lower.includes('review') || lower.includes('qa')) return 'ShieldCheck'
+  if (lower.includes('break down') || lower.includes('smaller')) return 'ListTodo'
+  return 'Sparkles'
 }
 
 function deleteTaskById(id) {
@@ -1220,10 +1421,31 @@ function deleteTaskById(id) {
               type="button"
               class="button primary"
               :disabled="loading || !s.distributedTasks.length"
-              @click="saveToProject"
+              @click="requestSaveToProject"
             >
               <Icon name="CheckCircle2" :size="15" />
               Save to overview
+            </button>
+          </div>
+        </div>
+
+        <div v-if="showSaveConfirm" class="dist-validation-banner" role="alertdialog" aria-label="Confirm replacing saved tasks">
+          <div class="dist-validation-head">
+            <Icon name="AlertTriangle" :size="14" />
+            <strong>This project already has {{ s.projectTasks.length }} saved {{ s.projectTasks.length === 1 ? 'task' : 'tasks' }} on the board.</strong>
+          </div>
+          <p class="dist-validation-assumption" style="margin: 4px 0 8px;">
+            Choose whether to replace all saved tasks with this plan (updating {{ futureTaskSessionCount }} future scheduled {{ futureTaskSessionCount === 1 ? 'session' : 'sessions' }}; completed sessions, personal events, and team meetings are preserved), or keep your existing tasks and merge new ones.
+          </p>
+          <div style="display: flex; flex-wrap: wrap; gap: 8px;">
+            <button type="button" class="button primary" @click="saveToProject('replace')">
+              Replace {{ s.projectTasks.length }} saved {{ s.projectTasks.length === 1 ? 'task' : 'tasks' }}
+            </button>
+            <button type="button" class="button secondary" @click="saveToProject('merge')">
+              Keep existing &amp; merge new
+            </button>
+            <button type="button" class="button secondary" @click="showSaveConfirm = false">
+              Cancel
             </button>
           </div>
         </div>
@@ -1241,9 +1463,9 @@ function deleteTaskById(id) {
               <button
                 type="button"
                 class="icon-text-btn"
-                :disabled="loading"
+                :disabled="loading || !hasDocument"
                 title="Re-analyze document"
-                @click="runInitialAnalysis"
+                @click="handleManualReanalyze"
               >
                 <Icon name="RotateCcw" :size="14" />
                 Re-analyze
@@ -1253,9 +1475,9 @@ function deleteTaskById(id) {
             <div v-if="loading" class="analysis-error" role="status">
               <span>Analyzing document and updating task distribution…</span>
             </div>
-            <div v-if="errorMessage" class="analysis-error" role="alert">
-              <span>{{ errorMessage }}</span>
-              <button type="button" class="text-link" @click="runInitialAnalysis">Retry</button>
+            <div v-if="effectiveErrorMessage" class="analysis-error" role="alert">
+              <span>{{ effectiveErrorMessage }}</span>
+              <button v-if="hasDocument" type="button" class="text-link" @click="handleManualReanalyze">Retry</button>
             </div>
 
             <div v-if="s.analysisSummary" class="analysis-summary-note">
@@ -1267,7 +1489,7 @@ function deleteTaskById(id) {
               <div v-for="member in memberLoad" :key="member.name" class="workload-pill">
                 <span class="avatar" :style="{ background: member.color }">{{ member.initials }}</span>
                 <span>{{ member.name }}</span>
-                <strong>{{ member.count }}</strong>
+                <strong>{{ member.count }} · {{ member.hours }}h</strong>
               </div>
             </div>
 
@@ -1276,22 +1498,60 @@ function deleteTaskById(id) {
                 v-for="q in quickPrompts"
                 :key="q"
                 type="button"
+                class="analysis-prompt-pill"
                 :class="{ active: activePrompt === q }"
                 :disabled="loading || !s.distributedTasks.length"
                 @click="runRefine(q)"
               >
-                {{ q }}
+                <Icon :name="quickPromptIcon(q)" :size="13" />
+                <span>{{ q }}</span>
               </button>
             </div>
 
             <div class="analysis-task-list">
               <div v-if="!s.distributedTasks.length && !loading" class="analysis-tasks-empty">
                 <p>Tasks generated by ILMU AI will appear here. You can also add tasks manually.</p>
-                <button v-if="hasDocument" type="button" class="button primary" @click="runInitialAnalysis">
+                <button v-if="hasDocument" type="button" class="button primary" @click="handleManualReanalyze">
                   <Icon name="Sparkles" :size="15" />
                   Analyze with ILMU AI
                 </button>
                 <p v-else>No document uploaded yet. Add a document in Document &amp; team first.</p>
+              </div>
+
+              <div
+                v-if="planValidation && validationBannerMeta"
+                class="dist-validation-banner"
+                role="status"
+              >
+                <div class="dist-validation-head">
+                  <Icon :name="validationBannerMeta.tone === 'valid' ? 'ShieldCheck' : 'AlertTriangle'" :size="14" />
+                  <strong>{{ validationBannerMeta.title }}</strong>
+                  <span v-if="planValidation.validationMode" class="dist-plan-chip" style="margin-left: auto;">
+                    {{ planValidation.validationMode === 'rubric' ? 'Rubric-checked' : 'Requirements-checked' }}
+                  </span>
+                </div>
+                <p v-if="s.extractedFacts && (s.extractedFacts.officialStartDate || s.extractedFacts.officialDeadline || s.extractedFacts.milestones?.length)" class="dist-validation-assumption" style="margin: 4px 0 6px;">
+                  <strong>Document facts:</strong>
+                  <template v-if="s.extractedFacts.officialStartDate"> Start {{ s.extractedFacts.officialStartDate }}</template>
+                  <template v-if="s.extractedFacts.officialDeadline"> · Official deadline {{ s.extractedFacts.officialDeadline }}</template>
+                  <template v-if="s.extractedFacts.milestones?.length"> · {{ s.extractedFacts.milestones.length }} milestones</template>
+                  <template v-if="s.extractedFacts.hasRubric"> · Rubric ({{ s.extractedFacts.totalRubricMarks || 100 }} marks)</template>
+                </p>
+                <p v-if="planValidation.usedFallback && planValidation.fallbackReason" class="dist-plan-risk" style="margin: 0 0 6px;">
+                  {{ planValidation.fallbackReason }}
+                </p>
+                <ul v-if="planValidation.errors?.length" class="dist-validation-list">
+                  <li v-for="(e, i) in planValidation.errors.slice(0, 4)" :key="'e-' + i">{{ e.message }}</li>
+                </ul>
+                <ul v-if="planValidation.warnings?.length" class="dist-validation-list">
+                  <li v-for="(w, i) in planValidation.warnings.slice(0, 4)" :key="'w-' + i">{{ w.message }}</li>
+                </ul>
+                <p v-if="planValidation.remediationSuggestions?.length" class="dist-validation-assumption" style="margin: 4px 0;">
+                  <strong>Suggested fix:</strong> {{ planValidation.remediationSuggestions.slice(0, 2).join(' ') }}
+                </p>
+                <p v-if="planValidation.assumptions?.length" class="dist-validation-assumption">
+                  <strong>Assumptions:</strong> {{ planValidation.assumptions.slice(0, 2).join(' ') }}
+                </p>
               </div>
 
               <article
@@ -1307,12 +1567,13 @@ function deleteTaskById(id) {
                     class="dist-title-input"
                     placeholder="Task title"
                     :aria-label="`Title for task ${index + 1}`"
+                    @change="markTaskEdited(task)"
                   />
                   <button
                     type="button"
                     class="icon-button dist-delete-btn"
                     aria-label="Delete task"
-                    @click="s.removeDistributedTask(task.id)"
+                    @click="s.removeDistributedTask(task.id); s.persistProjectAnalysisContext(s.selected)"
                   >
                     <Icon name="Trash2" :size="15" />
                   </button>
@@ -1324,58 +1585,69 @@ function deleteTaskById(id) {
                   class="dist-desc-input"
                   placeholder="Add task details or deliverables…"
                   :aria-label="`Description for task ${index + 1}`"
+                  @change="markTaskEdited(task)"
                 />
 
-                <div class="dist-alloc-row" :class="{ clash: taskClashes(task) }">
+                <div class="dist-alloc-row" :class="{ clash: taskClashes(task) || taskUnscheduledHours(task) >= 0.5 }">
                   <Icon name="Clock" :size="13" />
                   <template v-if="hasValidAllocation(task)">
-                    <span class="dist-alloc-label">{{ slotLabel(task) }}</span>
+                    <span class="dist-alloc-label">{{ slotLabel(task) }} · {{ taskScheduledHours(task) }}h / {{ taskEstimatedHours(task) }}h</span>
                     <span v-if="taskClashes(task)" class="dist-alloc-warning">clashes with schedule</span>
+                    <span v-else-if="taskUnscheduledHours(task) >= 0.5" class="dist-alloc-warning">{{ taskUnscheduledHours(task) }}h unscheduled</span>
                   </template>
-                  <span v-else class="dist-alloc-label muted">No time slot — save will auto-schedule</span>
+                  <span v-else class="dist-alloc-label muted">Unscheduled ({{ taskEstimatedHours(task) }}h estimated)</span>
+                </div>
+
+                <div v-if="task.explanation || task.rubricRequirement || task.sourceRef || task.requirementType === 'suggested_support' || task.dependsOn?.length || task.schedulingRisk" class="dist-plan-notes">
+                  <span v-if="task.sourceRef" class="dist-plan-chip">{{ task.sourceRef }}</span>
+                  <span v-if="task.requirementType === 'suggested_support'" class="dist-plan-chip">AI suggested</span>
+                  <span v-if="task.rubricRequirement" class="dist-plan-chip">{{ planValidation?.validationMode === 'rubric' ? 'Rubric' : 'Requirement' }}: {{ task.rubricRequirement }}</span>
+                  <span v-if="task.dependsOn?.length" class="dist-plan-chip">After: {{ task.dependsOn.join(', ') }}</span>
+                  <p v-if="task.explanation" class="dist-plan-reason">{{ task.explanation }}</p>
+                  <p v-if="task.schedulingRisk" class="dist-plan-risk">Risk: {{ task.schedulingRisk }}</p>
                 </div>
 
                 <div class="dist-task-meta">
                   <label>
                     <span>Assignee</span>
-                    <select v-model="task.owner" :aria-label="`Assignee for task ${index + 1}`">
-                      <option v-for="m in s.teamWithInvites" :key="m.email || m.name" :value="m.name">{{ m.name }}</option>
-                    </select>
+                    <AppSelect v-model="task.owner" :options="distOwnerOptions" :aria-label="`Assignee for task ${index + 1}`" compact full-width @update:model-value="markTaskEdited(task)" />
                   </label>
 
                   <label>
                     <span>Priority</span>
-                    <select v-model="task.priority" :aria-label="`Priority for task ${index + 1}`">
-                      <option value="High">High</option>
-                      <option value="Medium">Medium</option>
-                      <option value="Low">Low</option>
-                    </select>
+                    <AppSelect v-model="task.priority" :options="distPriorityOptions" :aria-label="`Priority for task ${index + 1}`" compact full-width @update:model-value="markTaskEdited(task)" />
                   </label>
 
                   <label>
-                    <span>Due date</span>
-                    <input v-model="task.due" type="date" :aria-label="`Due date for task ${index + 1}`" />
+                    <span>AI target</span>
+                    <input v-model="task.targetDate" type="date" :max="task.due || undefined" :aria-label="`AI target date for task ${index + 1}`" @change="markTaskEdited(task)" />
                   </label>
 
                   <label>
-                    <span>Effort</span>
+                    <span>Official deadline</span>
+                    <input v-model="task.due" type="date" :aria-label="`Official deadline for task ${index + 1}`" @change="task.officialDeadline = task.due; markTaskEdited(task)" />
+                  </label>
+
+                  <label>
+                    <span>Effort ({{ task.effortSource === 'document' ? 'doc' : 'est.' }})</span>
                     <input
                       v-model="task.effort"
                       type="text"
                       class="dist-effort-input"
                       placeholder="2h"
                       :aria-label="`Effort for task ${index + 1}`"
+                      @change="task.estimatedHours = taskEstimatedHours({ effort: task.effort }); markTaskEdited(task)"
                     />
                   </label>
 
                   <label>
                     <span>Allocated start</span>
-                    <input v-model="task.allocatedStart" type="time" :aria-label="`Allocated start for task ${index + 1}`" />
+                    <input v-model="task.allocatedStart" type="time" :aria-label="`Allocated start for task ${index + 1}`" @change="markTaskEdited(task)" />
                   </label>
 
                   <label>
                     <span>Allocated end</span>
-                    <input v-model="task.allocatedEnd" type="time" :aria-label="`Allocated end for task ${index + 1}`" />
+                    <input v-model="task.allocatedEnd" type="time" :aria-label="`Allocated end for task ${index + 1}`" @change="markTaskEdited(task)" />
                   </label>
                 </div>
               </article>
@@ -1387,22 +1659,28 @@ function deleteTaskById(id) {
             <div class="distribution-side-scroll">
               <section class="side-card" aria-label="Workload and hours breakdown">
                 <h3>Workload &amp; hours</h3>
-                <p class="side-sub">{{ totalAllocatedHours }}h allocated across {{ s.distributedTasks.length }} tasks</p>
+                <p class="side-sub">
+                  {{ totalEstimatedHours }}h estimated · {{ totalScheduledHours }}h scheduled
+                  <template v-if="totalUnscheduledHours >= 0.5"> · {{ totalUnscheduledHours }}h unscheduled</template>
+                  across {{ s.distributedTasks.length }} {{ s.distributedTasks.length === 1 ? 'task' : 'tasks' }}
+                </p>
                 <div v-for="m in workloadSummary.list" :key="m.name" class="side-workload-row">
                   <div class="side-workload-head">
                     <span class="avatar" :style="{ background: m.color }">{{ m.name.slice(0, 2).toUpperCase() }}</span>
                     <span class="side-workload-name">{{ m.name }}</span>
-                    <strong>{{ m.hours }}h · {{ m.taskCount }} {{ m.taskCount === 1 ? 'task' : 'tasks' }}</strong>
+                    <strong>
+                      {{ m.estimatedHours }}h ({{ m.scheduledHours }}h sched) · {{ m.taskCount }} {{ m.taskCount === 1 ? 'task' : 'tasks' }}
+                    </strong>
                   </div>
                   <div class="side-bar-track">
-                    <div class="side-bar-fill" :style="{ width: Math.round((m.hours / workloadSummary.maxHours) * 100) + '%', background: m.color }"></div>
+                    <div class="side-bar-fill" :style="{ width: Math.round((m.estimatedHours / workloadSummary.maxHours) * 100) + '%', background: m.color }"></div>
                   </div>
                 </div>
               </section>
 
               <section class="side-card" aria-label="Daily time-block preview">
                 <h3>Daily time blocks</h3>
-                <p class="side-sub">AI-allocated windows per day</p>
+                <p class="side-sub">{{ totalScheduledHours }}h scheduled across {{ dailyBlocks.length }} {{ dailyBlocks.length === 1 ? 'day' : 'days' }}</p>
                 <div v-for="day in dailyBlocks" :key="day.date" class="side-day">
                   <div class="side-day-date">
                     {{ formatDate(day.date, { weekday: 'short', month: 'short', day: 'numeric' }) }}
@@ -1421,9 +1699,10 @@ function deleteTaskById(id) {
             <footer class="side-footer">
               <span class="side-footer-summary">
                 {{ s.distributedTasks.length }} {{ s.distributedTasks.length === 1 ? 'task' : 'tasks' }}
-                · {{ totalAllocatedHours }}h scheduled
+                · {{ totalEstimatedHours }}h est · {{ totalScheduledHours }}h sched
+                <template v-if="totalUnscheduledHours >= 0.5"> · {{ totalUnscheduledHours }}h unsched</template>
               </span>
-              <button type="button" class="button primary side-save" :disabled="loading || !s.distributedTasks.length" @click="saveToProject">
+              <button type="button" class="button primary side-save" :disabled="loading || !s.distributedTasks.length" @click="requestSaveToProject">
                 <Icon name="CheckCircle2" :size="15" />
                 Save &amp; sync to board &amp; schedule
               </button>
@@ -1590,18 +1869,36 @@ function deleteTaskById(id) {
               @click="openTaskDetail(t)"
             >
               <div class="cu-card-top">
-                <span class="cu-priority" :class="priorityTone(t.priority)">
-                  <Icon name="Flag" :size="13" />
-                  {{ t.priority }}
-                </span>
+                <div class="cu-card-top-meta">
+                  <span class="cu-task-code">{{ getTaskCode(t) }}</span>
+                  <span class="cu-priority" :class="priorityTone(t.priority)">
+                    <Icon name="Flag" :size="12" />
+                    {{ t.priority }}
+                  </span>
+                </div>
                 <div class="cu-card-menu">
-                  <button type="button" title="Edit task" @click.stop="openTaskEditModal(t)">Edit</button>
-                  <button type="button" title="Delete task" class="danger" @click.stop="requestDeleteTask(t)">×</button>
+                  <button
+                    type="button"
+                    class="cu-card-icon-btn"
+                    title="Edit task"
+                    :aria-label="`Edit ${t.title}`"
+                    @click.stop="openTaskEditModal(t)"
+                  >
+                    <Icon name="Pencil" :size="13" />
+                  </button>
+                  <button
+                    type="button"
+                    class="cu-card-icon-btn danger"
+                    title="Delete task"
+                    :aria-label="`Delete ${t.title}`"
+                    @click.stop="requestDeleteTask(t)"
+                  >
+                    <Icon name="Trash2" :size="13" />
+                  </button>
                 </div>
               </div>
 
               <h3 class="cu-card-title" :class="{ done: t.status === 'Done' }">
-                <span class="cu-task-code">{{ getTaskCode(t) }}</span>
                 <span class="cu-card-title-text">{{ t.title }}</span>
               </h3>
 
@@ -2506,32 +2803,33 @@ function deleteTaskById(id) {
 .cu-col-add { border: none; background: transparent; font-size: 18px; color: #64748b; cursor: pointer; line-height: 1; }
 .cu-col-add:hover { color: #0f172a; }
 .cu-cards { display: flex; flex-direction: column; gap: 10px; }
-.cu-card { background: linear-gradient(180deg, #f7f8fe 0%, #ffffff 40%); border: 1px solid rgba(224, 231, 255, 0.9); border-radius: 16px; padding: 12px; box-shadow: 0 2px 6px rgba(37, 49, 109, 0.06); cursor: grab; transition: transform 0.15s ease, box-shadow 0.15s ease, opacity 0.12s ease; }
+.cu-card { background: linear-gradient(180deg, #f7f8fe 0%, #ffffff 40%); border: 1px solid rgba(224, 231, 255, 0.9); border-radius: 16px; padding: 13px; box-shadow: 0 2px 6px rgba(37, 49, 109, 0.06); cursor: grab; min-width: 0; max-width: 100%; overflow: hidden; transition: transform 0.15s ease, box-shadow 0.15s ease, border-color 0.14s ease, opacity 0.12s ease; }
 .cu-card:hover { box-shadow: 0 6px 18px rgba(15, 23, 42, 0.12); transform: translateY(-2px); }
-.cu-card:active { cursor: grabbing; }
 .cu-card:active { cursor: grabbing; }
 .cu-card.is-dragging { opacity: 0.9; box-shadow: 0 6px 14px rgba(15, 23, 42, 0.14); transform: scale(1.01); }
 .cu-inline-spacer { flex: 1; }
 .cu-drop-slot { min-height: 76px; border-radius: 12px; background: rgba(241, 245, 249, 0.8); border: 1px dashed #cbd5e1; }
-.cu-card-top { display: flex; align-items: center; justify-content: space-between; margin-bottom: 3px; }
-.cu-priority { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 600; }
-.cu-card-menu { display: flex; gap: 6px; opacity: 1; }
-.cu-card-menu button { border: none; background: #f1f5f9; color: #475569; font-size: 11px; padding: 2px 6px; border-radius: 4px; cursor: pointer; }
-.cu-card-menu button.danger:hover { background: #fee2e2; color: #b91c1c; }
-.cu-card-title { display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 600; color: #0f172a; line-height: 1.35; margin: 0 0 12px; min-width: 0; }
-.cu-card-title-text { min-width: 0; overflow: hidden; }
+.cu-card-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; min-width: 0; }
+.cu-card-top-meta { display: inline-flex; align-items: center; gap: 7px; min-width: 0; flex-wrap: wrap; }
+.cu-priority { display: inline-flex; align-items: center; gap: 4px; font-size: 11.5px; font-weight: 650; white-space: nowrap; }
+.cu-card-menu { display: inline-flex; align-items: center; gap: 4px; flex-shrink: 0; }
+.cu-card-menu button,
+.cu-card-icon-btn { display: inline-grid; place-items: center; width: 26px; height: 26px; border: 1px solid transparent; background: #f1f5f9; color: #475569; padding: 0; border-radius: 7px; cursor: pointer; transition: background 0.14s ease, color 0.14s ease, border-color 0.14s ease; }
+.cu-card-menu button:hover { background: #e2e8f0; color: #0f172a; }
+.cu-card-menu button.danger:hover { background: #fee2e2; color: #b91c1c; border-color: #fecaca; }
+.cu-card-title { display: block; font-size: 13.5px; font-weight: 650; color: #0f172a; line-height: 1.4; margin: 0 0 10px; min-width: 0; overflow-wrap: anywhere; word-break: break-word; }
+.cu-card-title-text { display: block; min-width: 0; }
 .cu-card-title.done .cu-card-title-text { text-decoration: line-through; text-decoration-thickness: 1.5px; color: #64748b; }
-.cu-card-title.done .cu-task-code { opacity: 0.6; }
 .cu-list-task-line { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .cu-list-task-title { min-width: 0; overflow: hidden; }
 .cu-row-done .cu-list-task-title { text-decoration: line-through; text-decoration-thickness: 1.5px; opacity: 0.65; }
 .cu-row-done .cu-task-code { opacity: 0.6; }
-.cu-task-code { display: inline-flex; align-items: center; justify-content: center; height: 22px; padding: 0 8px; line-height: 1; vertical-align: middle; flex-shrink: 0; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; font-weight: 600; color: #475569; background: #f1f5f9; border-radius: 4px; }
-.cu-tags { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
-.cu-tag { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; font-weight: 600; padding: 3px 9px; border-radius: 6px; }
-.cu-due-pill { font-weight: 700; }
+.cu-task-code { display: inline-flex; align-items: center; justify-content: center; height: 20px; padding: 0 7px; line-height: 1; flex-shrink: 0; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 10.5px; font-weight: 650; color: #475569; background: #f1f5f9; border: 1px solid #e2e8f0; border-radius: 5px; }
+.cu-tags { display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 10px; }
+.cu-tag { display: inline-flex; align-items: center; gap: 4px; font-size: 11.5px; font-weight: 600; padding: 3px 8px; border-radius: 6px; max-width: 100%; }
+.cu-due-pill { font-weight: 650; }
 .cu-time-pill { display: inline-flex; align-items: center; gap: 4px; font-weight: 600; background: #EEF1F8; color: #434CE6; }
-.cu-card-footer { display: flex; align-items: center; justify-content: space-between; padding-top: 10px; margin-top: 4px; border-top: 1px solid #eef2f6; }
+.cu-card-footer { display: flex; align-items: center; justify-content: space-between; padding-top: 9px; margin-top: 2px; border-top: 1px solid #eef2f6; }
 .cu-assignee { display: flex; align-items: center; gap: 7px; }
 .cu-avatar { width: 24px; height: 24px; border-radius: 50%; color: #ffffff; font-size: 10px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; }
 .cu-owner-name { font-size: 12px; font-weight: 500; color: #475569; }

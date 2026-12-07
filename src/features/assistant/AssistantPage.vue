@@ -1,4 +1,5 @@
 <script setup>
+defineOptions({ name: 'AssistantPage' })
 import { formatTimestamp } from '../../utils/dateTime.js'
 import {computed, onMounted, ref, watch} from 'vue'
 import {useRoute, useRouter} from 'vue-router'
@@ -6,6 +7,7 @@ import Otter from '../../components/Otter.vue'
 import AskSyncyConversation from '../../components/AskSyncyConversation.vue'
 import Panel from '../../components/Panel.vue'
 import Icon from '../../components/Icon.vue'
+import AppSelect from '../../components/AppSelect.vue'
 import TaskDistributionReportBody from '../../components/TaskDistributionReportBody.vue'
 import TaskDistributionReportModal from '../../components/TaskDistributionReportModal.vue'
 import GithubDashboard from './GithubDashboard.vue'
@@ -595,11 +597,12 @@ function exportReport(format){
  <Panel title="Upload project link" subtitle="Paste a GitHub repository or Google Docs URL — it will also appear in the detailed page">
   <section class="progress-link-box" aria-label="Upload GitHub or Google Docs link">
    <form class="progress-link-form" @submit.prevent="submitUploadedLink">
-    <select v-model="linkType" aria-label="Link type">
-     <option value="auto">Auto</option>
-     <option value="github">GitHub</option>
-     <option value="docs">Google Docs</option>
-    </select>
+    <AppSelect
+     v-model="linkType"
+     aria-label="Link type"
+     compact
+     :options="[{ value: 'auto', label: 'Auto' }, { value: 'github', label: 'GitHub' }, { value: 'docs', label: 'Google Docs' }]"
+    />
     <input v-model="linkInput" type="text" placeholder="https://github.com/... or https://docs.google.com/document/d/..." aria-label="GitHub or Google Docs URL"/>
     <button type="submit" class="button primary" :disabled="linkBusy || !linkInput.trim()">
      <Icon name="Link2" :size="14"/>
@@ -630,7 +633,7 @@ function exportReport(format){
       <span class="progress-icon-box"><Icon name="GitBranch" :size="18"/></span>
       <div>
        <h3>GitHub</h3>
-       <small>{{githubStore.current.repository ? (githubStore.current.isDemoData ? 'Demo mode' : 'Connected') : (githubStore.current.uploadedLinks.length ? 'Link uploaded · Ready to sync' : 'Not linked yet')}}</small>
+       <small>{{githubStore.current.repository ? (githubStore.current.isDemoData ? 'Sample preview' : 'Connected') : (githubStore.current.uploadedLinks.length ? 'Link uploaded · Ready to sync' : 'Not linked yet')}}</small>
       </div>
      </div>
      <strong class="progress-big-pct">{{githubStore.completionPercent}}<small>%</small></strong>
@@ -650,7 +653,7 @@ function exportReport(format){
       <span class="progress-icon-box"><Icon name="FileText" :size="18"/></span>
       <div>
        <h3>Google Docs</h3>
-       <small>{{gdocsStore.current.documents.length ? (gdocsStore.current.isDemoData ? 'Demo mode' : 'Connected') : (gdocsStore.current.uploadedLinks.length ? 'Link uploaded · Connect Google to sync' : 'Not linked yet')}}</small>
+       <small>{{gdocsStore.current.documents.length ? (gdocsStore.current.isDemoData ? 'Sample preview' : 'Connected') : (gdocsStore.current.uploadedLinks.length ? 'Link uploaded · Connect Google to sync' : 'Not linked yet')}}</small>
       </div>
      </div>
      <strong class="progress-big-pct">{{gdocsStore.completionPercent}}<small>%</small></strong>
@@ -792,16 +795,14 @@ function exportReport(format){
    <template v-else>
     <div class="td-panel-source-row">
      <span class="td-source-badge">{{tdSourceMode}}</span>
-     <select
+     <AppSelect
       v-if="tdReports.length > 1"
       v-model="selectedTdReportId"
       class="td-history-select"
       aria-label="Select saved Task Distribution report version"
-     >
-      <option v-for="r in tdReports" :key="r.id" :value="r.id">
-       {{formatTimestamp(r.meta?.generatedAt)}} · {{r.meta?.approvalStatus === 'confirmed' ? 'Approved' : 'Pending'}}
-      </option>
-     </select>
+      compact
+      :options="tdReports.map((r) => ({ value: r.id, label: `${formatTimestamp(r.meta?.generatedAt)} · ${r.meta?.approvalStatus === 'confirmed' ? 'Approved' : 'Pending'}` }))"
+     />
     </div>
 
     <div class="overall-report-actions">
@@ -867,14 +868,15 @@ function exportReport(format){
           <small v-if="item.reason" class="td-review-reason">{{item.reason}}</small>
          </td>
          <td>
-          <select
+          <AppSelect
            v-model="item.owner"
+           :options="s.teamWithInvites.map((m) => ({ value: m.name, label: m.name }))"
            :disabled="latestProposalMsg?.proposal?.status === 'confirmed'"
            :aria-label="`Assignee for ${item.title}`"
+           compact
+           full-width
            @change="item.editedByUser = true"
-          >
-           <option v-for="m in s.teamWithInvites" :key="m.name" :value="m.name">{{m.name}}</option>
-          </select>
+          />
          </td>
          <td>
           <input
@@ -887,16 +889,15 @@ function exportReport(format){
           />
          </td>
          <td>
-          <select
+          <AppSelect
            v-model="item.priority"
+           :options="['High', 'Medium', 'Low']"
            :disabled="latestProposalMsg?.proposal?.status === 'confirmed'"
            :aria-label="`Priority for ${item.title}`"
+           compact
+           full-width
            @change="item.editedByUser = true"
-          >
-           <option value="High">High</option>
-           <option value="Medium">Medium</option>
-           <option value="Low">Low</option>
-          </select>
+          />
          </td>
         </tr>
        </tbody>

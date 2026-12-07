@@ -21,6 +21,10 @@ import {
 } from './githubAnalytics.js'
 import { createDemoGithubData, createDemoPushWebhookPayload } from './githubDemo.js'
 
+const STATUS_TTL_MS = 60_000
+let _statusCheckedAt = 0
+let _inFlightStatus = null
+
 function createProjectGithubState() {
   return {
     connectionStatus: 'Disconnected', // Connected | Synchronising | Synchronisation Failed | Disconnected
@@ -182,25 +186,35 @@ export const useGithubStore = defineStore('github', {
     },
 
     async checkAccountStatus(verify = false) {
+      if (!verify && _statusCheckedAt && Date.now() - _statusCheckedAt < STATUS_TTL_MS) {
+        return
+      }
+      if (_inFlightStatus && !verify) return _inFlightStatus
       this.loadingStatus = true
       this.accountError = ''
-      try {
-        const res = await fetchGithubStatus(verify)
-        this.oauthConfigured = Boolean(res.oauthConfigured)
-        this.webhookConfigured = Boolean(res.webhookConfigured)
-        this.accountConnected = Boolean(res.connected)
-        this.accountUser = res.user || null
-        if (res.revoked) {
-          this.accountError = res.error || 'GitHub authorization was revoked. Please reconnect.'
+      const run = (async () => {
+        try {
+          const res = await fetchGithubStatus(verify)
+          this.oauthConfigured = Boolean(res.oauthConfigured)
+          this.webhookConfigured = Boolean(res.webhookConfigured)
+          this.accountConnected = Boolean(res.connected)
+          this.accountUser = res.user || null
+          _statusCheckedAt = Date.now()
+          if (res.revoked) {
+            this.accountError = res.error || 'GitHub authorization was revoked. Please reconnect.'
+          }
+          if (this.accountConnected && !this.accessibleRepos.length) {
+            await this.loadAccessibleRepos()
+          }
+        } catch (err) {
+          this.accountError = err?.message || 'Could not check GitHub connection status.'
+        } finally {
+          this.loadingStatus = false
+          if (_inFlightStatus === run) _inFlightStatus = null
         }
-        if (this.accountConnected && !this.accessibleRepos.length) {
-          await this.loadAccessibleRepos()
-        }
-      } catch (err) {
-        this.accountError = err?.message || 'Could not check GitHub connection status.'
-      } finally {
-        this.loadingStatus = false
-      }
+      })()
+      _inFlightStatus = run
+      return run
     },
 
     async startOAuthConnection() {
@@ -634,6 +648,8 @@ export const useGithubStore = defineStore('github', {
       }
     },
     resetForSession() {
+      _statusCheckedAt = 0
+      _inFlightStatus = null
       this.accountConnected = false
       this.accountUser = null
       this.accountError = ''

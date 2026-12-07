@@ -1,4 +1,5 @@
 <script setup>
+defineOptions({ name: 'BudgetPage' })
 import {computed, ref} from 'vue'
 import {useProjectStore} from '../../stores/project'
 import {useAuthStore} from '../../stores/auth'
@@ -128,7 +129,7 @@ function onReceiptFile(file){
 function onReceiptChange(event){
  const file=event.target?.files?.[0]
  if(!file){receiptName.value='';receiptData.value='';return}
- if(file.size>MAX_RECEIPT_BYTES){s.notify('Receipt is too large. Please attach a file under 2 MB in this demo.');if(receiptInput.value)receiptInput.value.value='';return}
+ if(file.size>MAX_RECEIPT_BYTES){s.notify('Receipt is too large. Please attach a file under 2 MB.');if(receiptInput.value)receiptInput.value.value='';return}
  receiptName.value=file.name
  const reader=new FileReader()
  reader.onload=()=>{if(typeof reader.result==='string')receiptData.value=reader.result}
@@ -237,5 +238,5 @@ function openReceipt(expense){if(expense.receiptData)window.open(expense.receipt
  <div v-if="!logExpenses.length" class="empty-state">{{hasFilter||quickCategory?'No expenses match the current filter.':'No expenses yet. Record the first team purchase.'}}</div>
 </div>
 
-<p class="integration-note">Receipts attach to the demo in memory only; donated resource tracking will be added in the budget module.</p>
+<p class="integration-note">Receipt attachments are stored in this browser session only (not uploaded to cloud storage yet).</p>
 </div></template>

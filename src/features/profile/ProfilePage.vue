@@ -1,12 +1,15 @@
 <script setup>
+defineOptions({ name: 'ProfilePage' })
 import { useCalendarStore } from '../../stores/calendar.js'
 import { useAvailabilityStore } from '../../stores/availability.js'
 import { resetDemoDates } from '../../stores/demoDates.js'
-import { computed, reactive, ref, watch } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { Check, Moon } from 'lucide-vue-next'
 import { useAuthStore } from '../../stores/auth'
 import { useProjectStore } from '../../stores/project'
 import { useThemeStore, readStoredPreferences, writeStoredPreferences } from '../../stores/theme'
+import { useProductivityPreferencesStore } from '../../stores/productivityPreferences'
+import { WORKING_STYLES, normalizeSkills } from '../../utils/taskPlanning'
 import { isDemoMode } from '../../services/supabase'
 import AppSelect from '../../components/AppSelect.vue'
 import './profile.css'
@@ -15,7 +18,8 @@ import Icon from '../../components/Icon.vue'
 const auth = useAuthStore()
 const store = useProjectStore()
 const themeStore = useThemeStore()
-function resetSamples(){if(window.confirm('Reset the sample dates in this demo project? Other projects and user-created rows will stay unchanged.'))resetDemoDates(store,useCalendarStore(),useAvailabilityStore())}
+const prodStore = useProductivityPreferencesStore()
+function resetSamples(){if(window.confirm('Reset the sample dates in this starter project? Other projects and user-created rows will stay unchanged.'))resetDemoDates(store,useCalendarStore(),useAvailabilityStore())}
 
 const email = computed(() => auth.user?.email || '')
 const displayName = computed(() => auth.displayName || store.displayName || 'Your workspace')
@@ -84,6 +88,86 @@ const densityOptions = [
   { value: 'comfortable', label: 'Comfortable' },
   { value: 'compact', label: 'Compact' }
 ]
+
+// ===== Phase 1: Personal Productivity Preferences (persisted per user in Supabase) =====
+const sessionDurationOptions = [
+  { value: 30, label: '30 minutes' },
+  { value: 45, label: '45 minutes' },
+  { value: 60, label: '60 minutes' },
+  { value: 90, label: '90 minutes (Recommended)' },
+  { value: 120, label: '120 minutes' }
+]
+const maxDailyOptions = [
+  { value: 2, label: '2 hours / day' },
+  { value: 3, label: '3 hours / day' },
+  { value: 4, label: '4 hours / day (Balanced)' },
+  { value: 6, label: '6 hours / day' },
+  { value: 8, label: '8 hours / day' }
+]
+
+const prodDraft = reactive({
+  workingStyle: prodStore.prefs.workingStyle,
+  customBufferHours: prodStore.prefs.customBufferHours,
+  preferredWorkStart: prodStore.prefs.preferredWorkStart,
+  preferredWorkEnd: prodStore.prefs.preferredWorkEnd,
+  preferredSessionMinutes: prodStore.prefs.preferredSessionMinutes,
+  maxDailyWorkloadHours: prodStore.prefs.maxDailyWorkloadHours,
+  skillsText: (prodStore.prefs.skills || []).join(', '),
+  taskPreferences: prodStore.prefs.taskPreferences || ''
+})
+const prodFlash = ref('')
+const prodError = ref('')
+let prodFlashTimer = null
+
+function syncDraftFromProdStore() {
+  prodDraft.workingStyle = prodStore.prefs.workingStyle
+  prodDraft.customBufferHours = prodStore.prefs.customBufferHours
+  prodDraft.preferredWorkStart = prodStore.prefs.preferredWorkStart
+  prodDraft.preferredWorkEnd = prodStore.prefs.preferredWorkEnd
+  prodDraft.preferredSessionMinutes = prodStore.prefs.preferredSessionMinutes
+  prodDraft.maxDailyWorkloadHours = prodStore.prefs.maxDailyWorkloadHours
+  prodDraft.skillsText = (prodStore.prefs.skills || []).join(', ')
+  prodDraft.taskPreferences = prodStore.prefs.taskPreferences || ''
+}
+
+onMounted(async () => {
+  await prodStore.loadForUser(isDemoMode ? 'demo' : auth.user?.id)
+  syncDraftFromProdStore()
+})
+
+watch(() => auth.user?.id || null, async (uid) => {
+  await prodStore.loadForUser(isDemoMode ? 'demo' : uid)
+  syncDraftFromProdStore()
+})
+
+async function saveProductivityPreferences() {
+  prodError.value = ''
+  prodFlash.value = ''
+  if (prodDraft.preferredWorkEnd <= prodDraft.preferredWorkStart) {
+    prodError.value = 'Preferred work end time must be after start time.'
+    return
+  }
+  const result = await prodStore.saveForUser(isDemoMode ? 'demo' : auth.user?.id, {
+    workingStyle: prodDraft.workingStyle,
+    customBufferHours: Number(prodDraft.customBufferHours) || 24,
+    preferredWorkStart: prodDraft.preferredWorkStart,
+    preferredWorkEnd: prodDraft.preferredWorkEnd,
+    preferredSessionMinutes: Number(prodDraft.preferredSessionMinutes) || 90,
+    maxDailyWorkloadHours: Number(prodDraft.maxDailyWorkloadHours) || 4,
+    skills: normalizeSkills(prodDraft.skillsText),
+    taskPreferences: prodDraft.taskPreferences
+  })
+  if (!result.ok) {
+    prodError.value = result.error || 'Could not save productivity preferences.'
+    return
+  }
+  syncDraftFromProdStore()
+  prodFlash.value = result.persistedToSupabase
+    ? 'Saved to your account'
+    : (result.migrationPending ? 'Saved locally (run Phase 1 SQL migration to sync across devices)' : 'Saved for this session')
+  if (prodFlashTimer) clearTimeout(prodFlashTimer)
+  prodFlashTimer = setTimeout(() => { prodFlash.value = '' }, 3200)
+}
 
 const currentPassword = ref('')
 const newPassword = ref('')
@@ -358,6 +442,109 @@ function savePassword() {
           </button>
           <Transition name="profile-flash">
             <span v-if="savedFlash" class="profile-saved" role="status">Preferences saved</span>
+          </Transition>
+        </div>
+      </section>
+
+      <section class="profile-section" aria-labelledby="profile-productivity-heading">
+        <header class="profile-section-head">
+          <h2 id="profile-productivity-heading">Productivity preferences</h2>
+          <p>Help Syncy plan realistic personal completion targets ahead of official deadlines. Stored per account and never affects teammates’ settings.</p>
+        </header>
+
+        <div class="prod-style-grid" role="radiogroup" aria-label="Working style">
+          <button
+            v-for="style in WORKING_STYLES"
+            :key="style.id"
+            type="button"
+            role="radio"
+            class="prod-style-card"
+            :class="{ selected: prodDraft.workingStyle === style.id }"
+            :aria-checked="prodDraft.workingStyle === style.id"
+            @click="prodDraft.workingStyle = style.id"
+          >
+            <div class="prod-style-top">
+              <strong>{{ style.label }}</strong>
+              <span v-if="style.isDefault" class="prod-default-badge">Default</span>
+              <span v-else class="prod-buffer-badge">
+                {{ style.id === 'custom' ? `${prodDraft.customBufferHours}h` : `~${style.defaultBufferHours}h` }}
+              </span>
+            </div>
+            <small>{{ style.summary }}</small>
+          </button>
+        </div>
+
+        <div class="profile-fields prod-fields">
+          <div v-if="prodDraft.workingStyle === 'custom'" class="profile-field">
+            <label for="prod-custom-buffer">Custom completion buffer (hours before deadline)</label>
+            <input
+              id="prod-custom-buffer"
+              v-model.number="prodDraft.customBufferHours"
+              type="number"
+              min="1"
+              max="336"
+              step="1"
+            />
+            <small>Between 1 and 336 hours (14 days).</small>
+          </div>
+          <div class="profile-field">
+            <label for="prod-work-start">Preferred work hours start</label>
+            <input id="prod-work-start" v-model="prodDraft.preferredWorkStart" type="time" />
+          </div>
+          <div class="profile-field">
+            <label for="prod-work-end">Preferred work hours end</label>
+            <input id="prod-work-end" v-model="prodDraft.preferredWorkEnd" type="time" />
+          </div>
+          <div class="profile-field">
+            <label for="prod-session-len">Preferred working session</label>
+            <AppSelect
+              id="prod-session-len"
+              v-model="prodDraft.preferredSessionMinutes"
+              aria-label="Preferred working session"
+              :options="sessionDurationOptions"
+              fullWidth
+            />
+          </div>
+          <div class="profile-field">
+            <label for="prod-daily-cap">Max preferred daily workload</label>
+            <AppSelect
+              id="prod-daily-cap"
+              v-model="prodDraft.maxDailyWorkloadHours"
+              aria-label="Max preferred daily workload"
+              :options="maxDailyOptions"
+              fullWidth
+            />
+          </div>
+          <div class="profile-field prod-field-span">
+            <label for="prod-skills">Skills &amp; task focus (optional, comma-separated)</label>
+            <input
+              id="prod-skills"
+              v-model="prodDraft.skillsText"
+              type="text"
+              placeholder="e.g. Frontend, Research, Report writing, Data analysis"
+            />
+          </div>
+        </div>
+
+        <p class="prod-flex-note">
+          <Icon name="Sparkles" :size="14" />
+          <span>Syncy treats buffers as flexible preferences — official deadlines, task dependencies, review time, and realistic team capacity always take priority.</span>
+        </p>
+
+        <p v-if="prodError" class="profile-error" role="alert" style="margin-top: 12px;">{{ prodError }}</p>
+
+        <div class="profile-save-row">
+          <button
+            type="button"
+            class="button profile-save"
+            :disabled="prodStore.saving"
+            @click="saveProductivityPreferences"
+          >
+            <Icon name="CheckCircle2" :size="15" />
+            <span>{{ prodStore.saving ? 'Saving…' : 'Save productivity preferences' }}</span>
+          </button>
+          <Transition name="profile-flash">
+            <span v-if="prodFlash" class="profile-saved" role="status">{{ prodFlash }}</span>
           </Transition>
         </div>
       </section>

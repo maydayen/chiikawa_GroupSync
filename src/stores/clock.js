@@ -1,9 +1,9 @@
 import { shallowRef } from 'vue'
-import { preferredTimeZone, zonedParts } from '../utils/dateTime.js'
+import { preferredTimeZone, preferredWeekStart, zonedParts } from '../utils/dateTime.js'
 
-export const clock = shallowRef({instant:Date.now(),timeZone:preferredTimeZone(),...zonedParts()})
+export const clock = shallowRef({instant:Date.now(),timeZone:preferredTimeZone(),weekStartDay:preferredWeekStart(),...zonedParts()})
 export function refreshClock(instant=Date.now(),timeZone=preferredTimeZone()) {
-  clock.value={instant,timeZone,...zonedParts(instant,timeZone)}
+  clock.value={instant,timeZone,weekStartDay:preferredWeekStart(),...zonedParts(instant,timeZone)}
 }
 // One minute-aligned timer, also refreshed after sleep, focus, or preference changes.
 export function startClock({now=Date.now,schedule=setTimeout,cancel=clearTimeout,target=globalThis.window}={}) {

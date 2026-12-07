@@ -18,6 +18,10 @@ import {
 } from './gdocsAnalytics.js'
 import { createDemoGdocsData } from './gdocsDemo.js'
 
+const STATUS_TTL_MS = 60_000
+let _statusCheckedAt = 0
+let _inFlightStatus = null
+
 function createProjectDocsState() {
   return {
     connectionStatus: 'Disconnected', // Connected | Synchronising | Synchronisation Failed | Disconnected
@@ -142,22 +146,32 @@ export const useGdocsStore = defineStore('gdocs', {
       return this.byProject[projectId]
     },
 
-    async checkAccountStatus() {
+    async checkAccountStatus(force = false) {
+      if (!force && _statusCheckedAt && Date.now() - _statusCheckedAt < STATUS_TTL_MS) {
+        return
+      }
+      if (_inFlightStatus && !force) return _inFlightStatus
       this.loadingStatus = true
       this.accountError = ''
-      try {
-        const res = await fetchGoogleStatus()
-        this.oauthConfigured = Boolean(res.oauthConfigured)
-        this.accountConnected = Boolean(res.connected)
-        this.accountUser = res.user || null
-        if (this.accountConnected && !this.accessibleFiles.length) {
-          await this.loadAccessibleFiles()
+      const run = (async () => {
+        try {
+          const res = await fetchGoogleStatus()
+          this.oauthConfigured = Boolean(res.oauthConfigured)
+          this.accountConnected = Boolean(res.connected)
+          this.accountUser = res.user || null
+          _statusCheckedAt = Date.now()
+          if (this.accountConnected && !this.accessibleFiles.length) {
+            await this.loadAccessibleFiles()
+          }
+        } catch (err) {
+          this.accountError = err?.message || 'Could not check Google connection status.'
+        } finally {
+          this.loadingStatus = false
+          if (_inFlightStatus === run) _inFlightStatus = null
         }
-      } catch (err) {
-        this.accountError = err?.message || 'Could not check Google connection status.'
-      } finally {
-        this.loadingStatus = false
-      }
+      })()
+      _inFlightStatus = run
+      return run
     },
 
     async startOAuthConnection() {
@@ -510,6 +524,8 @@ export const useGdocsStore = defineStore('gdocs', {
       }
     },
     resetForSession() {
+      _statusCheckedAt = 0
+      _inFlightStatus = null
       this.accountConnected = false
       this.accountUser = null
       this.accountError = ''

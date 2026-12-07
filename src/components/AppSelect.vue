@@ -23,19 +23,29 @@ const selectedLabel = computed(() =>
 const open = ref(false)
 const triggerEl = ref(null)
 const menuEl = ref(null)
+const teleportTarget = ref('body')
 const pos = ref({ top: 0, left: 0, width: 0, maxHeight: 260 })
 const highlighted = ref(-1)
+
+function resolveTeleportTarget() {
+  const openDialog = triggerEl.value?.closest?.('dialog[open]')
+  teleportTarget.value = openDialog || 'body'
+}
 
 function updatePosition() {
   if (!triggerEl.value) return
   const rect = triggerEl.value.getBoundingClientRect()
-  const width = Math.max(Math.round(rect.width), 150)
+  const width = Math.max(Math.round(rect.width), 148)
   const spaceBelow = window.innerHeight - rect.bottom - 12
   const spaceAbove = rect.top - 12
-  const maxHeight = Math.min(280, Math.max(spaceBelow, Math.min(spaceAbove, 280), 180))
   const openUp = spaceBelow < 200 && spaceAbove > spaceBelow
+  const available = openUp ? spaceAbove : spaceBelow
+  const maxHeight = Math.max(120, Math.min(280, available))
+  const menuHeight = menuEl.value ? Math.min(menuEl.value.scrollHeight + 12, maxHeight) : Math.min(normalized.value.length * 36 + 14, maxHeight)
   pos.value = {
-    top: openUp ? Math.max(8, rect.top - maxHeight - 6) : Math.min(rect.bottom + 5, window.innerHeight - maxHeight - 8),
+    top: openUp
+      ? Math.max(8, rect.top - menuHeight - 6)
+      : Math.min(rect.bottom + 5, Math.max(8, window.innerHeight - menuHeight - 8)),
     left: Math.max(8, Math.min(rect.left, window.innerWidth - width - 8)),
     width,
     maxHeight
@@ -44,6 +54,7 @@ function updatePosition() {
 
 function openMenu() {
   if (props.disabled || open.value) return
+  resolveTeleportTarget()
   updatePosition()
   open.value = true
   highlighted.value = normalized.value.findIndex(o => o.value === props.modelValue)
@@ -119,12 +130,13 @@ onBeforeUnmount(() => { document.removeEventListener('pointerdown', onPointerDow
       <ChevronDown class="as-chevron" :class="{ rotated: open }" :size="14" :stroke-width="2" aria-hidden="true" />
     </button>
 
-    <Teleport to="body">
+    <Teleport :to="teleportTarget">
       <Transition name="as-menu">
         <div
           v-if="open"
           ref="menuEl"
           class="as-menu"
+          :class="{ compact }"
           role="listbox"
           :aria-label="ariaLabel || label || 'Options'"
           :style="{ top: pos.top + 'px', left: pos.left + 'px', width: pos.width + 'px', maxHeight: pos.maxHeight + 'px' }"
@@ -171,31 +183,31 @@ onBeforeUnmount(() => { document.removeEventListener('pointerdown', onPointerDow
   justify-content: space-between;
   gap: 8px;
   width: 100%;
-  min-height: 38px;
-  padding: 8px 12px;
-  border: 1px solid #d9dff0;
+  min-height: 36px;
+  padding: 7px 11px;
+  border: 1px solid var(--theme-border, #d9dff0);
   border-radius: 10px;
-  background: #fff;
-  color: #172650;
+  background: var(--theme-surface-card, #fff);
+  color: var(--theme-ink, #172650);
   font: inherit;
-  font-size: 13.5px;
+  font-size: 13px;
   font-weight: 600;
-  line-height: 1.2;
+  line-height: 1.25;
   cursor: pointer;
   text-align: left;
   transition: border-color 150ms ease, box-shadow 150ms ease, background 150ms ease;
 }
 .as-trigger:hover:not(:disabled) {
-  border-color: #b9c4ec;
+  border-color: var(--theme-border-strong, #b9c4ec);
 }
 .as-trigger.open {
-  border-color: #8f82ee;
-  box-shadow: 0 0 0 3px rgba(143, 130, 238, 0.16);
+  border-color: var(--theme-accent, #8f82ee);
+  box-shadow: 0 0 0 3px var(--theme-focus-ring, rgba(143, 130, 238, 0.16));
 }
 .as-trigger:focus-visible {
   outline: none;
-  border-color: #8f82ee;
-  box-shadow: 0 0 0 3px rgba(143, 130, 238, 0.2);
+  border-color: var(--theme-accent, #8f82ee);
+  box-shadow: 0 0 0 3px var(--theme-focus-ring, rgba(143, 130, 238, 0.2));
 }
 .as-trigger:disabled {
   opacity: 0.55;
@@ -223,7 +235,7 @@ onBeforeUnmount(() => { document.removeEventListener('pointerdown', onPointerDow
 }
 .as-menu {
   position: fixed;
-  z-index: 90;
+  z-index: 160;
   overflow-y: auto;
   overscroll-behavior: contain;
   background: #fff;
@@ -276,7 +288,7 @@ onBeforeUnmount(() => { document.removeEventListener('pointerdown', onPointerDow
   flex-shrink: 0;
   color: #5462c8;
 }
-.app-select.compact .as-menu .as-option {
+.as-menu.compact .as-option {
   padding: 6px 9px;
   font-size: 12.5px;
 }

@@ -1,4 +1,5 @@
 import { rangeToDb, rangeFromDb } from '../utils/dateTime.js'
+import { encodeTaskLinkNote, extractTaskLinkNote, isTaskWorkBlockNote } from '../utils/taskCalendarSync.js'
 // Bridges the UI's friendly labels and the Supabase schema's enums/fields.
 
 export const STATUS_TO_DB = {
@@ -56,24 +57,96 @@ export function initialsForEmail(email) {
 }
 
 // UI task (owner is a member name) -> DB row (assignee_id uuid)
-export function taskToDb(task, memberIdByName) {
-  return {
+// `due_date` remains the authoritative official deadline. Optional Phase 1
+// adaptive planning fields are included only when present on the task object
+// (and `options.includePlanning !== false`) for backwards compatibility with
+// pre-migration databases and existing unit tests.
+export function taskToDb(task, memberIdByName, options = {}) {
+  const membersList = Array.isArray(options) ? options : (Array.isArray(options?.members) ? options.members : [])
+  const includePlanning = Array.isArray(options) ? true : options?.includePlanning !== false
+  const ownerRaw = String(task.owner || '').trim()
+  const isExplicitUnassigned = task.owner !== undefined && (!ownerRaw || ownerRaw.toLowerCase() === 'unassigned')
+  let assigneeId = null
+  if (!isExplicitUnassigned) {
+    // Resolve from owner name/email first if owner changed, or use authoritative assigneeId when consistent.
+    assigneeId = (ownerRaw ? memberIdByName?.[ownerRaw] : null) || null
+    if (!assigneeId && ownerRaw && membersList.length) {
+      const key = ownerRaw.toLowerCase()
+      const match = membersList.find((m) =>
+        (m?.id && String(m.id) === ownerRaw) ||
+        (m?.email && m.email.toLowerCase() === key) ||
+        (m?.name && m.name.toLowerCase() === key)
+      )
+      if (match?.id) assigneeId = match.id
+    }
+    if (!assigneeId && task.assigneeId) {
+      const idStr = String(task.assigneeId).trim()
+      if (idStr) {
+        const matchedMember = membersList.find((m) => m?.id && String(m.id) === idStr)
+        // Trust assigneeId when owner wasn't provided, or when member matches owner (or membersList wasn't passed)
+        if (!ownerRaw || !membersList.length || (matchedMember && matchedMember.name?.toLowerCase() === ownerRaw.toLowerCase())) {
+          assigneeId = idStr
+        }
+      }
+    }
+  }
+  const row = {
     title: String(task.title || '').trim(),
-    assignee_id: memberIdByName?.[task.owner] || null,
+    assignee_id: assigneeId,
     due_date: task.due || null,
     status: statusToDb(task.status),
     priority: priorityToDb(task.priority)
   }
+
+  if (!includePlanning) return row
+
+  if (task.targetDate !== undefined) {
+    row.ai_target_date = task.targetDate || null
+  }
+  if (task.revisedTargetDate !== undefined) {
+    row.revised_target_date = task.revisedTargetDate || null
+  }
+  if (task.estimatedHours !== undefined) {
+    const val = Number(task.estimatedHours)
+    row.estimated_effort_hours = Number.isFinite(val) && val > 0 ? Math.round(val * 100) / 100 : null
+  }
+  if (task.remainingHours !== undefined) {
+    const val = Number(task.remainingHours)
+    row.remaining_effort_hours = Number.isFinite(val) && val >= 0 ? Math.round(val * 100) / 100 : null
+  }
+  if (task.completedAt !== undefined) {
+    row.completed_at = task.completedAt || null
+  }
+  if (task.dependsOnTaskIds !== undefined) {
+    row.depends_on_task_ids = Array.isArray(task.dependsOnTaskIds)
+      ? task.dependsOnTaskIds.map((id) => String(id)).filter(Boolean)
+      : []
+  }
+  if (task.planningHistory !== undefined) {
+    row.planning_history = Array.isArray(task.planningHistory) ? task.planningHistory : []
+  }
+
+  return row
 }
 
 export function taskFromDb(row, memberById) {
   const member = row.assignee_id ? memberById?.[row.assignee_id] : null
+  const est = row.estimated_effort_hours != null ? Number(row.estimated_effort_hours) : null
+  const rem = row.remaining_effort_hours != null ? Number(row.remaining_effort_hours) : null
   return {
     id: row.id,
     project: row.project_id,
     title: row.title,
     owner: member?.name || 'Unassigned',
+    assigneeId: row.assignee_id || '',
     due: row.due_date || '',
+    targetDate: row.ai_target_date || '',
+    revisedTargetDate: row.revised_target_date || '',
+    estimatedHours: Number.isFinite(est) && est > 0 ? est : null,
+    remainingHours: Number.isFinite(rem) && rem >= 0 ? rem : null,
+    completedAt: row.completed_at || null,
+    dependsOnTaskIds: Array.isArray(row.depends_on_task_ids) ? row.depends_on_task_ids : [],
+    planningHistory: Array.isArray(row.planning_history) ? row.planning_history : [],
     status: statusFromDb(row.status),
     priority: priorityFromDb(row.priority)
   }
@@ -124,25 +197,39 @@ export const EVENT_KIND_FROM_DB = {
 }
 
 export function eventToDb(event) {
+  const sourceTaskId = String(event.sourceTaskId || event.derivedFromTaskId || '').trim()
+  const effectiveKind = sourceTaskId && (event.kind === 'personal' || event.kind === 'focus' || !event.kind)
+    ? 'team-tasks'
+    : event.kind
   return {
     title: String(event.title || '').trim(),
     ...rangeToDb(event),
-    kind: EVENT_KIND_TO_DB[event.kind] || 'team',
+    kind: EVENT_KIND_TO_DB[effectiveKind] || 'team',
     location: event.location || '',
-    note: event.note || '',
+    note: sourceTaskId ? encodeTaskLinkNote(event.note || '', sourceTaskId) : (event.note || ''),
     color: event.color || ''
   }
 }
 
 export function eventFromDb(row) {
+  const extracted = extractTaskLinkNote(row.note || '')
+  const sourceTaskId = String(row.source_task_id || extracted.sourceTaskId || '').trim()
+  let kind = EVENT_KIND_FROM_DB[row.kind] || row.kind || 'team'
+  // Linked task events and AI-generated work blocks always belong to 'team-tasks',
+  // never defaulting into the currently authenticated user's personal calendar.
+  if (sourceTaskId || (kind === 'personal' && isTaskWorkBlockNote(extracted.note))) {
+    kind = 'team-tasks'
+  }
   return {
     id: row.id,
     project: row.project_id,
     title: row.title,
     ...rangeFromDb(row),
-    kind: EVENT_KIND_FROM_DB[row.kind] || row.kind || 'team',
+    kind,
     location: row.location,
-    note: row.note,
-    color: row.color || ''
+    note: extracted.note,
+    color: row.color || '',
+    ...(sourceTaskId ? { sourceTaskId } : {}),
+    ...(row.created_by ? { createdById: row.created_by } : {})
   }
 }
