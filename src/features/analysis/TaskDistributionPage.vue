@@ -8,6 +8,7 @@ import { useCalendarStore } from '../../stores/calendar'
 import { useGithubStore } from '../../stores/github'
 import { useGdocsStore } from '../../stores/gdocs'
 import { taskCodeFor } from '../../stores/githubAnalytics'
+import { unlockAnalysisRoute } from '../../stores/analysisRouteLock'
 import { analyzeDocumentForTasks, refineTasksInConversation } from '../../services/ilmuService'
 import { effortHours, planTaskEvents } from '../../stores/planner.js'
 import { suggestMissingAllocations, memberWorkloadSummary, dailyTimeBlocks, hasValidAllocation, prettyTime, clashesWithEvents } from '../../stores/allocation.js'
@@ -239,6 +240,7 @@ function backToProgress() {
 }
 
 async function saveToProject() {
+  unlockAnalysisRoute()
   await s.applyDistributedTasksToProject()
   s.setOverviewStage('dashboard')
   if (s.project) s.project.onboarded = true

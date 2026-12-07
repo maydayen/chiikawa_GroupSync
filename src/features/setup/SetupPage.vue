@@ -4,6 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { useProjectStore } from '../../stores/project'
 import { useAuthStore } from '../../stores/auth'
 import { normalizeEmail } from '../../stores/supabaseMaps'
+import { lockAnalysisRoute, unlockAnalysisRoute } from '../../stores/analysisRouteLock'
 import { detectProjectMetadata } from '../../services/ilmuService'
 import { inferProjectMetadataFallback } from './setupMetadata'
 import Icon from '../../components/Icon.vue'
@@ -385,7 +386,11 @@ async function continueToAnalysis() {
         content: docContent,
         teamSize: teamSize.value,
         assignedMembers: assignedWorkspaceMembers.value,
-        enterSpace: true
+        // create mode lands on the AI task-distribution review screen:
+        // enterSpace=false keeps the stage at 'analysis' so TaskDistributionPage
+        // mounts in "AI-distributed tasks" review mode with the doc + team
+        // roster already loaded (analysis auto-runs on mount).
+        enterSpace: false
       })
       if (!ok) {
         error.value = 'Add a document first: drop a file or paste your brief above.'
@@ -417,7 +422,24 @@ async function continueToAnalysis() {
       s.notify(`Saved setup for "${resolvedName}".`)
       invitedMembers.value = []
     }
-    router.push('/dashboard')
+    // Both create and edit/assign-team modes land on the AI task-distribution
+    // review screen; "Save to overview" there transitions to the dashboard
+    // when the user confirms.
+    // Re-assert the stage: addProject()'s selectProject/loadProjects chain
+    // defaults a new shared project's stage to 'dashboard', and that async
+    // work can settle after saveContributionSetup ran — keep 'analysis' so
+    // guards/watchers don't bounce /distribution back to /dashboard.
+    s.setOverviewStage('analysis')
+    lockAnalysisRoute(2000)
+    console.log('[SetupDebug] Enter project space -> /distribution?stage=analysis', {
+      mode: mode.value,
+      selected: s.selected,
+      stage: s.overviewStage,
+      docBytes: docContent.length,
+      fileAttached: Boolean(fileName.value)
+    })
+    await router.replace('/distribution?stage=analysis')
+    console.log('[SetupDebug] navigation settled at', router.currentRoute.value.fullPath)
   } finally {
     saving.value = false
   }
@@ -430,6 +452,7 @@ function goBack() {
 function skipSetup() {
   // Skip keeps the project empty (0 tasks, 0 expenses, 0 events, RM 0) and
   // unlocks every workspace tab immediately.
+  unlockAnalysisRoute()
   s.setOverviewStage('dashboard')
   if (s.project && !s.project.onboarded) s.project.onboarded = true
   s.notify('Setup skipped. You can add tasks, events, and expenses anytime — or return via "Edit document & team".')

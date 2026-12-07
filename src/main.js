@@ -59,6 +59,14 @@ if (isDemoMode) {
 // Shared workspaces need a signed-in user; demo mode falls back to the
 // tab-scoped demo session flag and the onboarding redirect guard.
 router.beforeEach(async (to) => {
+  console.log('[SetupDebug] beforeEach', router.currentRoute.value.fullPath, '->', to.fullPath)
+  // While the create-project navigation lock is active, any automatic redirect
+  // away from the analyzer is bounced back (Skip setup / Save to overview
+  // unlock it explicitly before navigating elsewhere).
+  if (isAnalysisRouteLocked() && to.path !== '/distribution' && to.path !== '/login') {
+    console.log('[SetupDebug] blocked redirect during analysis lock:', to.fullPath)
+    return { path: '/distribution', query: { stage: 'analysis' } }
+  }
   if (to.meta.public) return true
   if (isDemoMode) {
     if (!hasDemoSession()) return { path: '/login' }
@@ -82,10 +90,16 @@ router.beforeEach(async (to) => {
 // for a project that is already planned: send planned projects to their
 // dashboard. Entering /setup via "New project" does not change the selected
 // project, so it never triggers this watcher and the form always shows.
+// The 'analysis' stage is NOT redirected: the create-project flow selects the
+// new project (which fires this watcher) and then navigates straight to
+// /distribution?stage=analysis — the watcher must not bounce that to /dashboard.
+import { lockAnalysisRoute, isAnalysisRouteLocked } from './stores/analysisRouteLock.js'
 watch(() => useProjectStore(pinia).selected, (id) => {
   const store = useProjectStore(pinia)
   if (router.currentRoute.value.path !== '/setup') return
-  if ((store.overviewStages[id] || (store.project?.onboarded ? 'dashboard' : 'setup')) !== 'setup') {
+  const stage = store.overviewStages[id] || (store.project?.onboarded ? 'dashboard' : 'setup')
+  if (stage !== 'setup' && stage !== 'analysis') {
+    console.log('[SetupDebug] selected-watcher redirect -> /dashboard', { id, stage, from: router.currentRoute.value.fullPath })
     router.replace('/dashboard')
   }
 })
