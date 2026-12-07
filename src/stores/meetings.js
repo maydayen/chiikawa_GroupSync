@@ -1,6 +1,6 @@
 import { rangeToDb, rangeFromDb, eventInstants, preferredTimeZone, moveEvent } from '../utils/dateTime.js'
 import { defineStore } from 'pinia'
-import { supabase, isDemoMode } from '../services/supabase.js'
+import { supabase, isDemoMode, writeWithColumnFallback } from '../services/supabase.js'
 import { useAuthStore } from './auth.js'
 
 export const useMeetingsStore = defineStore('meetings', {
@@ -69,11 +69,18 @@ export const useMeetingsStore = defineStore('meetings', {
         }
         return meeting
       }
-      const { data, error } = await supabase
-        .from('meetings')
-        .insert({ project_id: project, title, ...rangeToDb({date,start,end}), status: 'proposed', proposed_by: auth.user?.id })
-        .select('*')
-        .single()
+      // Strip columns missing from the live schema (e.g. end_date before
+      // migration-date-time.sql is applied) and retry so proposals still save.
+      const result = await writeWithColumnFallback(
+        (payload) => supabase
+          .from('meetings')
+          .insert({ project_id: project, title, ...payload, status: 'proposed', proposed_by: auth.user?.id })
+          .select('*')
+          .single(),
+        rangeToDb({ date, start, end })
+      )
+      const data = result.data
+      const error = result.error
       if (data) {
         const meeting = meetingFromDb(data)
         this.meetings.push(meeting)
@@ -148,9 +155,13 @@ export const useMeetingsStore = defineStore('meetings', {
       if (!meeting) return
       const updated = { ...moveEvent(meeting, date, start), status: 'proposed' }
       if (!isDemoMode) {
-        const { data, error } = await supabase.from('meetings')
-          .update({ ...rangeToDb(updated), status: 'proposed' })
-          .eq('id', meetingId).eq('project_id', meeting.project).select('*').single()
+        const result = await writeWithColumnFallback(
+          (payload) => supabase.from('meetings')
+            .update(payload)
+            .eq('id', meetingId).eq('project_id', meeting.project).select('*').single(),
+          { ...rangeToDb(updated), status: 'proposed' }
+        )
+        const { data, error } = result
         if (error) throw error
         if (!data) throw new Error('Meeting could not be saved.')
         Object.assign(updated, meetingFromDb(data))

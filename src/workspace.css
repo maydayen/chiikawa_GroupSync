@@ -622,12 +622,12 @@ body:has(.workspace-shell){background:#f4f5f7}
 .attendees-header strong{font-size:.8125rem;color:#283e4d}
 .attendees-badge{font-size:.65rem;font-weight:600;color:#4c74aa;background:#eaf0f8;border-radius:999px;padding:3px 10px}
 .attendees-chips,.attendees-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:12px}
-.event-dialog .attendee-chip{display:flex;flex-direction:row;align-items:center;justify-content:space-between;width:100%;background:#fff;border:1px solid #c7d2fe;border-radius:12px;padding:8px 12px;margin:0;cursor:pointer;transition:border-color .15s ease,opacity .15s ease,background .15s ease;box-shadow:0 1px 2px rgba(37,49,109,0.05)}
-.attendee-chip .attendee-left{display:flex;flex-direction:row;align-items:center;gap:10px;min-width:0}
+.event-dialog .attendee-chip{display:flex;flex-direction:row;align-items:center;justify-content:space-between;gap:8px;width:100%;min-width:0;overflow:hidden;background:#fff;border:1px solid #c7d2fe;border-radius:12px;padding:8px 10px;margin:0;cursor:pointer;transition:border-color .15s ease,opacity .15s ease,background .15s ease;box-shadow:0 1px 2px rgba(37,49,109,0.05)}
+.attendee-chip .attendee-left{display:flex;flex-direction:row;align-items:center;gap:8px;flex:1 1 0;min-width:0}
 .attendee-chip .avatar{width:28px;height:28px;border-radius:50%;display:grid;place-items:center;color:#fff;font-size:.6rem;font-weight:700;flex-shrink:0}
-.attendee-chip .attendee-name{font-size:13px;font-weight:500;color:#283e4d;white-space:nowrap}
-.event-dialog .attendee-right{display:flex;align-items:center;gap:8px;flex-shrink:0}
-.rsvp-status{font-size:.75rem;font-style:normal;font-weight:600;white-space:nowrap}
+.attendee-chip .attendee-name{font-size:13px;font-weight:500;color:#283e4d;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.event-dialog .attendee-right{display:flex;align-items:center;gap:8px;flex-shrink:0;min-width:0;white-space:nowrap}
+.rsvp-status{font-size:.75rem;font-style:normal;font-weight:600;white-space:nowrap;flex-shrink:0}
 .rsvp-decline-btn{border:1px solid rgba(203,213,225,0.8);background:#fff;color:#64748b;font-size:12px;padding:4px 10px;border-radius:8px;cursor:pointer;transition:all .15s ease;flex-shrink:0}
 .rsvp-decline-btn:hover{color:#b91c1c;border-color:#fecaca;background:#fef2f2}
 .attendee-remove{border:none;background:transparent;color:#94a3b8;font-size:14px;cursor:pointer;padding:0 2px;line-height:1}

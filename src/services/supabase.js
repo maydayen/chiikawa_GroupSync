@@ -29,3 +29,49 @@ export const supabase = isDemoMode
         flowType: 'pkce'
       }
     })
+
+// PostgREST rejects payloads containing columns missing from the live table
+// with PGRST204 ("Could not find the '...' column of ... in the schema cache").
+// This happens when a migration (e.g. end_date/starts_at/ends_at on
+// availability/calendar_events) hasn't been applied to the database yet.
+// writeWithColumnFallback runs the write, and if PostgREST names an unknown
+// column, strips that key and retries — so saves succeed on older schemas
+// instead of surfacing a schema-cache error.
+export function isUnknownColumnError(err) {
+  if (!err) return false
+  const message = String(err.message || err.details || err.hint || '')
+  return /PGRST204/i.test(message) || /could not find the '.*' column/i.test(message)
+}
+
+function unknownColumnName(err) {
+  const message = String(err?.message || err?.details || '')
+  const match = /could not find the '([^']+)' column/i.exec(message) || /'([^']+)' .* column/i.exec(message)
+  return match ? match[1] : null
+}
+
+export async function writeWithColumnFallback(runWrite, payload, maxRetries = 6) {
+  let current = payload
+  for (let attempt = 0; attempt <= maxRetries; attempt++) {
+    const result = await runWrite(current)
+    if (!result.error || !isUnknownColumnError(result.error)) return result
+    const column = unknownColumnName(result.error)
+    const isMissing = Array.isArray(current)
+      ? current.some(row => row && column in row)
+      : column in (current || {})
+    if (!column || !isMissing) {
+      // Column name couldn't be parsed or isn't in the payload — nothing left to strip
+      return result
+    }
+    if (Array.isArray(current)) {
+      current = current.map(row => {
+        if (!row || !(column in row)) return row
+        const { [column]: _removed, ...rest } = row
+        return rest
+      })
+    } else {
+      const { [column]: _removed, ...rest } = current
+      current = rest
+    }
+  }
+  return { error: { message: 'Too many unknown columns rejected while saving.' } }
+}

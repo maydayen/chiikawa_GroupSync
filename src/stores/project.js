@@ -1352,6 +1352,11 @@ export const useProjectStore = defineStore('project', {
     },
 
     // ===== Tasks =====
+    // All task mutations are optimistic: local state is written synchronously
+    // (and the promise resolves immediately) so the UI never waits on the
+    // network. Supabase syncs in the background; a failure reverts local state
+    // and surfaces an error toast. No refetch — the optimistic state already
+    // matches what the save produced.
     async addTask(task) {
       const normalizedStatus = task.status || 'To do'
       const estimatedHours = parseEffortHours(task.estimatedHours ?? task.effort, null)
@@ -1379,40 +1384,50 @@ export const useProjectStore = defineStore('project', {
           } : {}))
       }
 
+      const local = { ...enriched, id: Date.now(), project: this.selected }
+      this.tasks.push(local)
       if (isDemoMode) {
-        this.tasks.push({ ...enriched, id: Date.now(), project: this.selected })
         this.notify('Task added to the project.')
-        return
+        return local
       }
+      this.notify('Task added to the shared project.')
       let { data, error } = await supabase
         .from('tasks')
-        .insert({ project_id: this.selected, ...taskToDb(enriched, this.memberByName) })
+        .insert({ project_id: this.selected, ...taskToDb(enriched, this.memberByName, { members: this.members }) })
         .select('*')
         .single()
       if (error && isMissingColumnError(error)) {
         const retry = await supabase
           .from('tasks')
-          .insert({ project_id: this.selected, ...taskToDb(enriched, this.memberByName, { includePlanning: false }) })
+          .insert({ project_id: this.selected, ...taskToDb(enriched, this.memberByName, { includePlanning: false, members: this.members }) })
           .select('*')
           .single()
         data = retry.data
         error = retry.error
       }
-      if (error) { this.notify(dbError('add the task')); return }
-      this.tasks.push({
+      if (error) {
+        this.tasks = this.tasks.filter((t) => t !== local)
+        this.notify(dbError('add the task'))
+        return null
+      }
+      // Swap the placeholder for the DB row while preserving Phase 1 planning metadata
+      const idx = this.tasks.indexOf(local)
+      const hydrated = {
         ...taskFromDb(data, this.memberById),
         ...(enriched.targetDate && !data.ai_target_date ? { targetDate: enriched.targetDate } : {}),
         ...(enriched.revisedTargetDate && !data.revised_target_date ? { revisedTargetDate: enriched.revisedTargetDate } : {}),
         ...(enriched.estimatedHours != null && data.estimated_effort_hours == null ? { estimatedHours: enriched.estimatedHours } : {}),
         ...(enriched.remainingHours != null && data.remaining_effort_hours == null ? { remainingHours: enriched.remainingHours } : {}),
         ...(enriched.planningHistory?.length && !Array.isArray(data.planning_history) ? { planningHistory: enriched.planningHistory } : {})
-      })
+      }
+      if (idx > -1) this.tasks[idx] = hydrated
       this.invalidateProjectCache(this.selected)
-      this.notify('Task added to the shared project.')
+      return idx > -1 ? this.tasks[idx] : hydrated
     },
 
     async updateTask(id, updates) {
       const target = this.tasks.find((t) => t.id === id)
+      const previous = target ? { ...target } : null
       const patch = { ...updates }
       if (patch.status === 'Done' && target?.status !== 'Done' && patch.completedAt === undefined) {
         patch.completedAt = new Date().toISOString()
@@ -1423,22 +1438,30 @@ export const useProjectStore = defineStore('project', {
         patch.completedAt = null
       }
       if (target) Object.assign(target, patch)
-      if (isDemoMode) { this.notify('Task updated.'); return }
-      const merged = { ...target, ...patch }
+      if (isDemoMode) { this.notify('Task updated.'); return true }
+      this.notify('Task updated for everyone.')
+      const merged = { ...(target || {}), ...patch }
       let { error } = await supabase
         .from('tasks')
-        .update(taskToDb(merged, this.memberByName))
+        .update(taskToDb(merged, this.memberByName, { members: this.members }))
         .eq('id', id)
       if (error && isMissingColumnError(error)) {
         const retry = await supabase
           .from('tasks')
-          .update(taskToDb(merged, this.memberByName, { includePlanning: false }))
+          .update(taskToDb(merged, this.memberByName, { includePlanning: false, members: this.members }))
           .eq('id', id)
         error = retry.error
       }
-      if (error) { this.notify(dbError('update the task')); return }
+      if (error) {
+        if (previous) {
+          const idx = this.tasks.findIndex((t) => t.id === id)
+          if (idx > -1) this.tasks[idx] = previous
+        }
+        this.notify(dbError('update the task'))
+        return false
+      }
       this.invalidateProjectCache(this.selected)
-      this.notify('Task updated for everyone.')
+      return true
     },
 
     // Updates a task's revised target date while strictly preserving the
@@ -1636,11 +1659,18 @@ export const useProjectStore = defineStore('project', {
 
     async deleteTask(id) {
       const index = this.tasks.findIndex((t) => t.id === id)
+      const removed = index > -1 ? this.tasks[index] : null
       if (index > -1) this.tasks.splice(index, 1)
-      if (isDemoMode) { this.notify('Task removed.'); return }
+      if (isDemoMode) { this.notify('Task removed.'); return true }
+      this.notify('Task removed for everyone.')
       const { error } = await supabase.from('tasks').delete().eq('id', id)
-      if (!error) this.invalidateProjectCache(this.selected)
-      this.notify(error ? dbError('remove the task') : 'Task removed for everyone.')
+      if (error) {
+        if (removed) this.tasks.splice(Math.min(index, this.tasks.length), 0, removed)
+        this.notify(dbError('remove the task'))
+        return false
+      }
+      this.invalidateProjectCache(this.selected)
+      return true
     },
 
     // ===== Expenses =====
@@ -3590,11 +3620,11 @@ export const useProjectStore = defineStore('project', {
         }
         if (mapped.length) {
           let { error } = await supabase.from('tasks').insert(
-            mapped.map((t) => ({ project_id: this.selected, ...taskToDb(t, this.memberByName) }))
+            mapped.map((t) => ({ project_id: this.selected, ...taskToDb(t, this.memberByName, { members: this.members }) }))
           )
           if (error && isMissingColumnError(error)) {
             const retry = await supabase.from('tasks').insert(
-              mapped.map((t) => ({ project_id: this.selected, ...taskToDb(t, this.memberByName, { includePlanning: false }) }))
+              mapped.map((t) => ({ project_id: this.selected, ...taskToDb(t, this.memberByName, { includePlanning: false, members: this.members }) }))
             )
             error = retry.error
           }

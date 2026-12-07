@@ -2191,6 +2191,29 @@
   color: var(--ov-neutral-text);
 }
 
+/* Owner/attendee circular avatar on agenda rows — matches the MY TEAM
+   sidebar avatar style (slate fill, white bold initials, tooltip) */
+.overview-page .agenda-owner-badge {
+  width: 22px;
+  height: 22px;
+  min-width: 22px;
+  padding: 0;
+  border-radius: 9999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 10px;
+  font-weight: 700;
+  color: #ffffff;
+  flex-shrink: 0;
+  letter-spacing: 0.02em;
+  box-shadow: 0 1px 3px rgba(15, 30, 55, 0.18);
+}
+.overview-page .agenda-owner-badge.team {
+  background: #475569;
+  color: #ffffff;
+}
+
 .overview-page .overview-agenda-item small.agenda-location {
   display: block;
   font-size: 11px;

@@ -36,21 +36,50 @@ const myRows = computed(() => availability.mine(project.selected, myId.value)
   .slice()
   .sort((a, b) => a.date.localeCompare(b.date) || a.start.localeCompare(b.start)))
 
+// Date inputs may arrive as DD/MM/YYYY; normalize strictly to YYYY-MM-DD.
+function normalizeDateInput(value) {
+  const raw = String(value || '').trim()
+  if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) return raw
+  const m = /^(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{4})$/.exec(raw)
+  if (m) {
+    const key = `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`
+    if (/^\d{4}-\d{2}-\d{2}$/.test(key)) return key
+  }
+  return ''
+}
+// Times become consistent HH:mm 24-hour strings ('9' / '9:5' -> '09:05').
+function normalizeTimeInput(value) {
+  const m = /^(\d{1,2}):(\d{1,2})/.exec(String(value || '').trim())
+  if (!m) return ''
+  const h = Number(m[1]), min = Number(m[2])
+  if (h > 23 || min > 59) return ''
+  return `${String(h).padStart(2, '0')}:${String(min).padStart(2, '0')}`
+}
+
 async function saveAvailability() {
-  if (availEnd.value <= availStart.value) {
+  const date = normalizeDateInput(availDate.value) || project.today
+  const start = normalizeTimeInput(availStart.value)
+  const end = normalizeTimeInput(availEnd.value)
+  if (!date) { project.notify('Choose a valid date (DD/MM/YYYY or YYYY-MM-DD).'); return }
+  if (!start || !end || end <= start) {
     project.notify('The end time must be after the start time.')
     return
   }
-  await availability.save({
-    id: null,
-    project: project.selected,
-    userId: myId.value,
-    date: availDate.value,
-    start: availStart.value,
-    end: availEnd.value,
-    kind: availKind.value,
-    note: availNote.value.trim()
-  })
+  try {
+    await availability.save({
+      id: null,
+      project: project.selected,
+      userId: myId.value,
+      date,
+      start,
+      end,
+      kind: availKind.value,
+      note: availNote.value.trim()
+    })
+  } catch (e) {
+    project.notify('Could not save availability: ' + (e?.message || 'database error.'))
+    return
+  }
   availNote.value = ''
   project.notify(availKind.value === 'busy' ? 'Busy time saved.' : 'Available time saved.')
   emit('availability-changed')
@@ -125,9 +154,9 @@ async function extractSchedule() {
     })
     extractedEvents.value = (result.events || []).map((e) => ({
       title: String(e.title || 'Class'),
-      date: /^\d{4}-\d{2}-\d{2}$/.test(e.date) ? e.date : props.selected,
-      start: /^\d{2}:\d{2}$/.test(e.start) ? e.start : '09:00',
-      end: /^\d{2}:\d{2}$/.test(e.end) ? e.end : '10:00',
+      date: normalizeDateInput(e.date) || props.selected,
+      start: normalizeTimeInput(e.start) || '09:00',
+      end: normalizeTimeInput(e.end) || '10:00',
       kind: ['busy', 'team', 'personal', 'deadline'].includes(e.kind) ? e.kind : 'busy'
     }))
     checkedEvents.value = extractedEvents.value.map((_, i) => i)
@@ -142,10 +171,18 @@ async function extractSchedule() {
 
 async function importExtracted() {
   const chosen = extractedEvents.value.filter((_, i) => checkedEvents.value.includes(i))
+  let saved = 0
   for (const event of chosen) {
-    await calendar.save({ id: null, project: project.selected, location: '', note: 'Imported from timetable', ...event })
+    try {
+      await calendar.save({ id: null, project: project.selected, location: '', note: 'Imported from timetable', ...event })
+      saved++
+    } catch (e) {
+      console.error('Failed to import timetable event:', e)
+      project.notify(`Could not save "${event.title}": ${e?.message || 'database error.'}`)
+    }
   }
-  project.notify(`Added ${chosen.length} events to the calendar.`)
+  if (!saved) return
+  project.notify(`Added ${saved} event${saved === 1 ? '' : 's'} to the calendar.`)
   emit('availability-changed')
   extractedEvents.value = []
   checkedEvents.value = []
@@ -170,7 +207,11 @@ async function proposeMeeting() {
     project.notify('Give the meeting a title.')
     return
   }
-  if (propEnd.value <= propStart.value) {
+  const date = normalizeDateInput(propDate.value)
+  const start = normalizeTimeInput(propStart.value)
+  const end = normalizeTimeInput(propEnd.value)
+  if (!date) { project.notify('Choose a valid date (DD/MM/YYYY or YYYY-MM-DD).'); return }
+  if (!start || !end || end <= start) {
     project.notify('The end time must be after the start time.')
     return
   }
@@ -178,14 +219,16 @@ async function proposeMeeting() {
   const meeting = await meetings.propose({
     project: project.selected,
     title: propTitle.value.trim(),
-    date: propDate.value,
-    start: propStart.value,
-    end: propEnd.value
+    date,
+    start,
+    end
   })
   proposing.value = false
   if (meeting) {
     propTitle.value = ''
     project.notify(`Proposed "${meeting.title}" for ${meeting.date}. Members can now respond.`)
+  } else {
+    project.notify('Could not save the meeting proposal. Please try again.')
   }
 }
 

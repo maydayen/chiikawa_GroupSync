@@ -1,7 +1,7 @@
 import { demoDay } from './demoDates.js'
 import { rangeToDb, rangeFromDb, eventInstants, preferredTimeZone } from '../utils/dateTime.js'
 import { defineStore } from 'pinia'
-import { supabase, isDemoMode } from '../services/supabase.js'
+import { supabase, isDemoMode, writeWithColumnFallback } from '../services/supabase.js'
 import { useAuthStore } from './auth.js'
 
 // Demo-mode seed: shows the feature without Supabase.
@@ -57,7 +57,7 @@ export const useAvailabilityStore = defineStore('availability', {
         const index = this.rows.findIndex((r) => r.id === row.id)
         if (index >= 0) this.rows[index] = { ...row }
         else this.rows.push({ ...row, id: crypto.randomUUID() })
-        return
+        return true
       }
       const payload = {
         project_id: row.project,
@@ -66,14 +66,31 @@ export const useAvailabilityStore = defineStore('availability', {
         kind: row.kind,
         note: row.note || ''
       }
-      if (row.id && !String(row.id).startsWith('demo-')) {
-        await supabase.from('availability').update(payload).eq('id', row.id)
-      } else {
-        const { data, error } = await supabase.from('availability').insert(payload).select('*').single()
-        if (data) {
-          this.rows = this.rows.filter((r) => r !== row)
-          this.rows.push(rowFromDb(data))
+      try {
+        if (row.id && !String(row.id).startsWith('demo-')) {
+          const result = await writeWithColumnFallback(
+            (payload) => supabase.from('availability').update(payload).eq('id', row.id),
+            payload
+          )
+          if (result.error) throw result.error
+          return true
+        } else {
+          // Strip columns missing from the live schema (e.g. end_date before
+          // migration-date-time.sql is applied) and retry so saves still land.
+          const result = await writeWithColumnFallback(
+            (payload) => supabase.from('availability').insert(payload).select('*').single(),
+            payload
+          )
+          if (result.error) throw result.error
+          if (result.data) {
+            this.rows = this.rows.filter((r) => r !== row)
+            this.rows.push(rowFromDb(result.data))
+          }
+          return true
         }
+      } catch (cause) {
+        console.error('Failed to save availability entry:', cause)
+        throw cause
       }
     },
     async remove(id) {

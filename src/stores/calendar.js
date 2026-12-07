@@ -2,7 +2,7 @@ import { eventInstants, preferredTimeZone } from '../utils/dateTime.js'
 import { persistCalendarEvent } from '../services/calendarPersistence.js'
 import { demoDay } from './demoDates.js'
 import { defineStore } from 'pinia'
-import { supabase, isDemoMode } from '../services/supabase.js'
+import { supabase, isDemoMode, writeWithColumnFallback } from '../services/supabase.js'
 import { eventToDb, eventFromDb } from './supabaseMaps.js'
 import { planTaskEvents } from './planner.js'
 
@@ -278,7 +278,13 @@ export const useCalendarStore=defineStore('calendar',{
 
     const rows=freshEvents.map(e=>({project_id:planned.project,...eventToDb(e)}))
     if(rows.length){
-      const{data}=await supabase.from('calendar_events').insert(rows).select('*')
+      // Strip any columns missing from the live schema (e.g. end_date before
+      // migration-date-time.sql is applied) so bulk AI-block inserts still land.
+      const result=await writeWithColumnFallback(
+        (payload)=>supabase.from('calendar_events').insert(payload).select('*'),
+        rows
+      )
+      const data=result.data
       if(data){
         // Replace the local placeholder ids with the database ids so later
         // edits and deletes target real rows.

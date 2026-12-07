@@ -60,10 +60,22 @@ export function initialsForEmail(email) {
 // adaptive planning fields are included only when present on the task object
 // (and `options.includePlanning !== false`) for backwards compatibility with
 // pre-migration databases and existing unit tests.
-export function taskToDb(task, memberIdByName, { includePlanning = true } = {}) {
+export function taskToDb(task, memberIdByName, options = {}) {
+  const membersList = Array.isArray(options) ? options : (Array.isArray(options?.members) ? options.members : [])
+  const includePlanning = Array.isArray(options) ? true : options?.includePlanning !== false
+  let assigneeId = memberIdByName?.[task.owner] || null
+  if (!assigneeId && task.owner && membersList.length) {
+    const key = String(task.owner).trim().toLowerCase()
+    const match = membersList.find((m) =>
+      (m?.id && String(m.id) === String(task.owner)) ||
+      (m?.email && m.email.toLowerCase() === key) ||
+      (m?.name && m.name.toLowerCase() === key)
+    )
+    if (match?.id) assigneeId = match.id
+  }
   const row = {
     title: String(task.title || '').trim(),
-    assignee_id: memberIdByName?.[task.owner] || null,
+    assignee_id: assigneeId,
     due_date: task.due || null,
     status: statusToDb(task.status),
     priority: priorityToDb(task.priority)

@@ -690,11 +690,12 @@ function hydrateTimeSlot(task) {
     const m = allocated.match(/(\d{2}:\d{2})\s*-\s*(\d{2}:\d{2})/)
     if (m) return { start: m[1], end: m[2] }
   }
-  return { start: '09:00', end: '11:00' }
+  return { start: TASK_DEFAULT_START, end: TASK_DEFAULT_END }
 }
 
 function openTaskEditModal(task) {
   closeStatusMenu()
+  statusPillMenuOpen.value = false
   detailTask.value = task
   const slot = hydrateTimeSlot(task)
   editDraft.value = {
@@ -715,6 +716,46 @@ function setTaskStatus(task, status) {
   task.status = status
   closeStatusMenu()
 }
+
+/* ===== Interactive status pill in the Create/Edit Task modal header ===== */
+const statusPillMenuOpen = ref(false)
+const statusPillRef = ref(null)
+function toggleStatusPillMenu() {
+  statusPillMenuOpen.value = !statusPillMenuOpen.value
+}
+function closeStatusPillMenu() {
+  statusPillMenuOpen.value = false
+}
+function chooseModalStatus(status) {
+  if (isCreatingInModal.value) createStatus.value = status
+  else if (detailTask.value) detailTask.value.status = status
+  statusPillMenuOpen.value = false
+}
+const modalStatusValue = computed(() =>
+  isCreatingInModal.value ? createStatus.value : (detailTask.value?.status || 'To do')
+)
+const modalStatusMeta = computed(() =>
+  STATUS_OPTIONS.find((o) => o.value === modalStatusValue.value) || STATUS_OPTIONS[0]
+)
+function onGlobalStatusPillPointerDown(e) {
+  if (!statusPillMenuOpen.value) return
+  if (statusPillRef.value?.contains(e.target)) return
+  closeStatusPillMenu()
+}
+function onGlobalStatusPillKeydown(e) {
+  if (e.key === 'Escape') {
+    if (statusPillMenuOpen.value) closeStatusPillMenu()
+    else if (detailTask.value && !isCreatingInModal.value && !isEditingInModal.value) closeDetail()
+  }
+}
+onMounted(() => {
+  document.addEventListener('pointerdown', onGlobalStatusPillPointerDown)
+  document.addEventListener('keydown', onGlobalStatusPillKeydown)
+})
+onUnmounted(() => {
+  document.removeEventListener('pointerdown', onGlobalStatusPillPointerDown)
+  document.removeEventListener('keydown', onGlobalStatusPillKeydown)
+})
 function onGlobalPointerDown(e) {
   if (statusMenuTaskId.value === null) return
   const menuEl = statusMenuRefs.value[statusMenuTaskId.value]
@@ -736,6 +777,26 @@ onUnmounted(() => {
   document.removeEventListener('keydown', onGlobalKeydown)
 })
 const dragOverCol = ref(null)
+
+// Date inputs may arrive as DD/MM/YYYY (or D/M/YYYY) or already-ISO; normalize
+// strictly to YYYY-MM-DD so calendar grids always get a valid date key.
+function normalizeDateInput(value){
+  const raw = String(value || '').trim()
+  if (!raw) return ''
+  if (isDateOnly(raw)) return raw
+  const m = /^(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{4})$/.exec(raw)
+  if (m) {
+    const key = `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`
+    if (isDateOnly(key)) return key
+  }
+  return ''
+}
+const TASK_DEFAULT_START = '09:00'
+const TASK_DEFAULT_END = '10:00'
+function normalizeSlotTime(value, fallback) {
+  const raw = String(value || '').trim()
+  return /^([01]\d|2[0-3]):[0-5]\d$/.test(raw) ? raw : fallback
+}
 
 // Create mode for the centered Task Form modal (replaces inline column creators)
 const isCreatingInModal = ref(false)
@@ -902,24 +963,31 @@ function parseTags(raw) {
 
 function onDragStart(task) {
   draggedTaskId.value = task.id
+  // Only an actual drag (movement over a column) suppresses the click that
+  // fires after dragend — stationary press-and-release must still open details.
+  didDrag = false
 }
 
 function onDragEnd() {
   draggedTaskId.value = null
   dragOverCol.value = null
-  // Swallow the synthetic click that fires after a drag so it doesn't
+  // Swallow the synthetic click that fires after a real drag so it doesn't
   // open the task detail modal for a card that was just reordered.
-  suppressCardClickUntil = Date.now() + 250
+  if (didDrag) suppressCardClickUntil = Date.now() + 250
+  didDrag = false
 }
 
+let didDrag = false
 let suppressCardClickUntil = 0
-function openDetailIfNotDragging(task) {
+// Open the task detail modal from a card/list-row click (drag-aware).
+function openTaskDetail(task) {
   if (Date.now() < suppressCardClickUntil) return
   openDetail(task)
 }
 
 function onDragEnterColumn(colId) {
   if (draggedTaskId.value !== null) {
+    didDrag = true
     dragOverCol.value = colId
   }
 }
@@ -960,7 +1028,7 @@ function snapshotBaseline() {
   editBaseline.value = { ...editDraft.value }
 }
 function requestCloseForm() {
-  if (hasUnsavedChanges.value) {
+  if ((isCreatingInModal.value || isEditingInModal.value) && hasUnsavedChanges.value) {
     showCloseConfirm.value = true
     return
   }
@@ -987,19 +1055,57 @@ function discardFormChanges() {
 function keepEditing() {
   showCloseConfirm.value = false
 }
-async function saveAndClose() {
-  if (isCreatingInModal.value) {
-    await submitCreateTask()
-    if (!detailTask.value) return // saved & closed (or conflict blocked)
-  } else if (isEditingInModal.value) {
-    await saveModalEdit()
-    if (isEditingInModal.value) return // conflict blocked the save
+// Unified handler for BOTH Save buttons (banner + footer) — optimistic.
+// Validation happens first, then the store's local write (synchronous) updates
+// the board, the modal closes immediately, and Supabase syncs in the
+// background. The store shows the toast and reverts + toasts on a DB error.
+async function saveAndCloseTask() {
+  // Validate before touching any state
+  if (isCreatingInModal.value && !editDraft.value.title.trim()) return
+  if (isEditingInModal.value) {
+    if (!editDraft.value.title.trim()) return
+    const task = detailFromId()
+    if (!task) return
+    // Slot-conflict check is synchronous — surface it without closing
+    const clash = slotConflict(editDraft.value.due, editDraft.value.slotStart, editDraft.value.slotEnd, task.id)
+    if (clash) {
+      slotWarning.value = {
+        message: `Time slot is full: ${editDraft.value.slotStart} – ${editDraft.value.slotEnd} on ${editDraft.value.due} already has "${clash.title}" scheduled. Please choose another time slot.`,
+        suggestions: suggestOpenSlots(editDraft.value.due, task.id)
+      }
+      return
+    }
   }
+
+  // Fire the store action: its synchronous local write updates the board and
+  // shows the toast before any await. Background network work continues.
+  let savePromise
+  if (isCreatingInModal.value) savePromise = submitCreateTask()
+  else if (isEditingInModal.value) savePromise = saveModalEdit()
+  else return
+
+  // Reset the dirty/guard state and close both modal layers right away —
+  // no awaiting the network.
   showCloseConfirm.value = false
+  editBaseline.value = null
+  slotWarning.value = null
+  isEditingInModal.value = false
+  isCreatingInModal.value = false
+  detailTask.value = null
+
+  // Background sync errors (calendar event save, etc.) surface via toast
+  // without reopening the modal or reloading the board.
+  try {
+    await savePromise
+  } catch (cause) {
+    console.error('Task background sync failed:', cause)
+    s.notify('Saved locally, but the background sync failed: ' + (cause?.message || 'unknown error'))
+  }
 }
 
 function openCreateTask(statusId = 'To do') {
   closeStatusMenu()
+  statusPillMenuOpen.value = false
   closeDetail()
   isEditingInModal.value = false
   isCreatingInModal.value = true
@@ -1011,8 +1117,8 @@ function openCreateTask(statusId = 'To do') {
     due: s.today || '2026-12-04',
     priority: 'Medium',
     tags: '',
-    slotStart: '09:00',
-    slotEnd: '11:00'
+    slotStart: TASK_DEFAULT_START,
+    slotEnd: TASK_DEFAULT_END
   }
   slotWarning.value = null
   showCloseConfirm.value = false
@@ -1042,12 +1148,17 @@ async function submitCreateTask() {
   }
 
   const parsedTags = parseTags(draft.tags)
+  const dueDate = normalizeDateInput(draft.due) || normalizeDateInput(s.today) || s.today
+  const slotStart = normalizeSlotTime(draft.slotStart, TASK_DEFAULT_START)
+  const slotEnd = normalizeSlotTime(draft.slotEnd, TASK_DEFAULT_END)
   await s.addTask({
     title: trimmedTitle,
     owner: draft.owner,
-    due: draft.due || s.today || '2026-12-04',
+    due: dueDate,
     priority: draft.priority,
     status: createStatus.value,
+    startTime: slotStart,
+    endTime: slotEnd,
     ...(parsedTags.length ? { tags: parsedTags } : {})
   })
 
@@ -1058,16 +1169,13 @@ async function submitCreateTask() {
       id: `team-task-${created.id}`,
       project: s.selected,
       title: trimmedTitle,
-      date: draft.due || s.today,
-      start: draft.slotStart,
-      end: draft.slotEnd,
+      date: dueDate,
+      start: slotStart,
+      end: slotEnd,
       kind: 'team-tasks'
     })
   }
-  isCreatingInModal.value = false
-  detailTask.value = null
-  slotWarning.value = null
-  editBaseline.value = null
+  // Guard reset + modal close are handled synchronously in saveAndCloseTask()
 }
 
 // Read-only task detail modal, opened by single-clicking a board card or list row
@@ -1149,11 +1257,17 @@ async function saveModalEdit() {
   }
 
   const parsedTags = parseTags(draft.tags)
+  const dueDate = normalizeDateInput(draft.due) || task.due || s.today
+  const slotStart = normalizeSlotTime(draft.slotStart, TASK_DEFAULT_START)
+  const slotEnd = normalizeSlotTime(draft.slotEnd, TASK_DEFAULT_END)
   await s.updateTask(task.id, {
     title: trimmedTitle,
     owner: draft.owner,
-    due: draft.due,
+    due: dueDate,
     priority: draft.priority,
+    status: modalStatusValue.value,
+    startTime: slotStart,
+    endTime: slotEnd,
     ...(parsedTags.length ? { tags: parsedTags } : {})
   })
 
@@ -1163,9 +1277,11 @@ async function saveModalEdit() {
   if (ev) {
     await calendar.save({
       ...ev,
-      date: draft.due,
-      start: draft.slotStart,
-      end: draft.slotEnd,
+      title: trimmedTitle,
+      owner: draft.owner,
+      date: dueDate,
+      start: slotStart,
+      end: slotEnd,
       project: ev.project || s.selected
     })
   } else {
@@ -1174,19 +1290,17 @@ async function saveModalEdit() {
       id: `team-task-${task.id}`,
       project: s.selected,
       title: trimmedTitle,
-      date: draft.due,
-      start: draft.slotStart,
-      end: draft.slotEnd,
+      owner: draft.owner,
+      date: dueDate,
+      start: slotStart,
+      end: slotEnd,
       kind: 'team-tasks'
     })
   }
 
-  // Refresh the detail view with the saved task, back to read-only mode
-  detailTask.value = task
+  // Note: state guard reset + modal close happen synchronously in
+  // saveAndCloseTask() before this background sync completes.
   slotWarning.value = null
-  isEditingInModal.value = false
-  editBaseline.value = null
-  showCloseConfirm.value = false
 }
 
 const distOwnerOptions = computed(() =>
@@ -1696,7 +1810,7 @@ function deleteTaskById(id) {
               draggable="true"
               @dragstart="onDragStart(t)"
               @dragend="onDragEnd"
-              @click="openDetailIfNotDragging(t)"
+              @click="openTaskDetail(t)"
             >
               <div class="cu-card-top">
                 <div class="cu-card-top-meta">
@@ -1807,7 +1921,7 @@ function deleteTaskById(id) {
             </tr>
           </thead>
           <tbody>
-            <tr v-for="t in activeListTasks" :key="t.id" class="cu-list-row" :class="[statusPillClass(t.status), { 'is-menu-open': statusMenuTaskId === t.id }]" @click="openDetail(t)" style="cursor: pointer;">
+            <tr v-for="t in activeListTasks" :key="t.id" class="cu-list-row" :class="[statusPillClass(t.status), { 'is-menu-open': statusMenuTaskId === t.id }]" @click="openTaskDetail(t)" style="cursor: pointer;">
               <td @click.stop>
                 <strong class="cu-list-task-line">
                   <span class="cu-task-code">{{ getTaskCode(t) }}</span>
@@ -1899,7 +2013,7 @@ function deleteTaskById(id) {
                 </button>
               </td>
             </tr>
-            <tr v-for="t in (showCompletedGroup ? doneListTasks : [])" :key="'done-'+t.id" class="cu-list-row cu-row-done" :class="[statusPillClass(t.status), { 'is-menu-open': statusMenuTaskId === t.id }]" @click="openDetail(t)" style="cursor: pointer;">
+            <tr v-for="t in (showCompletedGroup ? doneListTasks : [])" :key="'done-'+t.id" class="cu-list-row cu-row-done" :class="[statusPillClass(t.status), { 'is-menu-open': statusMenuTaskId === t.id }]" @click="openTaskDetail(t)" style="cursor: pointer;">
               <td @click.stop>
                 <strong class="cu-list-task-line cu-row-done">
                   <span class="cu-task-code">{{ getTaskCode(t) }}</span>
@@ -1997,7 +2111,40 @@ function deleteTaskById(id) {
               <div class="task-detail-heading">
                 <span v-if="isCreatingInModal" class="task-detail-mode-tag">NEW TASK</span>
                 <span v-else class="cu-task-code">{{ getTaskCode(detailTask) }}</span>
-                <span v-if="isCreatingInModal || isEditingInModal" class="cu-status-pill" :class="statusPillClass(isCreatingInModal ? createStatus : detailTask.status)">{{ statusLabel(isCreatingInModal ? createStatus : detailTask.status) }}</span>
+                <div v-if="isCreatingInModal || isEditingInModal" ref="statusPillRef" class="modal-status-dd" :class="{ open: statusPillMenuOpen }">
+                  <button
+                    type="button"
+                    class="cu-status-pill status-pill-clickable modal-status-trigger"
+                    :class="statusPillClass(modalStatusValue)"
+                    aria-haspopup="listbox"
+                    :aria-expanded="statusPillMenuOpen"
+                    aria-label="Change task status"
+                    @click.stop="toggleStatusPillMenu"
+                  >
+                    <i class="status-menu-dot" :style="{ background: modalStatusMeta.dot }" aria-hidden="true"></i>
+                    {{ modalStatusMeta.label }}
+                    <Icon name="ChevronDown" :size="12" class="status-pill-chevron" />
+                  </button>
+                  <div v-if="statusPillMenuOpen" class="status-menu modal-status-menu" role="listbox" aria-label="Task status options">
+                    <button
+                      v-for="opt in STATUS_OPTIONS"
+                      :key="opt.value"
+                      type="button"
+                      role="option"
+                      class="status-menu-item"
+                      :class="{ selected: modalStatusValue === opt.value }"
+                      :aria-selected="modalStatusValue === opt.value"
+                      @click.stop="chooseModalStatus(opt.value)"
+                    >
+                      <span class="status-menu-item-main">
+                        <i class="status-menu-dot" :style="{ background: opt.dot }" aria-hidden="true"></i>
+                        {{ opt.label }}
+                      </span>
+                      <Icon v-if="modalStatusValue === opt.value" name="Check" :size="13" class="status-menu-check" />
+                    </button>
+                  </div>
+                </div>
+                <span v-if="!isCreatingInModal && !isEditingInModal" class="cu-status-pill" :class="statusPillClass(detailTask.status)">{{ statusLabel(detailTask.status) }}</span>
                 <span v-if="!isCreatingInModal && !isEditingInModal" class="cu-priority" :style="{ color: priorityColor(detailTask.priority) }">
                   <i class="cu-priority-dot" :style="{ background: priorityColor(detailTask.priority) }" aria-hidden="true"></i>
                   {{ detailTask.priority }} priority
@@ -2359,7 +2506,7 @@ function deleteTaskById(id) {
               <div class="close-confirm-actions">
                 <button type="button" class="cu-row-btn danger" @click="discardFormChanges">Discard</button>
                 <button type="button" class="button secondary" @click="keepEditing">Keep editing</button>
-                <button type="button" class="button primary new-task-cta" @click="saveAndClose">
+                <button type="button" class="button primary new-task-cta" @click.stop="saveAndCloseTask()">
                   Save
                 </button>
               </div>
@@ -2369,7 +2516,7 @@ function deleteTaskById(id) {
               <template v-if="isCreatingInModal">
                 <span class="task-detail-spacer"></span>
                 <button type="button" class="button secondary" @click="cancelCreateTask">Cancel</button>
-                <button type="button" class="button primary new-task-cta" @click="submitCreateTask">
+                <button type="button" class="button primary new-task-cta" @click="saveAndCloseTask">
                   Create task
                 </button>
               </template>
@@ -2386,7 +2533,7 @@ function deleteTaskById(id) {
                 <button type="button" class="cu-row-btn danger" @click="requestDeleteTask(detailFromId() || detailTask)">Delete</button>
                 <span class="task-detail-spacer"></span>
                 <button type="button" class="button secondary" @click="cancelModalEdit">Cancel</button>
-                <button type="button" class="button primary new-task-cta" @click="saveModalEdit">
+                <button type="button" class="button primary new-task-cta" @click.stop="saveAndCloseTask()">
                   Save
                 </button>
               </template>
@@ -2600,8 +2747,8 @@ function deleteTaskById(id) {
 .cu-col-add { border: none; background: transparent; font-size: 18px; color: #64748b; cursor: pointer; line-height: 1; }
 .cu-col-add:hover { color: #0f172a; }
 .cu-cards { display: flex; flex-direction: column; gap: 10px; }
-.cu-card { background: linear-gradient(180deg, #f7f8fe 0%, #ffffff 40%); border: 1px solid rgba(224, 231, 255, 0.9); border-radius: 14px; padding: 13px; box-shadow: 0 2px 6px rgba(37, 49, 109, 0.06); cursor: grab; min-width: 0; max-width: 100%; overflow: hidden; transition: transform 0.14s ease, box-shadow 0.14s ease, border-color 0.14s ease, opacity 0.12s ease; }
-.cu-card:hover { box-shadow: 0 4px 12px rgba(15, 23, 42, 0.08); transform: translateY(-1px); }
+.cu-card { background: linear-gradient(180deg, #f7f8fe 0%, #ffffff 40%); border: 1px solid rgba(224, 231, 255, 0.9); border-radius: 16px; padding: 13px; box-shadow: 0 2px 6px rgba(37, 49, 109, 0.06); cursor: grab; min-width: 0; max-width: 100%; overflow: hidden; transition: transform 0.15s ease, box-shadow 0.15s ease, border-color 0.14s ease, opacity 0.12s ease; }
+.cu-card:hover { box-shadow: 0 6px 18px rgba(15, 23, 42, 0.12); transform: translateY(-2px); }
 .cu-card:active { cursor: grabbing; }
 .cu-card.is-dragging { opacity: 0.9; box-shadow: 0 6px 14px rgba(15, 23, 42, 0.14); transform: scale(1.01); }
 .cu-inline-spacer { flex: 1; }
@@ -2659,8 +2806,8 @@ function deleteTaskById(id) {
 @media (max-width: 760px) { .cu-github-manual-row { grid-template-columns: 1fr; } }
 
 /* ===== Task detail modal (read-only, opened by single-click) ===== */
-.task-detail-overlay { position: fixed; inset: 0; background: rgba(15, 23, 42, 0.45); backdrop-filter: blur(2px); z-index: 200; display: grid; place-items: center; padding: 20px; }
-.task-detail-modal { width: 100%; max-width: 640px; background: #ffffff; border: 1px solid #e2e8f0; border-radius: 20px; box-shadow: 0 24px 64px rgba(15, 23, 42, 0.18); display: flex; flex-direction: column; max-height: calc(100dvh - 40px); overflow: visible; }
+.task-detail-overlay { position: fixed; inset: 0; background: rgba(15, 23, 42, 0.45); backdrop-filter: blur(2px); z-index: 300; display: grid; place-items: center; padding: 20px; }
+.task-detail-modal { width: 100%; max-width: 560px; background: #ffffff; border: 1px solid #e2e8f0; border-radius: 20px; box-shadow: 0 24px 64px rgba(15, 23, 42, 0.18); display: flex; flex-direction: column; max-height: calc(100dvh - 40px); overflow: visible; }
 .task-detail-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 28px 32px 0; position: relative; }
 .task-detail-close { position: relative; z-index: 10; cursor: pointer; }
 .task-detail-heading { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; min-width: 0; }
@@ -2709,6 +2856,15 @@ function deleteTaskById(id) {
 .task-detail-edit .cu-inline-control { width: 100%; height: 36px; padding: 0 12px; border-radius: 10px; border: 1px solid #e2e8f0; background: #ffffff; font-size: 13px; color: #334155; outline: none; }
 .task-detail-title-input { margin-bottom: 2px; }
 .task-detail-mode-tag { display: inline-flex; align-items: center; font-size: 11px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: #4338ca; background: #eef2ff; border: 1px solid #c7d2fe; border-radius: 999px; padding: 3px 10px; }
+
+/* ===== Interactive status pill in the Create/Edit modal header ===== */
+.modal-status-dd { position: relative; display: inline-flex; }
+.modal-status-trigger { cursor: pointer; gap: 6px; transition: filter 0.15s ease, box-shadow 0.15s ease; }
+.modal-status-trigger:hover { filter: brightness(0.96); }
+.modal-status-trigger .status-pill-chevron { opacity: 0.7; transition: transform 0.18s ease; }
+.modal-status-dd.open .modal-status-trigger { box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.18); }
+.modal-status-dd.open .modal-status-trigger .status-pill-chevron { transform: rotate(180deg); opacity: 1; }
+.modal-status-menu { position: absolute; top: calc(100% + 6px); left: 0; z-index: 210; }
 
 /* ===== Time slot picker & conflict warning (Edit Task modal) ===== */
 .task-detail-timeslot { display: flex; align-items: center; gap: 6px; }
