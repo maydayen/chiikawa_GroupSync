@@ -3135,6 +3135,228 @@ html[data-workspace-theme="midnight-aurora"] select option {
   color: var(--dm-todo-ink);
 }
 
+.workspace-shell[data-theme="midnight-aurora"] .cu-session-line,
+.workspace-shell[data-theme="midnight-aurora"] .cu-list-session {
+  color: var(--dm-text-secondary);
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .cu-session-line svg,
+.workspace-shell[data-theme="midnight-aurora"] .cu-list-session svg {
+  color: var(--dm-accent-text);
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .cu-card-status-select {
+  background: var(--dm-card-subtle);
+  border-color: var(--dm-border-subtle);
+  color: var(--dm-text-secondary);
+}
+
+.workspace-shell[data-theme="midnight-aurora"] .cu-card-status-select:hover {
+  border-color: var(--dm-border-strong);
+  color: var(--dm-text);
+}
+
+/* Teleported Task Detail Modal (Midnight Aurora) */
+html[data-workspace-theme="midnight-aurora"] .task-detail-modal {
+  background: #171D30;
+  border-color: rgba(132, 156, 236, 0.28);
+  color: #F1F4FC;
+  box-shadow: 0 24px 64px rgba(3, 6, 14, 0.72), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+
+html[data-workspace-theme="midnight-aurora"] .task-detail-header {
+  border-bottom-color: rgba(146, 174, 232, 0.16);
+}
+
+html[data-workspace-theme="midnight-aurora"] .task-detail-title {
+  color: #F1F4FC;
+}
+
+html[data-workspace-theme="midnight-aurora"] .task-detail-notes,
+html[data-workspace-theme="midnight-aurora"] .task-detail-schedule-sub {
+  color: #B8C5DC;
+}
+
+html[data-workspace-theme="midnight-aurora"] .task-detail-notes.muted {
+  color: #7E8FA8;
+}
+
+html[data-workspace-theme="midnight-aurora"] .task-detail-section-label,
+html[data-workspace-theme="midnight-aurora"] .task-detail-meta-item dt,
+html[data-workspace-theme="midnight-aurora"] .task-detail-schedule-row dt {
+  color: #96A6C2;
+}
+
+html[data-workspace-theme="midnight-aurora"] .task-detail-meta-item dd,
+html[data-workspace-theme="midnight-aurora"] .task-detail-schedule-row dd {
+  color: #F1F4FC;
+}
+
+html[data-workspace-theme="midnight-aurora"] .task-detail-schedule-card {
+  background: #131929;
+  border-color: rgba(146, 174, 232, 0.20);
+}
+
+html[data-workspace-theme="midnight-aurora"] .task-detail-schedule-row + .task-detail-schedule-row {
+  border-top-color: rgba(146, 174, 232, 0.14);
+}
+
+html[data-workspace-theme="midnight-aurora"] .task-session-chip {
+  background: rgba(127, 167, 240, 0.16);
+  border-color: rgba(127, 167, 240, 0.30);
+  color: #C9DCFF;
+}
+
+html[data-workspace-theme="midnight-aurora"] .task-session-chip svg {
+  color: #92DDEB;
+}
+
+html[data-workspace-theme="midnight-aurora"] .task-effort-pill {
+  background: #222C40;
+  border-color: rgba(146, 174, 232, 0.24);
+  color: #D2DCF0;
+}
+
+html[data-workspace-theme="midnight-aurora"] .task-detail-footer {
+  background: #131929;
+  border-top-color: rgba(146, 174, 232, 0.16);
+}
+
+html[data-workspace-theme="midnight-aurora"] .task-detail-modal .cu-task-code {
+  background: #222C40;
+  color: #96A6C2;
+}
+
+html[data-workspace-theme="midnight-aurora"] .task-detail-modal .cu-status-pill.pill-done {
+  background: #1B362A;
+  color: #8BE0B2;
+}
+
+html[data-workspace-theme="midnight-aurora"] .task-detail-modal .cu-status-pill.pill-review {
+  background: #2D2646;
+  color: #D4BFFA;
+}
+
+html[data-workspace-theme="midnight-aurora"] .task-detail-modal .cu-status-pill.pill-progress {
+  background: #1B2C4A;
+  color: #9EC5FF;
+}
+
+html[data-workspace-theme="midnight-aurora"] .task-detail-modal .cu-status-pill.pill-todo {
+  background: #232B3E;
+  color: #CBD6EC;
+}
+
+html[data-workspace-theme="midnight-aurora"] .task-detail-modal .cu-tag.is-design {
+  background: #2D2646;
+  color: #D4BFFA;
+}
+
+html[data-workspace-theme="midnight-aurora"] .task-detail-modal .cu-tag.is-research {
+  background: #2E2448;
+  color: #DEC9FC;
+}
+
+html[data-workspace-theme="midnight-aurora"] .task-detail-modal .cu-tag.is-neutral {
+  background: #232B3E;
+  color: #CBD6EC;
+}
+
+html[data-workspace-theme="midnight-aurora"] .task-detail-modal .cu-tag.is-done {
+  background: #1B362A;
+  color: #8BE0B2;
+}
+
+html[data-workspace-theme="midnight-aurora"] .task-detail-modal .cu-tag.is-overdue {
+  background: #3B1E28;
+  color: #FCA5A5;
+}
+
+html[data-workspace-theme="midnight-aurora"] .task-detail-modal .cu-tag.is-today {
+  background: #3B2A1E;
+  color: #FCD34D;
+}
+
+html[data-workspace-theme="midnight-aurora"] .task-detail-modal .cu-tag.is-upcoming {
+  background: #1B2C4A;
+  color: #9EC5FF;
+}
+
+html[data-workspace-theme="midnight-aurora"] .task-detail-modal .cu-inline-input,
+html[data-workspace-theme="midnight-aurora"] .task-detail-modal .cu-inline-control,
+html[data-workspace-theme="midnight-aurora"] .task-detail-modal .modal-dd-trigger {
+  background: #0E1320;
+  border-color: #2E3B58;
+  color: #F1F4FC;
+}
+
+html[data-workspace-theme="midnight-aurora"] .task-detail-modal .modal-dd-menu,
+html[data-workspace-theme="midnight-aurora"] .task-detail-modal .status-menu {
+  background: #1B2338;
+  border-color: rgba(146, 174, 232, 0.24);
+  color: #F1F4FC;
+}
+
+html[data-workspace-theme="midnight-aurora"] .task-detail-modal .modal-dd-item,
+html[data-workspace-theme="midnight-aurora"] .task-detail-modal .status-menu-item {
+  color: #D2DCF0;
+}
+
+html[data-workspace-theme="midnight-aurora"] .task-detail-modal .modal-dd-item:hover,
+html[data-workspace-theme="midnight-aurora"] .task-detail-modal .status-menu-item:hover {
+  background: rgba(127, 167, 240, 0.14);
+  color: #FFFFFF;
+}
+
+html[data-workspace-theme="midnight-aurora"] .task-detail-modal .cu-inline-field > span {
+  color: #96A6C2;
+}
+
+html[data-workspace-theme="midnight-aurora"] .task-detail-modal .cu-row-btn {
+  background: #222C40;
+  border-color: rgba(146, 174, 232, 0.24);
+  color: #D2DCF0;
+}
+
+html[data-workspace-theme="midnight-aurora"] .task-detail-modal .cu-row-btn:hover {
+  background: #2B3750;
+  color: #FFFFFF;
+}
+
+html[data-workspace-theme="midnight-aurora"] .task-detail-modal .cu-row-btn.danger {
+  color: #FCA5A5;
+  border-color: rgba(248, 113, 113, 0.28);
+}
+
+html[data-workspace-theme="midnight-aurora"] .task-detail-modal .cu-row-btn.danger:hover {
+  background: rgba(248, 113, 113, 0.16);
+}
+
+html[data-workspace-theme="midnight-aurora"] .task-detail-modal .button.secondary {
+  background: #222C40;
+  border-color: rgba(146, 174, 232, 0.28);
+  color: #E2EAF8;
+}
+
+html[data-workspace-theme="midnight-aurora"] .task-detail-modal .button.secondary:hover:not(:disabled) {
+  background: #2B3750;
+  border-color: rgba(146, 174, 232, 0.44);
+  color: #FFFFFF;
+}
+
+html[data-workspace-theme="midnight-aurora"] .task-detail-modal .button.primary {
+  background: var(--dm-btn-primary-bg);
+  border: 1px solid rgba(255, 255, 255, 0.42);
+  color: var(--dm-btn-primary-ink);
+  font-weight: 650;
+}
+
+html[data-workspace-theme="midnight-aurora"] .task-detail-modal .button.primary:hover:not(:disabled) {
+  background: var(--dm-btn-primary-hover-bg);
+  border-color: rgba(255, 255, 255, 0.65);
+  color: #080E1E;
+}
+
 .workspace-shell[data-theme="midnight-aurora"] .side-card h3,
 .workspace-shell[data-theme="midnight-aurora"] .side-workload-name,
 .workspace-shell[data-theme="midnight-aurora"] .side-day-date,

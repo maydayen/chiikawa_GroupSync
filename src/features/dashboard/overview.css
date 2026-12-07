@@ -1541,6 +1541,23 @@
   filter: brightness(0.985);
 }
 
+.overview-page .task-row-card:focus-visible {
+  outline: 2px solid var(--ov-slate);
+  outline-offset: 2px;
+}
+
+.overview-page .task-due-label {
+  font-weight: 550;
+}
+
+.overview-page .task-session-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 11px;
+  color: var(--ov-ink-soft);
+}
+
 /* Status tint gradients + matching borders mirror the List view rows
    (rose / lavender / amber / mint horizontal gradients). */
 /* Solid pastel row backgrounds keyed to the Task Progress status colors. */

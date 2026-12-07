@@ -995,6 +995,20 @@ input,textarea,select{transition:box-shadow .18s var(--ease),border-color .18s v
   white-space: nowrap;
 }
 
+.event-task-view-link {
+  margin-left: auto;
+  font-size: 0.76rem;
+  font-weight: 600;
+  color: #365C99;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.event-task-view-link:hover {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
 /* ===== Block color customization ===== */
 .event-dialog .block-color-field {
   margin: 0;

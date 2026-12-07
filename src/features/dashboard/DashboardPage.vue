@@ -517,8 +517,12 @@ function openCreateTask() {
   router.push({ path: '/distribution', query: { newTask: '1' } })
 }
 
+function openTaskDetails(task) {
+  router.push({ path: '/distribution', query: { viewTask: String(task.id) } })
+}
+
 function openEditTask(task) {
-  // Editing happens on the Task Distribution board (inline card editor).
+  // Editing happens on the Task Distribution board (modal editor).
   router.push({ path: '/distribution', query: { editTask: String(task.id) } })
 }
 
@@ -989,6 +993,12 @@ const priorityClass = (p) =>
                   'task-late': task.status !== 'Done' && isDateOnly(task.due) && task.due < s.today
                 }
               ]"
+              role="button"
+              tabindex="0"
+              :aria-label="`View details for ${task.title}`"
+              @click="openTaskDetails(task)"
+              @keydown.enter.self="openTaskDetails(task)"
+              @keydown.space.self.prevent="openTaskDetails(task)"
             >
               <button
                 type="button"
@@ -996,23 +1006,27 @@ const priorityClass = (p) =>
                 :class="{ checked: task.status === 'Done' }"
                 :aria-pressed="task.status === 'Done'"
                 :aria-label="task.status === 'Done' ? `Mark ${task.title} incomplete` : `Mark ${task.title} complete`"
-                @click="toggleComplete(task)"
+                @click.stop="toggleComplete(task)"
               ></button>
 
               <div class="task-row-info">
                 <button
                   type="button"
                   class="task-title-btn"
-                  :title="`Edit ${task.title}`"
-                  @click="openEditTask(task)"
+                  :title="`View details for ${task.title}`"
+                  @click.stop="openTaskDetails(task)"
                 >
                   {{ task.title }}
                 </button>
                 <span class="task-row-meta">
                   <span>{{ task.owner }}</span>
                   <span class="meta-sep">·</span>
-                  <span :class="{ 'late-text': task.status !== 'Done' && isDateOnly(task.due) && task.due < s.today }">
-                    {{ format(task.due, { month: 'short', day: 'numeric' }) }}
+                  <span class="task-due-label" :class="{ 'late-text': task.status !== 'Done' && isDateOnly(task.due) && task.due < s.today }">
+                    Due {{ format(task.due, { month: 'short', day: 'numeric' }) }}
+                  </span>
+                  <span v-if="task.startTime && task.endTime" class="task-session-meta" :title="`Scheduled work session: ${task.startTime} – ${task.endTime}`">
+                    <Icon name="Clock" :size="11" />
+                    {{ task.startTime }}–{{ task.endTime }}
                   </span>
                   <span v-if="task.priority" class="prio-tag" :class="priorityClass(task.priority)">
                     {{ task.priority }}
