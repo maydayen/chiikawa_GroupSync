@@ -421,6 +421,31 @@ begin
   end if;
 end $$;
 
+-- ===== 7. Grant table privileges to authenticated role (RLS policies enforce isolation) =====
+grant usage on schema public to anon, authenticated;
+do $$
+declare
+  tbl text;
+begin
+  foreach tbl in array array[
+    'profiles', 'projects', 'project_members', 'project_invites',
+    'tasks', 'expenses', 'calendar_events',
+    'availability', 'meetings', 'meeting_responses',
+    'resources', 'requirements', 'contribution_events',
+    'team_workspaces', 'team_workspace_members',
+    'ai_pending_actions', 'ai_action_audit_logs',
+    'knowledge_documents', 'knowledge_chunks',
+    'github_repositories', 'github_commits', 'github_pull_requests',
+    'google_documents', 'google_doc_revisions', 'google_doc_section_contributions',
+    'task_distribution_reports', 'user_productivity_preferences'
+  ]
+  loop
+    if to_regclass(format('public.%I', tbl)) is not null then
+      execute format('grant select, insert, update, delete on table public.%I to authenticated', tbl);
+    end if;
+  end loop;
+end $$;
+
 notify pgrst, 'reload schema';
 
 commit;

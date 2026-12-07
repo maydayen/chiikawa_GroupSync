@@ -127,6 +127,8 @@ create policy "productivity prefs delete self"
   to authenticated
   using (auth.uid() = user_id);
 
+grant select, insert, update, delete on table public.user_productivity_preferences to authenticated;
+
 -- ===== 2. Separate official deadlines and AI target dates on public.tasks =====
 -- `due_date` remains the authoritative official deadline for backwards
 -- compatibility with all existing queries, views, and integrations.
