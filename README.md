@@ -14,6 +14,10 @@ Built for **ILMUcode: Jom Bina Hackathon** (organised by YTL AI Labs Sdn. Bhd.) 
 
 **Timezone:** MYT (UTC+8)
 
+**Demo Account:** usagiaquarius0122@gmail.com
+
+**Passord:** 12345678
+
 </div>
 
 
