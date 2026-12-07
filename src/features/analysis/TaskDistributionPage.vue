@@ -13,7 +13,14 @@ import { useGdocsStore } from '../../stores/gdocs'
 import { taskCodeFor } from '../../stores/githubAnalytics'
 import { refineTasksInConversation } from '../../services/ilmuService'
 import { planTaskEvents } from '../../stores/planner.js'
-import { findEventsForTask, resolveMember, syncTaskNoteAssignee, isValidSlotTime } from '../../utils/taskCalendarSync.js'
+import {
+  findEventsForTask,
+  resolveMember,
+  syncTaskNoteAssignee,
+  isValidSlotTime,
+  detectMemberScheduleConflicts,
+  isLinkedTaskEvent
+} from '../../utils/taskCalendarSync.js'
 import {
   suggestMissingAllocations,
   memberWorkloadSummary,
@@ -306,7 +313,7 @@ async function runRefine(promptOverride) {
     if (result?.validation) planValidation.value = result.validation
     const changeLines = []
     if (Array.isArray(result?.tasks) && result.tasks.length) {
-      suggestMissingAllocations(result.tasks, calendar.events.filter((e) => e.project === s.selected))
+      suggestMissingAllocations(result.tasks, calendar.events.filter((e) => e.project === s.selected), s.members)
       applyFairness(result)
       changeLines.push(...summarizeTaskChanges(before, result.tasks))
     }
@@ -339,9 +346,15 @@ function backToProgress() {
   window.scrollTo({ top: 0 })
 }
 
+const futureTaskSessionCount = computed(() =>
+  calendar.events.filter(
+    (e) => e.project === s.selected && isLinkedTaskEvent(e) && (!s.today || !e.date || e.date >= s.today)
+  ).length
+)
+
 function requestSaveToProject() {
   if (loading.value || !s.distributedTasks.length) return
-  if (s.projectTasks.length > 0 && !showSaveConfirm.value) {
+  if ((s.projectTasks.length > 0 || futureTaskSessionCount.value > 0) && !showSaveConfirm.value) {
     showSaveConfirm.value = true
     return
   }
@@ -596,19 +609,33 @@ function toMinutes(hhmm) {
   return h * 60 + (m || 0)
 }
 
-// Live conflict check: overlaps with another event/task block on that date
-function slotConflict(date, start, end, excludeTaskId) {
+// Member-aware live conflict check:
+// - Flags same-task overlaps, same-member overlaps, team meetings, and busy availability.
+// - Explicitly allows different team members to work simultaneously.
+function slotConflict(date, start, end, excludeTaskId, ownerName = '') {
   if (!date || !start || !end) return null
   const startMin = toMinutes(start)
   const endMin = toMinutes(end)
   if (startMin < 0 || endMin < 0 || endMin <= startMin) return null
-  const clash = calendar.events.find((e) => {
-    if (e.date !== date) return false
-    if (excludeTaskId && (String(e.sourceTaskId) === String(excludeTaskId) || String(e.id) === calendar.getLinkedEventId(s.selected, excludeTaskId))) return false
-    if (e.project !== s.selected) return false
-    return toMinutes(e.start) < endMin && toMinutes(e.end) > startMin
+  const targetOwner = ownerName || editDraft.value?.owner || ''
+  const member = resolveMember(s.members, { owner: targetOwner })
+  const check = detectMemberScheduleConflicts({
+    candidate: {
+      date,
+      start,
+      end,
+      owner: member?.name || targetOwner,
+      assigneeId: member?.id || '',
+      sourceTaskId: excludeTaskId ? String(excludeTaskId) : ''
+    },
+    projectEvents: calendar.events.filter((e) => e.project === s.selected),
+    tasks: s.projectTasks,
+    members: s.members,
+    availabilityRows: availabilityStore.forProject(s.selected),
+    excludeTaskId: excludeTaskId ? String(excludeTaskId) : ''
   })
-  return clash || null
+  const firstHard = check.conflicts.find((c) => c.severity === 'error')
+  return firstHard || null
 }
 
 // Suggest the next open slots on the requested date (30-minute grid)
@@ -1406,7 +1433,7 @@ function deleteTaskById(id) {
             <strong>This project already has {{ s.projectTasks.length }} saved {{ s.projectTasks.length === 1 ? 'task' : 'tasks' }} on the board.</strong>
           </div>
           <p class="dist-validation-assumption" style="margin: 4px 0 8px;">
-            Choose whether to replace all saved tasks with this plan, or keep your existing tasks and merge new ones.
+            Choose whether to replace all saved tasks with this plan (updating {{ futureTaskSessionCount }} future scheduled {{ futureTaskSessionCount === 1 ? 'session' : 'sessions' }}; completed sessions, personal events, and team meetings are preserved), or keep your existing tasks and merge new ones.
           </p>
           <div style="display: flex; flex-wrap: wrap; gap: 8px;">
             <button type="button" class="button primary" @click="saveToProject('replace')">

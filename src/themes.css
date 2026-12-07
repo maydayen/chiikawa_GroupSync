@@ -5352,8 +5352,38 @@ html[data-workspace-theme="midnight-aurora"] .event-dialog .event-task-meta-labe
 }
 
 html[data-workspace-theme="midnight-aurora"] .event-dialog .event-task-assignee-chip strong,
-html[data-workspace-theme="midnight-aurora"] .event-dialog .event-task-deadline strong {
+html[data-workspace-theme="midnight-aurora"] .event-dialog .event-task-deadline strong,
+html[data-workspace-theme="midnight-aurora"] .event-dialog .event-task-parent strong {
   color: var(--dm-text);
+}
+
+html[data-workspace-theme="midnight-aurora"] .event-dialog .event-task-workload-row {
+  border-top-color: var(--dm-border-subtle);
+}
+
+html[data-workspace-theme="midnight-aurora"] .event-dialog .event-workload-chip {
+  background: rgba(125, 166, 240, 0.16);
+  color: #C9DCFF;
+}
+
+html[data-workspace-theme="midnight-aurora"] .event-dialog .event-workload-chip.session-pill {
+  background: rgba(167, 182, 244, 0.22);
+  color: #E0E7FF;
+}
+
+html[data-workspace-theme="midnight-aurora"] .event-dialog .event-workload-chip.over-scheduled {
+  background: rgba(245, 158, 11, 0.2);
+  color: #FDE68A;
+}
+
+html[data-workspace-theme="midnight-aurora"] .event-dialog .event-conflict-warning {
+  background: rgba(154, 52, 18, 0.24);
+  border-color: rgba(251, 146, 60, 0.42);
+  color: #FED7AA;
+}
+
+html[data-workspace-theme="midnight-aurora"] .event-dialog .conflict-override-check {
+  color: #FED7AA;
 }
 
 html[data-workspace-theme="midnight-aurora"] .event-dialog .color-swatch {

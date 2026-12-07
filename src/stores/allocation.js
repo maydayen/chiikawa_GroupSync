@@ -1,5 +1,6 @@
 import { zonedParts, preferredTimeZone, isDateOnly } from '../utils/dateTime.js'
 import { parseEffortHours } from '../utils/taskPlanning.js'
+import { computeNonOverlappingMinutes, memberIdentityMatches } from '../utils/taskCalendarSync.js'
 
 // ===== Allocated time-slot & deterministic workload helpers =====
 
@@ -68,7 +69,8 @@ export function taskSessions(task) {
 export function taskScheduledHours(task) {
   const sessions = taskSessions(task)
   if (!sessions.length) return 0
-  const mins = sessions.reduce((sum, s) => sum + (s.endMin - s.startMin), 0)
+  // Merge overlapping intervals per day so overlapping sessions are NEVER double-counted
+  const mins = computeNonOverlappingMinutes(sessions)
   return round1(mins / 60)
 }
 
@@ -84,16 +86,29 @@ export function hasValidAllocation(task) {
   return start !== null && end !== null && end > start
 }
 
-// Does any allocated window overlap an existing calendar event on the same day?
-export function clashesWithEvents(task, events = []) {
+function eventAppliesToTaskOwner(ev, task, members = []) {
+  if (!ev) return false
+  if (ev.kind === 'team' || ev.kind === 'meeting') return true
+  if (task?.id && ev.sourceTaskId && String(ev.sourceTaskId) === String(task.id)) return true
+  const taskHasOwner = Boolean(task?.assigneeId || (task?.owner && String(task.owner).toLowerCase() !== 'unassigned'))
+  const evHasOwner = Boolean(ev.assigneeId || ev.createdById || ev.owner)
+  if (!taskHasOwner || !evHasOwner) return true
+  return memberIdentityMatches(
+    { assigneeId: task?.assigneeId || '', owner: task?.owner || '' },
+    { assigneeId: ev.assigneeId || ev.createdById || '', owner: ev.owner || '' },
+    members
+  )
+}
+
+// Does any allocated window overlap an existing calendar event for this member (or team meeting)?
+// Explicitly allows different team members to work simultaneously.
+export function clashesWithEvents(task, events = [], members = []) {
   const sessions = taskSessions(task)
   if (!sessions.length) return false
   return sessions.some((sess) =>
     events.some((e) => {
       if (e.date !== sess.date) return false
-      if (e.owner && task.owner && String(e.owner).toLowerCase() !== String(task.owner).toLowerCase() && e.kind !== 'team' && e.kind !== 'meeting') {
-        return false
-      }
+      if (!eventAppliesToTaskOwner(e, task, members)) return false
       const eStart = parseTime(e.start)
       const eEnd = parseTime(e.end)
       if (eStart === null || eEnd === null) return false
@@ -125,13 +140,21 @@ export function suggestSlot({ due, effort, events = [], defaultStart = 540, now 
 
 // Fill in missing/invalid allocations only for unvalidated tasks without server-computed sessions
 // or explicit schedulingRisk (never silently override availability/infeasibility flags).
-export function suggestMissingAllocations(tasks = [], events = []) {
+export function suggestMissingAllocations(tasks = [], events = [], members = []) {
   const virtualEvents = [...events]
   for (const task of tasks) {
     const existingSessions = taskSessions(task)
-    if (existingSessions.length && !clashesWithEvents(task, virtualEvents)) {
+    if (existingSessions.length && !clashesWithEvents(task, virtualEvents, members)) {
       for (const s of existingSessions) {
-        virtualEvents.push({ date: s.date, start: s.start, end: s.end, title: task.title, owner: task.owner })
+        virtualEvents.push({
+          date: s.date,
+          start: s.start,
+          end: s.end,
+          title: task.title,
+          owner: task.owner,
+          assigneeId: task.assigneeId || '',
+          sourceTaskId: task.id ? String(task.id) : ''
+        })
       }
       if (!hasValidAllocation(task)) {
         task.allocatedDate = existingSessions[0].date
@@ -146,7 +169,8 @@ export function suggestMissingAllocations(tasks = [], events = []) {
       continue
     }
     const slotDate = task.allocatedDate || task.suggestedSessions?.[0]?.date || task.targetDate || task.due
-    const slot = suggestSlot({ due: slotDate, effort: task.estimatedHours ?? task.effort, events: virtualEvents })
+    const memberEvents = virtualEvents.filter((e) => eventAppliesToTaskOwner(e, task, members))
+    const slot = suggestSlot({ due: slotDate, effort: task.estimatedHours ?? task.effort, events: memberEvents })
     if (slot) {
       task.allocatedDate = slotDate
       task.allocatedStart = slot.start
@@ -154,7 +178,15 @@ export function suggestMissingAllocations(tasks = [], events = []) {
       if (!Array.isArray(task.suggestedSessions) || !task.suggestedSessions.length) {
         task.suggestedSessions = [{ date: slotDate, start: slot.start, end: slot.end }]
       }
-      virtualEvents.push({ date: slotDate, start: slot.start, end: slot.end, title: task.title, owner: task.owner })
+      virtualEvents.push({
+        date: slotDate,
+        start: slot.start,
+        end: slot.end,
+        title: task.title,
+        owner: task.owner,
+        assigneeId: task.assigneeId || '',
+        sourceTaskId: task.id ? String(task.id) : ''
+      })
     } else {
       task.allocatedStart = ''
       task.allocatedEnd = ''

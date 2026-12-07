@@ -4,6 +4,7 @@ import { demoDay } from './demoDates.js'
 import { defineStore } from 'pinia'
 import { progress, overdue, mascotState } from './metrics.js'
 import { useCalendarStore } from './calendar.js'
+import { useAvailabilityStore } from './availability.js'
 import { planTaskEvents } from './planner.js'
 import { hasValidAllocation, parseTime, formatTime, suggestMissingAllocations } from './allocation.js'
 import { supabase, isDemoMode } from '../services/supabase.js'
@@ -32,7 +33,14 @@ import {
   validateLeaveRequestSubmission
 } from './workspaceHierarchy.js'
 import { applyTargetRevision, buildPlanningHistoryEntry, parseEffortHours } from '../utils/taskPlanning.js'
-import { findEventsForTask, resolveMember, isValidSlotTime } from '../utils/taskCalendarSync.js'
+import {
+  findEventsForTask,
+  resolveMember,
+  isValidSlotTime,
+  reconcileProposedSessions,
+  detectMemberScheduleConflicts,
+  normalizeTitleKey
+} from '../utils/taskCalendarSync.js'
 
 const WS_LINKS_PREFIX = 'synkita-ws-project-links:'
 const LEAVE_REQ_PREFIX = 'synkita-ws-leave-requests:'
@@ -1800,12 +1808,28 @@ export const useProjectStore = defineStore('project', {
       }
 
       if (newSessions.length) {
-        // Replace previous AI sessions only for the replanned tasks (no duplicate calendar events!)
-        const replannedIds = new Set(newSessions.map((e) => e.sourceTaskId))
-        const existingOtherAi = calendar.events.filter(
-          (e) => e.project === pid && e.id.startsWith('ai-task-') && !replannedIds.has(String(e.sourceTaskId || ''))
-        )
-        await calendar.addPlannedTaskEvents({ project: pid, events: [...existingOtherAi, ...newSessions] })
+        const { useAvailabilityStore } = await import('./availability.js')
+        const availRows = useAvailabilityStore().forProject(pid)
+        const existingProjectEvents = calendar.events.filter((e) => e.project === pid)
+        const replannedIds = [...new Set(newSessions.map((e) => String(e.sourceTaskId)))]
+        const reconciliation = reconcileProposedSessions({
+          existingEvents: existingProjectEvents,
+          proposedSessions: newSessions,
+          targetTaskIds: replannedIds,
+          tasks: this.projectTasks,
+          members: this.members,
+          availabilityRows: availRows,
+          today: this.today,
+          preserveManualEdits: true
+        })
+        // Replace ONLY future AI sessions of user-approved replanned tasks
+        if (reconciliation.toReplace.length) {
+          await Promise.all(reconciliation.toReplace.map((ev) => calendar.remove(ev.id).catch(() => {})))
+        }
+        if (reconciliation.toAdd.length) {
+          await calendar.addPlannedTaskEvents({ project: pid, events: reconciliation.toAdd })
+        }
+        this.syncTaskSlotsFromCalendar(pid)
       }
 
       this.replanProposalsByProject = { ...this.replanProposalsByProject, [pid]: null }
@@ -3826,19 +3850,51 @@ export const useProjectStore = defineStore('project', {
       }
       this.persistProjectAnalysisContext(this.selected)
       const calendar = useCalendarStore()
-      const projectEvents = calendar.events.filter((e) => e.project === this.selected && !e.id.startsWith('ai-task-'))
-      // Tasks with validated AI working sessions or explicit user allocations keep those windows;
-      // the rest get planner-suggested free slots targeting `targetDate || due` ahead of official deadline.
+      const availabilityRows = useAvailabilityStore().forProject(this.selected)
+      const existingProjectEvents = calendar.events.filter((e) => e.project === this.selected)
+
+      // CRITICAL: Resolve sessions against the REAL persisted task records (real DB UUIDs in this.tasks),
+      // never the pre-insert temporary `mapped` IDs!
+      const persistedProjectTasks = this.tasks.filter((t) => t.project === this.selected)
+      const usedTaskIds = new Set()
+      const persistedPairs = []
+      for (const mTask of mapped) {
+        const match = persistedProjectTasks.find((pt) =>
+          !usedTaskIds.has(String(pt.id)) &&
+          normalizeTitleKey(pt.title) === normalizeTitleKey(mTask.title) &&
+          String(pt.owner || '').toLowerCase() === String(mTask.owner || '').toLowerCase()
+        ) || persistedProjectTasks.find((pt) =>
+          !usedTaskIds.has(String(pt.id)) &&
+          normalizeTitleKey(pt.title) === normalizeTitleKey(mTask.title)
+        ) || mTask
+        usedTaskIds.add(String(match.id))
+        const source = this.distributedTasks.find(
+          (d) => normalizeTitleKey(d.title) === normalizeTitleKey(mTask.title) && String(d.owner || '').toLowerCase() === String(mTask.owner || '').toLowerCase()
+        ) || this.distributedTasks.find((d) => normalizeTitleKey(d.title) === normalizeTitleKey(mTask.title))
+        persistedPairs.push({ task: match, source, effort: mTask.effort, targetDate: mTask.targetDate })
+      }
+
+      const targetTaskIds = persistedPairs.map((p) => String(p.task.id))
+      // Non-target / preserved events (personal, team meetings, past/manual sessions, other tasks)
+      const baseEvents = isMerge
+        ? existingProjectEvents
+        : existingProjectEvents.filter((e) => {
+            const evTid = String(e.sourceTaskId || '')
+            if (!evTid && (e.kind === 'team' || e.kind === 'personal' || e.kind === 'meeting')) return true
+            if (e.date && this.today && e.date < this.today) return true
+            return false
+          })
+
       const allocated = []
       const unallocated = []
-      for (const t of mapped) {
-        const source = this.distributedTasks.find((d) => d.title === t.title && d.owner === t.owner)
+      for (const { task: t, source, effort, targetDate } of persistedPairs) {
         const sessions = Array.isArray(source?.suggestedSessions)
           ? source.suggestedSessions.filter((s) => isDateOnly(s?.date) && parseTime(s?.start) !== null && parseTime(s?.end) !== null && parseTime(s.end) > parseTime(s.start))
           : []
         if (sessions.length) {
+          let acceptedCount = 0
           sessions.forEach((sess, sIdx) => {
-            allocated.push({
+            const candidate = {
               id: `ai-task-${this.selected}-${t.id}-${sIdx}`,
               project: this.selected,
               title: t.title,
@@ -3847,40 +3903,91 @@ export const useProjectStore = defineStore('project', {
               end: formatTime(parseTime(sess.end)),
               kind: 'team-tasks',
               location: '',
-              note: `AI working session · ${t.owner} · ${t.effort || '2h'}`,
+              note: `AI working session · ${t.owner} · ${effort || '2h'}`,
               owner: t.owner,
               assigneeId: t.assigneeId || '',
               sourceTaskId: String(t.id)
+            }
+            const conflictCheck = detectMemberScheduleConflicts({
+              candidate,
+              projectEvents: [...baseEvents, ...allocated],
+              tasks: persistedProjectTasks,
+              members: this.members,
+              availabilityRows
             })
+            if (!conflictCheck.conflicts.some((c) => c.severity === 'error')) {
+              allocated.push(candidate)
+              acceptedCount += 1
+            }
           })
+          if (acceptedCount === 0) {
+            unallocated.push({ ...t, effort: effort || t.effort, due: targetDate || t.targetDate || t.due })
+          }
         } else if (source && hasValidAllocation(source)) {
-          allocated.push({
-            id: `ai-task-${this.selected}-${t.id}`,
+          const candidate = {
+            id: `ai-task-${this.selected}-${t.id}-0`,
             project: this.selected,
             title: t.title,
-            date: source.allocatedDate || t.targetDate || t.due,
+            date: source.allocatedDate || targetDate || t.targetDate || t.due,
             start: formatTime(parseTime(source.allocatedStart)),
             end: formatTime(parseTime(source.allocatedEnd)),
             kind: 'team-tasks',
             location: '',
-            note: `AI-allocated · ${t.owner} · ${t.effort || '2h'}`,
+            note: `AI-allocated · ${t.owner} · ${effort || '2h'}`,
             owner: t.owner,
             assigneeId: t.assigneeId || '',
             sourceTaskId: String(t.id)
+          }
+          const conflictCheck = detectMemberScheduleConflicts({
+            candidate,
+            projectEvents: [...baseEvents, ...allocated],
+            tasks: persistedProjectTasks,
+            members: this.members,
+            availabilityRows
           })
+          if (!conflictCheck.conflicts.some((c) => c.severity === 'error')) {
+            allocated.push(candidate)
+          } else {
+            unallocated.push({ ...t, effort: effort || t.effort, due: targetDate || t.targetDate || t.due })
+          }
         } else {
-          unallocated.push({ ...t, due: t.targetDate || t.due })
+          unallocated.push({ ...t, effort: effort || t.effort, due: targetDate || t.targetDate || t.due })
         }
       }
+
       const planned = planTaskEvents({
         tasks: unallocated,
         projectId: this.selected,
-        events: [...projectEvents, ...allocated.map(({ id, ...e }) => ({ ...e }))],
+        events: [...baseEvents, ...allocated],
+        members: this.members,
+        availability: availabilityRows,
         today: this.today
       })
-      const plannedWithIds = planned.map((e, i) => ({ ...e, id: `ai-task-${this.selected}-${unallocated[i]?.id ?? i}` }))
-      await calendar.addPlannedTaskEvents({ project: this.selected, events: [...allocated, ...plannedWithIds] })
-      this.notify(`Saved ${mapped.length} distributed tasks with ${allocated.length + planned.length} scheduled work blocks.`)
+      const proposedAll = [...allocated, ...planned]
+
+      // Reconcile proposed sessions against existing events:
+      // - In explicit user-confirmed Replace mode, replace obsolete future AI sessions while preserving
+      //   completed/past sessions, personal events, and team meetings.
+      // - In Merge mode, preserve all existing confirmed sessions and only add non-conflicting sessions.
+      const reconciliation = reconcileProposedSessions({
+        existingEvents: existingProjectEvents,
+        proposedSessions: proposedAll,
+        targetTaskIds: isMerge ? targetTaskIds : [...new Set([...targetTaskIds, ...existingProjectEvents.map((e) => String(e.sourceTaskId || '')).filter(Boolean)])],
+        tasks: persistedProjectTasks,
+        members: this.members,
+        availabilityRows,
+        today: this.today,
+        preserveManualEdits: isMerge
+      })
+
+      if (!isMerge && reconciliation.toReplace.length) {
+        await Promise.all(reconciliation.toReplace.map((ev) => calendar.remove(ev.id).catch(() => {})))
+      }
+      if (reconciliation.toAdd.length) {
+        await calendar.addPlannedTaskEvents({ project: this.selected, events: reconciliation.toAdd })
+      }
+      this.syncTaskSlotsFromCalendar(this.selected)
+      this.notify(`Saved ${persistedPairs.length} distributed tasks with ${reconciliation.unchanged.length + reconciliation.toAdd.length} scheduled work blocks.`)
     },
     leaveDemoWorkspace() { this.assistantOpen = false },
     resetNotice() {

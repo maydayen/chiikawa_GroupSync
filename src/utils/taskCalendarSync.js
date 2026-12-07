@@ -381,12 +381,442 @@ export function detectDuplicateTaskEvents(events = [], tasks = [], projectId = '
     canonicalEvents,
     duplicateCandidates,
     duplicateGroups,
+    overlappingSessions: findInternalTaskOverlaps(canonicalEvents, tasks),
     summary: {
       totalScanned: scoped.length,
       canonicalCount: canonicalEvents.length,
       duplicateCount: duplicateCandidates.length,
       safeAutoReviewCount: duplicateCandidates.filter((d) => !d.hasUserEdits).length
     }
+  }
+}
+
+function round1(val) {
+  return Math.round((Number(val) || 0) * 10) / 10
+}
+
+export function parseSlotMinutes(value) {
+  const m = /^(\d{1,2}):(\d{2})$/.exec(String(value || '').trim())
+  if (!m) return null
+  const h = Number(m[1])
+  const min = Number(m[2])
+  if (h > 23 || min > 59) return null
+  return h * 60 + min
+}
+
+export function intervalsOverlap(aStart, aEnd, bStart, bEnd) {
+  return aStart !== null && aEnd !== null && bStart !== null && bEnd !== null && aStart < bEnd && bStart < aEnd
+}
+
+export function isGeneratedOnlySessionNote(rawNote) {
+  const { note } = extractTaskLinkNote(rawNote || '')
+  const trimmed = note.trim()
+  if (!trimmed) return true
+  const lines = trimmed.split(/\r?\n/).map((l) => l.trim()).filter(Boolean)
+  return lines.every((line) => AI_NOTE_PATTERNS.some((p) => p.test(line)))
+}
+
+export function hasManualSessionEdits(ev) {
+  if (!ev) return false
+  return !isGeneratedOnlySessionNote(ev.note) || Boolean(String(ev.location || '').trim()) || Boolean(String(ev.color || '').trim())
+}
+
+/**
+ * Computes exact non-overlapping total minutes across sessions by merging
+ * overlapping intervals on each date (never double-counts overlapping time).
+ */
+export function computeNonOverlappingMinutes(sessions = []) {
+  const byDate = new Map()
+  for (const s of sessions) {
+    const date = String(s?.date || '').trim()
+    const start = typeof s?.startMin === 'number' ? s.startMin : parseSlotMinutes(s?.start)
+    const end = typeof s?.endMin === 'number' ? s.endMin : parseSlotMinutes(s?.end)
+    if (!date || start === null || end === null || end <= start) continue
+    if (!byDate.has(date)) byDate.set(date, [])
+    byDate.get(date).push([start, end])
+  }
+  let total = 0
+  for (const list of byDate.values()) {
+    list.sort((a, b) => a[0] - b[0] || a[1] - b[1])
+    let [curStart, curEnd] = list[0]
+    for (let i = 1; i < list.length; i++) {
+      const [s, e] = list[i]
+      if (s <= curEnd) {
+        curEnd = Math.max(curEnd, e)
+      } else {
+        total += curEnd - curStart
+        curStart = s
+        curEnd = e
+      }
+    }
+    total += curEnd - curStart
+  }
+  return total
+}
+
+export function parseTaskEstimatedHoursStrict(task) {
+  if (!task) return null
+  if (typeof task.estimatedHours === 'number' && Number.isFinite(task.estimatedHours) && task.estimatedHours > 0) {
+    return round1(task.estimatedHours)
+  }
+  const raw = String(task.effort || '').trim()
+  if (!raw) return null
+  const match = /^(\d+(?:\.\d+)?)\s*(h|hr|hrs|hour|hours|d|day|days)?$/i.exec(raw)
+  if (!match) return null
+  const num = Number(match[1])
+  if (!Number.isFinite(num) || num <= 0) return null
+  const unit = (match[2] || 'h').toLowerCase()
+  return round1(unit.startsWith('d') ? num * 6 : num)
+}
+
+function findInternalTaskOverlaps(events = [], tasks = []) {
+  const byTask = new Map()
+  for (const ev of events) {
+    if (!isLinkedTaskEvent(ev)) continue
+    const task = findTaskForEvent(ev, tasks)
+    const key = String(ev.sourceTaskId || task?.id || '').trim()
+    if (!key) continue
+    if (!byTask.has(key)) byTask.set(key, [])
+    byTask.get(key).push(ev)
+  }
+  const overlaps = []
+  for (const [taskId, list] of byTask.entries()) {
+    const sorted = [...list].sort(
+      (a, b) => String(a.date || '').localeCompare(String(b.date || '')) || String(a.start || '').localeCompare(String(b.start || ''))
+    )
+    for (let i = 0; i < sorted.length; i++) {
+      for (let j = i + 1; j < sorted.length; j++) {
+        if (sorted[i].date !== sorted[j].date) break
+        const s1 = parseSlotMinutes(sorted[i].start)
+        const e1 = parseSlotMinutes(sorted[i].end)
+        const s2 = parseSlotMinutes(sorted[j].start)
+        const e2 = parseSlotMinutes(sorted[j].end)
+        if (intervalsOverlap(s1, e1, s2, e2)) {
+          overlaps.push({
+            taskId,
+            date: sorted[i].date,
+            firstEventId: sorted[i].id,
+            secondEventId: sorted[j].id,
+            firstRange: `${sorted[i].start}–${sorted[i].end}`,
+            secondRange: `${sorted[j].start}–${sorted[j].end}`
+          })
+        }
+      }
+    }
+  }
+  return overlaps
+}
+
+/**
+ * Computes authoritative session numbering ("Session 1/3") and non-overlapping
+ * workload metrics for a single parent task. Never invents or mutates estimates.
+ */
+export function computeTaskSessionSummary(task, events = [], members = [], projectId = '', allTasks = null) {
+  if (!task) {
+    return {
+      taskId: '',
+      sessions: [],
+      sessionCount: 0,
+      estimatedHours: null,
+      scheduledHours: 0,
+      rawScheduledHours: 0,
+      unscheduledHours: null,
+      overScheduledHours: 0,
+      internalOverlaps: []
+    }
+  }
+  const matched = findEventsForTask(task, events, projectId || task.project || '', '', allTasks)
+  const sorted = [...matched].sort(
+    (a, b) =>
+      String(a.date || '').localeCompare(String(b.date || '')) ||
+      String(a.start || '').localeCompare(String(b.start || '')) ||
+      String(a.id || '').localeCompare(String(b.id || ''))
+  )
+  const count = sorted.length
+  const sessions = sorted.map((ev, idx) => {
+    const sMin = parseSlotMinutes(ev.start)
+    const eMin = parseSlotMinutes(ev.end)
+    const durationMinutes = sMin !== null && eMin !== null && eMin > sMin ? (eMin - sMin) : 0
+    return {
+      eventId: ev.id,
+      date: ev.date,
+      start: ev.start,
+      end: ev.end,
+      durationMinutes,
+      durationHours: round1(durationMinutes / 60),
+      sessionIndex: idx + 1,
+      sessionCount: count,
+      sessionLabel: count > 1 ? `Session ${idx + 1}/${count}` : ''
+    }
+  })
+
+  const nonOverlapMins = computeNonOverlappingMinutes(sorted)
+  const rawMins = sessions.reduce((sum, s) => sum + s.durationMinutes, 0)
+  const scheduledHours = round1(nonOverlapMins / 60)
+  const rawScheduledHours = round1(rawMins / 60)
+  const estimatedHours = parseTaskEstimatedHoursStrict(task)
+  const unscheduledHours = estimatedHours !== null ? round1(Math.max(0, estimatedHours - scheduledHours)) : null
+  const overScheduledHours = estimatedHours !== null ? round1(Math.max(0, scheduledHours - estimatedHours)) : 0
+  const internalOverlaps = findInternalTaskOverlaps(sorted, [task])
+
+  return {
+    taskId: String(task.id),
+    sessions,
+    sessionCount: count,
+    estimatedHours,
+    scheduledHours,
+    rawScheduledHours,
+    unscheduledHours,
+    overScheduledHours,
+    internalOverlaps
+  }
+}
+
+export function memberIdentityMatches(a = {}, b = {}, members = []) {
+  const ma = resolveMember(members, { assigneeId: a.assigneeId || a.userId || '', owner: a.owner || a.name || '' })
+  const mb = resolveMember(members, { assigneeId: b.assigneeId || b.userId || '', owner: b.owner || b.name || '' })
+  const idA = String(ma?.id || a.assigneeId || a.userId || '').trim()
+  const idB = String(mb?.id || b.assigneeId || b.userId || '').trim()
+  if (idA && idB) return idA === idB
+  const nameA = String(ma?.name || a.owner || a.name || '').trim().toLowerCase()
+  const nameB = String(mb?.name || b.owner || b.name || '').trim().toLowerCase()
+  if (!nameA || !nameB || nameA === 'unassigned' || nameB === 'unassigned') return false
+  return nameA === nameB
+}
+
+/**
+ * Deterministic scheduling conflict validator.
+ * - Detects same-task session overlaps, same-member cross-task overlaps,
+ *   team meetings, member personal events, member busy availability, and past-deadline placement.
+ * - Explicitly ALLOWS different team members to work simultaneously.
+ */
+export function detectMemberScheduleConflicts({
+  candidate,
+  projectEvents = [],
+  tasks = [],
+  members = [],
+  availabilityRows = [],
+  excludeEventId = '',
+  excludeTaskId = ''
+} = {}) {
+  const empty = {
+    hasConflict: false,
+    conflicts: [],
+    hasSameTaskOverlap: false,
+    hasMemberOverlap: false,
+    hasAvailabilityConflict: false,
+    pastDeadline: false
+  }
+  if (!candidate?.date) return empty
+  const candStart = parseSlotMinutes(candidate.start)
+  const candEnd = parseSlotMinutes(candidate.end)
+  if (candStart === null || candEnd === null || candEnd <= candStart) return empty
+
+  const candTaskId = String(candidate.sourceTaskId || candidate.taskId || '').trim()
+  const candTask = candTaskId ? tasks.find((t) => String(t.id) === candTaskId) : null
+  const candMemberRef = {
+    assigneeId: candidate.assigneeId || candTask?.assigneeId || '',
+    owner: candidate.owner || candTask?.owner || ''
+  }
+  const candMember = resolveMember(members, candMemberRef)
+  const candOwnerName = candMember?.name || candMemberRef.owner || ''
+
+  const conflicts = []
+  let hasSameTaskOverlap = false
+  let hasMemberOverlap = false
+  let hasAvailabilityConflict = false
+  let pastDeadline = false
+
+  // 1. Check official deadline
+  const officialDue = candidate.officialDeadline || candTask?.due || ''
+  if (officialDue && /^\d{4}-\d{2}-\d{2}$/.test(officialDue) && candidate.date > officialDue) {
+    pastDeadline = true
+    conflicts.push({
+      type: 'past_deadline',
+      severity: 'warning',
+      title: candTask?.title || candidate.title || 'Task',
+      date: candidate.date,
+      start: candidate.start,
+      end: candidate.end,
+      message: `Scheduled date (${candidate.date}) is after the official task deadline (${officialDue}).`
+    })
+  }
+
+  // 2. Check existing calendar events on the same date
+  for (const ev of projectEvents) {
+    if (!ev || ev.date !== candidate.date) continue
+    if (excludeEventId && String(ev.id) === String(excludeEventId)) continue
+    const evTaskId = String(ev.sourceTaskId || ev.derivedFromTaskId || parseTaskIdFromEventId(ev.id) || '').trim()
+    if (excludeTaskId && evTaskId && evTaskId === String(excludeTaskId) && !excludeEventId) continue
+
+    const evStart = parseSlotMinutes(ev.start)
+    const evEnd = parseSlotMinutes(ev.end)
+    if (!intervalsOverlap(candStart, candEnd, evStart, evEnd)) continue
+
+    // Team-wide meetings block everyone
+    if (ev.kind === 'team' || ev.kind === 'meeting') {
+      hasMemberOverlap = true
+      conflicts.push({
+        type: 'team_meeting',
+        severity: 'error',
+        eventId: ev.id,
+        title: ev.title,
+        date: ev.date,
+        start: ev.start,
+        end: ev.end,
+        message: `Overlaps team meeting "${ev.title}" (${ev.start}–${ev.end}).`
+      })
+      continue
+    }
+
+    // Same-task session overlap (always forbidden!)
+    if (candTaskId && evTaskId && candTaskId === evTaskId) {
+      hasSameTaskOverlap = true
+      hasMemberOverlap = true
+      conflicts.push({
+        type: 'same_task_overlap',
+        severity: 'error',
+        eventId: ev.id,
+        taskId: evTaskId,
+        title: ev.title,
+        date: ev.date,
+        start: ev.start,
+        end: ev.end,
+        message: `Overlaps another work session of "${ev.title}" (${ev.start}–${ev.end}).`
+      })
+      continue
+    }
+
+    // Resolve the existing event's member owner
+    const evTask = evTaskId ? tasks.find((t) => String(t.id) === evTaskId) : (isLinkedTaskEvent(ev) ? findTaskForEvent(ev, tasks) : null)
+    const evMemberRef = evTask
+      ? { assigneeId: evTask.assigneeId || '', owner: evTask.owner || '' }
+      : { assigneeId: ev.assigneeId || ev.createdById || '', owner: ev.owner || extractAiNoteOwner(ev.note) || ev.createdBy || '' }
+
+    // Allow different team members to work simultaneously!
+    if (candOwnerName && memberIdentityMatches(candMemberRef, evMemberRef, members)) {
+      hasMemberOverlap = true
+      conflicts.push({
+        type: ev.kind === 'personal' ? 'personal_event' : 'member_task_overlap',
+        severity: 'error',
+        eventId: ev.id,
+        taskId: evTask ? String(evTask.id) : '',
+        title: ev.title,
+        date: ev.date,
+        start: ev.start,
+        end: ev.end,
+        message: `${candOwnerName} already has "${ev.title}" scheduled (${ev.start}–${ev.end}).`
+      })
+    }
+  }
+
+  // 3. Check confirmed busy availability blocks for this member
+  if (candOwnerName && Array.isArray(availabilityRows) && availabilityRows.length) {
+    for (const row of availabilityRows) {
+      if (!row || row.kind !== 'busy' || row.date !== candidate.date) continue
+      const rowMemberRef = { assigneeId: row.user_id || row.userId || '', owner: row.userName || row.owner || '' }
+      if (!memberIdentityMatches(candMemberRef, rowMemberRef, members)) continue
+      const bStart = parseSlotMinutes(row.start || row.start_time)
+      const bEnd = parseSlotMinutes(row.end || row.end_time)
+      if (!intervalsOverlap(candStart, candEnd, bStart, bEnd)) continue
+      hasAvailabilityConflict = true
+      conflicts.push({
+        type: 'availability_busy',
+        severity: 'error',
+        date: row.date,
+        start: row.start || row.start_time,
+        end: row.end || row.end_time,
+        title: row.note || 'Busy',
+        message: `${candOwnerName} is marked busy (${row.start || row.start_time}–${row.end || row.end_time}${row.note ? ` · ${row.note}` : ''}).`
+      })
+    }
+  }
+
+  return {
+    hasConflict: conflicts.length > 0,
+    conflicts,
+    hasSameTaskOverlap,
+    hasMemberOverlap,
+    hasAvailabilityConflict,
+    pastDeadline
+  }
+}
+
+/**
+ * Reconciles proposed AI work sessions against existing persisted project events.
+ * - Preserves completed/past sessions, manually edited sessions, unrelated tasks,
+ *   personal events, and team meetings.
+ * - Identifies exact future sessions that would be replaced vs unchanged vs added.
+ * - Deterministically drops/flags any conflicting proposed sessions before saving.
+ */
+export function reconcileProposedSessions({
+  existingEvents = [],
+  proposedSessions = [],
+  targetTaskIds = [],
+  tasks = [],
+  members = [],
+  availabilityRows = [],
+  today = '',
+  preserveManualEdits = true
+} = {}) {
+  const targetSet = new Set(targetTaskIds.map(String))
+  const slotKey = (e) => `${String(e.sourceTaskId || '')}|${e.date}|${e.start}|${e.end}`
+  const proposedKeys = new Set(proposedSessions.map(slotKey))
+
+  const preserved = []
+  const unchanged = []
+  const toReplace = []
+
+  for (const ev of existingEvents) {
+    const evTaskId = String(ev.sourceTaskId || '').trim()
+    const isTargetTask = evTaskId && targetSet.has(evTaskId)
+    if (!isTargetTask || !isLinkedTaskEvent(ev)) {
+      preserved.push(ev)
+      continue
+    }
+    const isPast = Boolean(today && ev.date && ev.date < today)
+    const isManual = preserveManualEdits && hasManualSessionEdits(ev)
+    if (isPast || isManual) {
+      preserved.push(ev)
+      continue
+    }
+    if (proposedKeys.has(slotKey(ev))) {
+      unchanged.push(ev)
+      continue
+    }
+    toReplace.push(ev)
+  }
+
+  const unchangedKeys = new Set(unchanged.map(slotKey))
+  const acceptedEvents = [...preserved, ...unchanged]
+  const toAdd = []
+  const rejectedConflicts = []
+
+  for (const prop of proposedSessions) {
+    const key = slotKey(prop)
+    if (unchangedKeys.has(key)) continue
+    const check = detectMemberScheduleConflicts({
+      candidate: prop,
+      projectEvents: [...acceptedEvents, ...toAdd],
+      tasks,
+      members,
+      availabilityRows
+    })
+    const hardConflicts = check.conflicts.filter((c) => c.severity === 'error')
+    if (hardConflicts.length) {
+      rejectedConflicts.push({ session: prop, conflicts: hardConflicts })
+      continue
+    }
+    toAdd.push(prop)
+  }
+
+  return {
+    preserved,
+    unchanged,
+    toReplace,
+    toAdd,
+    rejectedConflicts,
+    requiresConfirmation: toReplace.length > 0
   }
 }
 
