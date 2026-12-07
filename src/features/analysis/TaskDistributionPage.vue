@@ -40,6 +40,7 @@ import {
 import Icon from '../../components/Icon.vue'
 import Otter from '../../components/Otter.vue'
 import AppSelect from '../../components/AppSelect.vue'
+import { useThemeStore } from '../../stores/theme.js'
 import '../analysis/analysis.css'
 
 const s = useProjectStore()
@@ -49,6 +50,7 @@ const availabilityStore = useAvailabilityStore()
 const prodStore = useProductivityPreferencesStore()
 const g = useGithubStore()
 const gd = useGdocsStore()
+const themeStore = useThemeStore()
 const router = useRouter()
 const route = useRoute()
 const planValidation = computed({
@@ -2273,7 +2275,7 @@ function deleteTaskById(id) {
     <!-- Read-only task detail modal (opened by single-clicking a card or row) -->
     <Teleport to="body">
       <Transition name="detail-fade">
-        <div v-if="detailTask" class="task-detail-overlay" @click.self="requestCloseForm">
+        <div v-if="detailTask" class="task-detail-overlay" :data-modal-theme="themeStore.themeId" @click.self="requestCloseForm">
           <div class="task-detail-modal" role="dialog" aria-modal="true" :aria-label="isCreatingInModal ? 'Create task' : isEditingInModal ? `Edit task: ${detailTask.title}` : `Task details: ${detailTask.title}`">
             <header class="task-detail-header">
               <div class="task-detail-heading">
@@ -2313,8 +2315,8 @@ function deleteTaskById(id) {
                   </div>
                 </div>
                 <span v-if="!isCreatingInModal && !isEditingInModal" class="cu-status-pill" :class="statusPillClass(detailTask.status)">{{ statusLabel(detailTask.status) }}</span>
-                <span v-if="!isCreatingInModal && !isEditingInModal" class="cu-priority" :style="{ color: priorityColor(detailTask.priority) }">
-                  <i class="cu-priority-dot" :style="{ background: priorityColor(detailTask.priority) }" aria-hidden="true"></i>
+                <span v-if="!isCreatingInModal && !isEditingInModal" class="cu-priority" :class="priorityTone(detailTask.priority)">
+                  <Icon name="Flag" :size="12" />
                   {{ detailTask.priority }} priority
                 </span>
                 <span v-if="isEditingInModal" class="task-detail-mode-tag">Editing</span>
@@ -2792,7 +2794,7 @@ function deleteTaskById(id) {
     <!-- Delete task confirmation modal -->
     <Teleport to="body">
       <Transition name="detail-fade">
-        <div v-if="taskPendingDelete" class="delete-confirm-overlay" @click.self="cancelDeleteTask">
+        <div v-if="taskPendingDelete" class="delete-confirm-overlay" :data-modal-theme="themeStore.themeId" @click.self="cancelDeleteTask">
           <div class="delete-confirm-modal" role="alertdialog" aria-modal="true" aria-label="Delete task confirmation">
             <div class="delete-confirm-icon" aria-hidden="true">
               <Icon name="Trash2" :size="22" />
@@ -3095,27 +3097,37 @@ function deleteTaskById(id) {
 .task-session-dur { font-style: normal; font-size: 11.5px; font-weight: 600; color: #64748b; background: #eef2f7; border-radius: 999px; padding: 2px 8px; }
 .task-sessions-empty { margin: 4px 0 8px; font-size: 13px; color: #8794a8; background: #f8fafc; border: 1px dashed #dbe3ec; border-radius: 10px; padding: 14px; text-align: center; }
 
-/* Dark theme (midnight-aurora) — modal surfaces follow the theme shell */
-:global(.workspace-shell[data-theme="midnight-aurora"]) .task-detail-modal { background: var(--dm-card); border-color: var(--dm-border); }
-:global(.workspace-shell[data-theme="midnight-aurora"]) .task-detail-title { color: var(--dm-text); }
-:global(.workspace-shell[data-theme="midnight-aurora"]) .task-detail-desc,
-:global(.workspace-shell[data-theme="midnight-aurora"]) .task-detail-field dd { color: var(--dm-text-secondary); }
-:global(.workspace-shell[data-theme="midnight-aurora"]) .task-detail-grid,
-:global(.workspace-shell[data-theme="midnight-aurora"]) .task-detail-section,
-:global(.workspace-shell[data-theme="midnight-aurora"]) .task-detail-footer { border-top-color: var(--dm-border-subtle); }
-:global(.workspace-shell[data-theme="midnight-aurora"]) .task-planning-card,
-:global(.workspace-shell[data-theme="midnight-aurora"]) .task-session-row { background: var(--dm-raised); border-color: var(--dm-border); }
-:global(.workspace-shell[data-theme="midnight-aurora"]) .task-planning-card strong,
-:global(.workspace-shell[data-theme="midnight-aurora"]) .task-session-index,
-:global(.workspace-shell[data-theme="midnight-aurora"]) .task-session-time { color: var(--dm-text); }
-:global(.workspace-shell[data-theme="midnight-aurora"]) .task-planning-label { color: var(--dm-text-muted); }
-:global(.workspace-shell[data-theme="midnight-aurora"]) .task-planning-note,
-:global(.workspace-shell[data-theme="midnight-aurora"]) .task-session-when,
-:global(.workspace-shell[data-theme="midnight-aurora"]) .task-sessions-total { color: var(--dm-text-secondary); }
-:global(.workspace-shell[data-theme="midnight-aurora"]) .task-session-dur { background: var(--dm-overlay); color: var(--dm-text-secondary); }
-:global(.workspace-shell[data-theme="midnight-aurora"]) .task-sessions-empty { background: var(--dm-raised); border-color: var(--dm-border); color: var(--dm-text-secondary); }
-:global(.workspace-shell[data-theme="midnight-aurora"]) .task-detail-code { background: var(--dm-overlay); border-color: var(--dm-border); color: var(--dm-text-secondary); }
-
+/* Dark theme (midnight-aurora) — the modal is teleported to <body>, outside
+   .workspace-shell, so theming keys off the overlay's own data-modal-theme. */
+.task-detail-overlay[data-modal-theme="midnight-aurora"] {
+  --tdm-card: var(--dm-card);
+  --tdm-border: var(--dm-border);
+  --tdm-border-subtle: var(--dm-border-subtle);
+  --tdm-raised: var(--dm-raised);
+  --tdm-overlay: var(--dm-overlay);
+  --tdm-text: var(--dm-text);
+  --tdm-text-secondary: var(--dm-text-secondary);
+  --tdm-text-muted: var(--dm-text-muted);
+}
+.task-detail-overlay[data-modal-theme="midnight-aurora"] .task-detail-modal { background: var(--tdm-card); border-color: var(--tdm-border); }
+.task-detail-overlay[data-modal-theme="midnight-aurora"] .task-detail-title { color: var(--tdm-text); }
+.task-detail-overlay[data-modal-theme="midnight-aurora"] .task-detail-desc,
+.task-detail-overlay[data-modal-theme="midnight-aurora"] .task-detail-field dd { color: var(--tdm-text-secondary); }
+.task-detail-overlay[data-modal-theme="midnight-aurora"] .task-detail-grid,
+.task-detail-overlay[data-modal-theme="midnight-aurora"] .task-detail-section,
+.task-detail-overlay[data-modal-theme="midnight-aurora"] .task-detail-footer { border-top-color: var(--tdm-border-subtle); }
+.task-detail-overlay[data-modal-theme="midnight-aurora"] .task-planning-card,
+.task-detail-overlay[data-modal-theme="midnight-aurora"] .task-session-row { background: var(--tdm-raised); border-color: var(--tdm-border); }
+.task-detail-overlay[data-modal-theme="midnight-aurora"] .task-planning-card strong,
+.task-detail-overlay[data-modal-theme="midnight-aurora"] .task-session-index,
+.task-detail-overlay[data-modal-theme="midnight-aurora"] .task-session-time { color: var(--tdm-text); }
+.task-detail-overlay[data-modal-theme="midnight-aurora"] .task-planning-label { color: var(--tdm-text-muted); }
+.task-detail-overlay[data-modal-theme="midnight-aurora"] .task-planning-note,
+.task-detail-overlay[data-modal-theme="midnight-aurora"] .task-session-when,
+.task-detail-overlay[data-modal-theme="midnight-aurora"] .task-sessions-total { color: var(--tdm-text-secondary); }
+.task-detail-overlay[data-modal-theme="midnight-aurora"] .task-session-dur { background: var(--tdm-overlay); color: var(--tdm-text-secondary); }
+.task-detail-overlay[data-modal-theme="midnight-aurora"] .task-sessions-empty { background: var(--tdm-raised); border-color: var(--tdm-border); color: var(--tdm-text-secondary); }
+.task-detail-overlay[data-modal-theme="midnight-aurora"] .task-detail-code { background: var(--tdm-overlay); border-color: var(--tdm-border); color: var(--tdm-text-secondary); }
 /* ===== List-view status popover (opens under Edit button) ===== */
 .cu-row-btn.menu-open { background: #f8fafc; border-color: #cbd5e1; color: #25316d; }
 .cu-list-row.is-menu-open { position: relative; z-index: 50; }
