@@ -61,6 +61,7 @@ const planValidation = computed({
   set: (val) => { s.planValidation = val }
 })
 const showSaveConfirm = ref(false)
+const savingPlan = ref(false)
 const refining = ref(false)
 
 async function collectMemberPreferences() {
@@ -382,14 +383,28 @@ function requestSaveToProject() {
 }
 
 async function saveToProject(mode = 'replace') {
+  if (savingPlan.value) return
+  savingPlan.value = true
+  errorMessage.value = ''
   showSaveConfirm.value = false
   unlockAnalysisRoute()
-  await s.applyDistributedTasksToProject({ mode })
-  s.setOverviewStage('dashboard')
-  if (s.project) s.project.onboarded = true
-  stage.value = 'board'
-  if (route.query.stage) router.replace('/distribution')
-  window.scrollTo({ top: 0 })
+  try {
+    const ok = await s.applyDistributedTasksToProject({ mode })
+    if (ok === false) {
+      errorMessage.value = s.notice || 'Could not save the distributed tasks.'
+      return
+    }
+    s.setOverviewStage('dashboard')
+    if (s.project) s.project.onboarded = true
+    stage.value = 'board'
+    if (route.query.stage) router.replace('/distribution')
+    window.scrollTo({ top: 0 })
+  } catch (err) {
+    errorMessage.value = err?.message || 'Could not save the distributed tasks.'
+    s.notifyError(errorMessage.value)
+  } finally {
+    savingPlan.value = false
+  }
 }
 
 watch(
@@ -1876,13 +1891,13 @@ function deleteTaskById(id) {
             Choose whether to replace all saved tasks with this plan (updating {{ futureTaskSessionCount }} future scheduled {{ futureTaskSessionCount === 1 ? 'session' : 'sessions' }}; completed sessions, personal events, and team meetings are preserved), or keep your existing tasks and merge new ones.
           </p>
           <div style="display: flex; flex-wrap: wrap; gap: 8px;">
-            <button type="button" class="button primary" @click="saveToProject('replace')">
-              Replace {{ s.projectTasks.length }} saved {{ s.projectTasks.length === 1 ? 'task' : 'tasks' }}
+            <button type="button" class="button primary" :disabled="savingPlan" @click="saveToProject('replace')">
+              {{ savingPlan ? 'Saving…' : `Replace ${s.projectTasks.length} saved ${s.projectTasks.length === 1 ? 'task' : 'tasks'}` }}
             </button>
-            <button type="button" class="button secondary" @click="saveToProject('merge')">
+            <button type="button" class="button secondary" :disabled="savingPlan" @click="saveToProject('merge')">
               Keep existing &amp; merge new
             </button>
-            <button type="button" class="button secondary" @click="showSaveConfirm = false">
+            <button type="button" class="button secondary" :disabled="savingPlan" @click="showSaveConfirm = false">
               Cancel
             </button>
           </div>

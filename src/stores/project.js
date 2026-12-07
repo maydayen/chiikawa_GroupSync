@@ -1035,22 +1035,6 @@ export const useProjectStore = defineStore('project', {
             task.__slotPersisted = true
           }
         }
-      }
-      // Fire-and-forget persistence; failures are non-fatal (slots re-derive
-      // from calendar events on the next sync). Skipped in demo mode, where
-      // no Supabase client exists. Uses the column-fallback writer so a
-      // not-yet-migrated database silently skips the optional slot columns.
-      if (!isDemoMode && slotPersistQueue.length) {
-        for (const { id, start, end } of slotPersistQueue) {
-          writeWithColumnFallback(
-            (payload) => supabase.from('tasks').update(payload).eq('id', id),
-            { start_time: start, end_time: end },
-            4,
-            'tasks:update'
-          ).then(({ error }) => {
-            if (error) console.warn('[TaskSlots] failed to persist time slot:', error.message)
-          })
-        }
         if (linked.length) {
           const planned = computePlannedCompletionFromSessions(linked, {
             officialDeadline: task.due,
@@ -1074,6 +1058,22 @@ export const useProjectStore = defineStore('project', {
           } else if (typeof task.schedulingRisk === 'string' && task.schedulingRisk.startsWith('Scheduled work sessions extend to ')) {
             task.schedulingRisk = ''
           }
+        }
+      }
+      // Fire-and-forget persistence; failures are non-fatal (slots re-derive
+      // from calendar events on the next sync). Skipped in demo mode, where
+      // no Supabase client exists. Uses the column-fallback writer so a
+      // not-yet-migrated database silently skips the optional slot columns.
+      if (!isDemoMode && slotPersistQueue.length) {
+        for (const { id, start, end } of slotPersistQueue) {
+          writeWithColumnFallback(
+            (payload) => supabase.from('tasks').update(payload).eq('id', id),
+            { start_time: start, end_time: end },
+            4,
+            'tasks:update'
+          ).then(({ error }) => {
+            if (error) console.warn('[TaskSlots] failed to persist time slot:', error.message)
+          })
         }
       }
     },
@@ -2689,7 +2689,7 @@ export const useProjectStore = defineStore('project', {
                       const members = (memRows || [])
                         .filter((m) => m.workspace_id === w.id)
                         .map((m) => ({
-                          id: m.user_id || m.id,
+                          id: m.user_id || '',
                           rowId: m.id,
                           name: m.display_name || m.email,
                           email: m.email,
@@ -4194,27 +4194,39 @@ export const useProjectStore = defineStore('project', {
       } else {
         if (!isMerge) {
           const { error: deleteErr } = await supabase.from('tasks').delete().eq('project_id', this.selected)
-          if (deleteErr) { this.notify(dbError('replace the previous tasks')); return }
+          if (deleteErr) { this.notifyError(dbError('replace the previous tasks', deleteErr)); return false }
         }
         if (mapped.length) {
-          let { error } = await supabase.from('tasks').insert(
-            mapped.map((t) => ({ project_id: this.selected, ...taskToDb(t, this.memberByName, { members: this.members, strictUuids: true }) }))
-          )
-          if (error && (isMissingColumnError(error) || String(error.code || '') === '22P02')) {
-            const retry = await supabase.from('tasks').insert(
-              mapped.map((t) => ({ project_id: this.selected, ...taskToDb(t, this.memberByName, { includePlanning: false, members: this.members, strictUuids: true }) }))
-            )
-            error = retry.error
+          const buildRows = ({ includePlanning = true, clearAssignee = false } = {}) =>
+            mapped.map((t) => {
+              const row = { project_id: this.selected, ...taskToDb(t, this.memberByName, { includePlanning, members: this.members, strictUuids: true }) }
+              if (clearAssignee) row.assignee_id = null
+              return row
+            })
+          let { error } = await supabase.from('tasks').insert(buildRows({ includePlanning: true }))
+          if (error && (String(error.code || '') === '23503' || /assignee_id|foreign key/i.test(String(error.message || '')))) {
+            const retryFk = await supabase.from('tasks').insert(buildRows({ includePlanning: true, clearAssignee: true }))
+            error = retryFk.error
           }
-          if (error) { this.notify(dbError('save the distributed tasks', error)); return }
+          if (error && (isMissingColumnError(error) || String(error.code || '') === '22P02')) {
+            const retry = await supabase.from('tasks').insert(buildRows({ includePlanning: false }))
+            error = retry.error
+            if (error && (String(error.code || '') === '23503' || /assignee_id|foreign key/i.test(String(error.message || '')))) {
+              const retryBoth = await supabase.from('tasks').insert(buildRows({ includePlanning: false, clearAssignee: true }))
+              error = retryBoth.error
+            }
+          }
+          if (error) { this.notifyError(dbError('save the distributed tasks', error)); return false }
         }
         const { data } = await supabase.from('tasks').select('*').eq('project_id', this.selected)
         if (data) {
           this.tasks = data.map((row) => {
             const ui = taskFromDb(row, this.memberById)
             const matched = mapped.find((m) => m.title === ui.title && m.owner === ui.owner)
+              || mapped.find((m) => m.title === ui.title)
             return {
               ...ui,
+              ...(!row.assignee_id && matched?.owner ? { owner: matched.owner } : {}),
               ...(matched?.targetDate && !ui.targetDate ? { targetDate: matched.targetDate } : {}),
               ...(matched?.estimatedHours && ui.estimatedHours == null ? { estimatedHours: matched.estimatedHours, remainingHours: matched.remainingHours } : {}),
               ...(matched?.planningHistory?.length && !ui.planningHistory?.length ? { planningHistory: matched.planningHistory } : {})
@@ -4432,6 +4444,7 @@ export const useProjectStore = defineStore('project', {
         ? ` ${atRiskTasks.length} ${atRiskTasks.length === 1 ? 'task needs' : 'tasks need'} attention due to limited availability before the deadline.`
         : ''
       this.notify(`Saved ${persistedPairs.length} distributed tasks with ${reconciliation.unchanged.length + reconciliation.toAdd.length} scheduled work blocks.${riskSuffix}`)
+      return true
     },
     leaveDemoWorkspace() { this.assistantOpen = false },
     resetNotice() {
