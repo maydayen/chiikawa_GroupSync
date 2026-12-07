@@ -2048,11 +2048,11 @@ const GITHUB_INSIGHTS_FORMAT = {
     properties: {
       reply: {
         type: 'string',
-        description: 'Direct, evidence-based answer citing exact commits, files, pull requests, reviews, and tasks from the provided context.'
+        description: 'Brief, scannable Markdown answer (about 50-90 words max, 3-5 short bullets). Use **bold** for key phases, status, metrics, contributors, PRs/modules, and urgent gaps. Cite only verified records.'
       },
       observations: {
         type: 'array',
-        description: '2-4 concise contribution or workload suggestions grounded strictly in the provided data.',
+        description: '2-3 very concise contribution or workload suggestions (1 short sentence each) grounded strictly in the provided data.',
         items: {
           type: 'object',
           properties: {
@@ -2110,10 +2110,14 @@ export async function analyzeGithubContributions({
     systemInstruction: [
       `You are Syncy, the AI contribution advisor for "${projectName}".`,
       'Ground every claim strictly in the provided GitHub repository context and SyncKita task records. Never invent commits, PRs, files, or numbers.',
+      'Style & formatting rules (strict):',
+      '- Be concise and scannable: keep `reply` under ~90 words using 3-5 short bullet points (no long paragraphs or filler).',
+      '- Highlight important phrases with Markdown **bold** — always bold the current phase/status, key counts, contributor names, PR/module names, and critical gaps or next steps (e.g., `- **Current Phase:** ...`, `- **Top Progress:** ...`, `- **Needs Attention:** ...`).',
+      '- Keep each `observation.detail` to one short sentence (under 20 words).',
       'Important fairness rules:',
       '- Never equate commit count with actual effort or engineering quality.',
-      '- Never assume a member with fewer commits is inactive; explicitly check non-coding tasks (documentation, research, testing, design, meeting coordination) and code reviews.',
-      '- Frame all workload and progress observations as helpful suggestions for the team to review, not absolute facts.'
+      '- Never assume a member with fewer commits is inactive; check non-coding tasks (documentation, research, testing, design, coordination) and code reviews.',
+      '- Frame workload and progress observations as helpful suggestions, not absolute facts.'
     ].join('\n'),
     prompt: `Workspace & GitHub data:\n${snapshot.slice(0, 24000)}\n\nQuestion: ${userQuestion}`,
     responseFormat: GITHUB_INSIGHTS_FORMAT,

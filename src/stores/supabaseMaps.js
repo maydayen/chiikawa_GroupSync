@@ -60,9 +60,22 @@ export function initialsForEmail(email) {
 // adaptive planning fields are included only when present on the task object
 // (and `options.includePlanning !== false`) for backwards compatibility with
 // pre-migration databases and existing unit tests.
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+const DATE_ONLY_RE = /^\d{4}-\d{2}-\d{2}$/
+
+function toDbDate(value) {
+  const s = String(value || '').trim()
+  return DATE_ONLY_RE.test(s) ? s : null
+}
+
+export function isValidUuid(value) {
+  return UUID_RE.test(String(value || '').trim())
+}
+
 export function taskToDb(task, memberIdByName, options = {}) {
   const membersList = Array.isArray(options) ? options : (Array.isArray(options?.members) ? options.members : [])
   const includePlanning = Array.isArray(options) ? true : options?.includePlanning !== false
+  const strictUuids = !Array.isArray(options) && Boolean(options?.strictUuids)
   const ownerRaw = String(task.owner || '').trim()
   const isExplicitUnassigned = task.owner !== undefined && (!ownerRaw || ownerRaw.toLowerCase() === 'unassigned')
   let assigneeId = null
@@ -91,8 +104,8 @@ export function taskToDb(task, memberIdByName, options = {}) {
   }
   const row = {
     title: String(task.title || '').trim(),
-    assignee_id: assigneeId,
-    due_date: task.due || null,
+    assignee_id: strictUuids ? (isValidUuid(assigneeId) ? String(assigneeId).trim() : null) : assigneeId,
+    due_date: toDbDate(task.due),
     status: statusToDb(task.status),
     priority: priorityToDb(task.priority)
   }
@@ -111,10 +124,10 @@ export function taskToDb(task, memberIdByName, options = {}) {
   if (!includePlanning) return row
 
   if (task.targetDate !== undefined) {
-    row.ai_target_date = task.targetDate || null
+    row.ai_target_date = toDbDate(task.targetDate)
   }
   if (task.revisedTargetDate !== undefined) {
-    row.revised_target_date = task.revisedTargetDate || null
+    row.revised_target_date = toDbDate(task.revisedTargetDate)
   }
   if (task.estimatedHours !== undefined) {
     const val = Number(task.estimatedHours)
@@ -128,9 +141,10 @@ export function taskToDb(task, memberIdByName, options = {}) {
     row.completed_at = task.completedAt || null
   }
   if (task.dependsOnTaskIds !== undefined) {
-    row.depends_on_task_ids = Array.isArray(task.dependsOnTaskIds)
+    const ids = Array.isArray(task.dependsOnTaskIds)
       ? task.dependsOnTaskIds.map((id) => String(id)).filter(Boolean)
       : []
+    row.depends_on_task_ids = strictUuids ? ids.filter((id) => isValidUuid(id)) : ids
   }
   if (task.planningHistory !== undefined) {
     row.planning_history = Array.isArray(task.planningHistory) ? task.planningHistory : []
