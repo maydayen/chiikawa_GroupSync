@@ -586,7 +586,12 @@ body:has(.workspace-shell){background:#f4f5f7}
 /* Event card drag-to-reschedule & resize */
 .calendar-event{touch-action:none}
 .schedule-view .calendar-event{cursor:grab}
+.schedule-view .calendar-event:active{cursor:grabbing}
 .schedule-view .calendar-event.dragging{cursor:grabbing;opacity:.75;z-index:4;pointer-events:none}
+body.schedule-dragging-move,
+body.schedule-dragging-move *{cursor:grabbing !important;user-select:none !important}
+body.schedule-dragging-resize,
+body.schedule-dragging-resize *{cursor:ns-resize !important;user-select:none !important}
 .calendar-event .resize-handle{position:absolute;left:0;right:0;bottom:0;height:7px;cursor:ns-resize;border-radius:0 0 6px 6px;background:transparent;transition:background .15s ease}
 .calendar-event .resize-handle:hover{background:rgba(0,0,0,0.08)}
 .drag-ghost{position:absolute;z-index:5;border-radius:8px;border:1.5px dashed currentColor;background:rgba(255,255,255,0.65);backdrop-filter:blur(2px);padding:6px 7px;display:flex;flex-direction:column;gap:2px;pointer-events:none;box-shadow:0 4px 14px rgba(31,58,82,0.18)}
