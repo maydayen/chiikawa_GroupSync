@@ -433,14 +433,21 @@ onBeforeUnmount(() => {
 .auth-swap-leave-to { opacity: 0; transform: translateY(-4px); }
 
 @media (max-width: 900px) { .login-form { padding: 40px 30px; } }
-@media (max-width: 760px) {
-  .login-page { padding: 22px 16px; gap: 22px; }
-  .login-card { grid-template-columns: 1fr; margin: 0 auto; }
+@media (max-width: 767px) {
+  .login-page { min-height: 100dvh; padding: 18px 14px 28px; gap: 18px; }
+  .login-card { grid-template-columns: 1fr; margin: 0 auto; border-radius: 18px; }
   .login-art { padding: 0; border: 0; min-height: 0; }
-  .login-art h2 { font-size: 1.5rem; margin-bottom: 6px; }
+  .login-art h2 { font-size: 1.45rem; margin-bottom: 6px; }
   .login-art p { font-size: .875rem; }
-  .login-form { padding: 32px 24px; }
-  .login-form h1 { font-size: 1.65rem; }
+  .login-form { padding: 28px 22px; }
+  .login-form h1 { font-size: 1.6rem; }
+  .login-form input { font-size: 16px; }
+}
+@media (max-width: 479px) {
+  .login-page { padding: 14px 10px 24px; gap: 14px; }
+  .login-form { padding: 22px 16px; }
+  .login-form h1 { font-size: 1.45rem; }
+  .login-preview button { min-height: 40px; }
 }
 
 @media (prefers-reduced-motion: reduce) {

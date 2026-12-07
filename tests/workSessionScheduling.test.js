@@ -30,7 +30,7 @@ test('1. A 4-hour task divides into two non-overlapping 2-hour sessions and part
     effort: '4h',
     estimatedHours: 4
   }
-  const planned = planTaskEvents({
+  const { planned, atRiskTasks } = planTaskEvents({
     tasks: [task],
     projectId: 'proj-1',
     events: [],
@@ -54,7 +54,7 @@ test('1. A 4-hour task divides into two non-overlapping 2-hour sessions and part
   assert.equal(check.hasConflict, false)
 
   // If 2h is already scheduled, re-running planner only schedules the remaining 2h (not another 4h)
-  const topUp = planTaskEvents({
+  const { planned: topUp } = planTaskEvents({
     tasks: [task],
     projectId: 'proj-1',
     events: [planned[0]],
@@ -74,7 +74,7 @@ test('2. Different team members can work simultaneously while same-member overla
   const availability = [
     { user_id: 'u-jun', date: '2026-12-10', start_time: '09:00', end_time: '11:00', kind: 'busy', note: 'Lecture' }
   ]
-  const planned = planTaskEvents({
+  const { planned, atRiskTasks } = planTaskEvents({
     tasks,
     projectId: 'proj-1',
     events: [],
@@ -170,7 +170,7 @@ test('3. Workload summary computes accurate Session X/Y labels, avoids double-co
 
   const summary = computeTaskSessionSummary(parentTask, events, MEMBERS, 'p1', [parentTask])
   assert.equal(summary.sessionCount, 3)
-  assert.deepEqual(summary.sessions.map((s) => s.sessionLabel), ['Session 1/3', 'Session 2/3', 'Session 3/3'])
+  assert.deepEqual(summary.sessions.map((s) => s.sessionLabel), ['Session 1 of 3', 'Session 2 of 3', 'Session 3 of 3'])
   assert.equal(summary.estimatedHours, 4, 'Task estimate must never be overwritten')
   assert.equal(summary.rawScheduledHours, 6)
   assert.equal(summary.scheduledHours, 5, 'Overlapping 09:00-11:00 + 10:00-12:00 must count as 3h, not 4h')
@@ -295,4 +295,28 @@ test('6. Schedule UI renders compact Session X/Y badge, parent task & workload b
   assert.match(meetingsVue, /Save anyway \(override conflict\)/)
   assert.match(distVue, /futureTaskSessionCount/)
   assert.match(distVue, /detectMemberScheduleConflicts/)
+})
+
+test('7. At-risk flagging and cross-view session numbering stay consistent after scheduling changes', () => {
+  // The shared planner surfaces (not silently drops) infeasible workloads.
+  const { planned, atRiskTasks } = planTaskEvents({
+    tasks: [{ id: 't-risk', title: 'Impossible load', owner: 'Jun Wei', assigneeId: 'u-jun', due: '2026-12-10', estimatedHours: 40 }],
+    projectId: 'proj-1',
+    events: [],
+    members: MEMBERS,
+    today: '2026-12-08',
+    now: Date.parse('2026-12-08T00:00:00Z')
+  })
+  // Some sessions fit before the deadline; the remainder is flagged, never scheduled past it.
+  assert.ok(planned.length > 0)
+  assert.ok(planned.every((e) => e.date <= '2026-12-10'))
+  assert.equal(computeNonOverlappingMinutes(planned) < 40 * 60, true, 'less than the full 40h estimate fits before the deadline')
+  const risk = atRiskTasks.find((r) => r.taskId === 't-risk')
+  assert.ok(risk, 'task whose effort exceeds pre-deadline availability must be flagged')
+  assert.match(risk.reason, /Insufficient availability before official deadline/)
+
+  // Overview must deduplicate exact-slot duplicates before numbering sessions,
+  // matching the Schedule page behaviour.
+  const dashSource = readFileSync(new URL('../src/features/dashboard/DashboardPage.vue', import.meta.url), 'utf8')
+  assert.match(dashSource, /detectDuplicateTaskEvents/, 'Overview session lookup must canonicalize duplicates')
 })

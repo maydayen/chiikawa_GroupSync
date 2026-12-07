@@ -225,13 +225,13 @@ function openReceipt(expense){if(expense.receiptData)window.open(expense.receipt
   <thead><tr><th>Expense</th><th>Category</th><th>Paid by</th><th>Date</th><th>Amount</th><th>Receipt</th><th class="actions-col"><span class="sr-only">Actions</span></th></tr></thead>
   <tbody>
    <tr v-for="e in logExpenses" :key="e.id" :class="{'filter-hit':categoryOf(e)===activeCategory||e.owner===activeOwner,'editing-row':e.id===editingId}">
-    <td><strong>{{e.name}}</strong></td>
-    <td><span class="category-chip" @click="toggleCategory(categoryOf(e))" :title="'Filter by '+categoryOf(e)">{{categoryOf(e)}}</span></td>
-    <td>{{e.owner}}</td>
-    <td>{{e.date}}</td>
-    <td>RM {{e.amount.toFixed(2)}}</td>
-    <td class="receipt-cell"><button v-if="e.receiptData" type="button" class="receipt-view" :aria-label="`Open receipt for ${e.name}`" @click="openReceipt(e)"><Icon name="FileText" :size="14"/><span>{{e.receiptName||'receipt'}}</span></button><span v-else class="receipt-none">—</span></td>
-    <td class="actions-col"><button class="budget-icon-btn log-delete" :aria-label="`Delete ${e.name}`" @click="remove(e)"><Icon name="Trash2" :size="15"/></button></td>
+    <td data-label="Expense"><strong>{{e.name}}</strong></td>
+    <td data-label="Category"><span class="category-chip" @click="toggleCategory(categoryOf(e))" :title="'Filter by '+categoryOf(e)">{{categoryOf(e)}}</span></td>
+    <td data-label="Paid by">{{e.owner}}</td>
+    <td data-label="Date">{{e.date}}</td>
+    <td data-label="Amount">RM {{e.amount.toFixed(2)}}</td>
+    <td data-label="Receipt" class="receipt-cell"><button v-if="e.receiptData" type="button" class="receipt-view" :aria-label="`Open receipt for ${e.name}`" @click="openReceipt(e)"><Icon name="FileText" :size="14"/><span>{{e.receiptName||'receipt'}}</span></button><span v-else class="receipt-none">—</span></td>
+    <td data-label="Actions" class="actions-col"><button class="budget-icon-btn log-delete" :aria-label="`Delete ${e.name}`" @click="remove(e)"><Icon name="Trash2" :size="15"/></button></td>
    </tr>
   </tbody>
  </table></div>

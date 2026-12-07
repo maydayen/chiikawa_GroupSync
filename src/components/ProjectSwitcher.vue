@@ -22,7 +22,7 @@ const pos = reactive({ top: 0, left: 0, width: 236 })
 function updatePosition() {
   if (!triggerEl.value) return
   const rect = triggerEl.value.getBoundingClientRect()
-  const isMobile = window.innerWidth <= 760
+  const isMobile = window.innerWidth <= 767
   const useSidePopover = props.collapsed && !isMobile
 
   if (useSidePopover) {
@@ -371,13 +371,18 @@ onBeforeUnmount(() => {
   color: #223457;
 }
 
-@media (max-width: 760px) {
+@media (max-width: 767px) {
   .ps-trigger.collapsed {
     width: 100%;
     height: auto;
     padding: 8px 10px;
     justify-content: flex-start;
     gap: 9px;
+  }
+  .ps-trigger,
+  .ps-item,
+  .ps-action-btn {
+    min-height: 44px;
   }
 }
 

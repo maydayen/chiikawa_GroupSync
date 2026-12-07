@@ -81,7 +81,7 @@ test('overdue signals exclude completed, missing, malformed and due-today tasks'
 test('new meeting and work recommendations exclude past slots',()=>{
  const now=Date.parse('2026-12-06T04:15:00Z')
  assert.deepEqual(futureSlots([{date:'2026-12-05',start:'18:00'},{date:'2026-12-06',start:'12:00'},{date:'2026-12-06',start:'13:00'}],now).map(s=>s.start),['13:00'])
- const blocks=planTaskEvents({tasks:[{id:1,title:'Work',due:'2026-12-06',effort:'2h'}],projectId:'p',events:[],today:'2026-12-06',now})
+ const {planned:blocks}=planTaskEvents({tasks:[{id:1,title:'Work',due:'2026-12-06',effort:'2h'}],projectId:'p',events:[],today:'2026-12-06',now})
  assert.equal(blocks[0].start,'12:30')
  assert.equal(remainingWorkingMinutes('2026-12-07',{now:Date.parse('2026-12-04T09:00:00Z')}),600)
 })

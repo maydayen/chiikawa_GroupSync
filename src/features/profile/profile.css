@@ -846,7 +846,7 @@
   color: var(--theme-primary, #416bc6);
 }
 
-@media (max-width: 760px) {
+@media (max-width: 767px) {
   .prod-style-grid {
     grid-template-columns: 1fr;
   }
@@ -877,7 +877,13 @@
   }
 }
 
-@media (max-width: 500px) {
+@media (max-width: 479px) {
+  .profile-hero-inner {
+    padding: 20px 14px;
+  }
+  .profile-section {
+    padding: 16px 14px;
+  }
   .theme-grid {
     grid-template-columns: 1fr;
   }

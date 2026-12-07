@@ -552,7 +552,7 @@
   align-items: center;
   justify-content: center;
   gap: 16px;
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
 }
 
 .donut-legend {
@@ -563,12 +563,19 @@
   gap: 10px;
   align-content: center;
   flex: 1 1 160px;
+  min-width: 0;
   max-width: 260px;
 }
 
 .donut-chart-wrap {
   flex-shrink: 0;
   line-height: 0;
+  max-width: 100%;
+}
+
+.donut-chart-wrap svg {
+  max-width: 100%;
+  height: auto;
 }
 
 .donut-legend li,
@@ -821,10 +828,115 @@
   .bar-legend-row { min-width: 0; }
 }
 
-@media (max-width: 700px) {
+@media (max-width: 767px) {
+  .budget-page {
+    padding: 16px 14px;
+    gap: 16px;
+    border-radius: 16px;
+  }
+  .budget-card {
+    padding: 18px 16px;
+    border-radius: 16px;
+  }
   .budget-kpi-strip { grid-template-columns: 1fr; }
   .budget-form { grid-template-columns: 1fr; }
+  .budget-form-actions { flex-wrap: wrap; }
+  .budget-btn { min-height: 42px; }
+  .budget-icon-btn { width: 38px; height: 38px; }
+  .donut-body {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 14px;
+  }
+  .donut-chart-wrap {
+    display: flex;
+    justify-content: center;
+  }
+  .donut-legend {
+    flex: none;
+    max-width: none;
+    width: 100%;
+    gap: 8px;
+  }
   .bar-legend { grid-template-columns: 1fr; }
+  .log-header h2 {
+    flex: 1 1 100%;
+    margin-bottom: 4px;
+  }
+  .expense-log-card .table-wrap {
+    overflow: visible;
+  }
+  .expense-log-card thead {
+    display: none;
+  }
+  .expense-log-card tbody {
+    display: grid;
+    gap: 10px;
+  }
+  .expense-log-card tbody tr {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px 12px;
+    padding: 14px;
+    border: 1px solid var(--border-subtle);
+    border-radius: 12px;
+    background: var(--surface-subtle);
+  }
+  .expense-log-card td {
+    display: block;
+    padding: 0;
+    border: 0;
+    min-width: 0;
+  }
+  .expense-log-card td:first-child {
+    grid-column: 1 / -1;
+    font-size: 14px;
+  }
+  .expense-log-card td:not(:first-child):not(.actions-col)::before {
+    content: attr(data-label);
+    display: block;
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--ink-secondary);
+    margin-bottom: 3px;
+  }
+  .expense-log-card td.actions-col {
+    grid-column: 1 / -1;
+    width: auto;
+    display: flex;
+    justify-content: flex-end;
+    border-top: 1px solid var(--border-subtle);
+    padding-top: 8px;
+  }
+  .receipt-cell {
+    max-width: none;
+  }
+  .toast.toast,
+  .workspace-shell .toast {
+    top: 62px;
+    right: 12px;
+    left: 12px;
+    width: auto;
+    max-width: calc(100vw - 24px);
+  }
+}
+
+@media (max-width: 479px) {
+  .budget-page {
+    padding: 14px 10px;
+  }
+  .budget-card {
+    padding: 15px 12px;
+  }
+  .kpi-edit {
+    flex-wrap: wrap;
+  }
+  .expense-log-card tbody tr {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .settlement-row {
+    flex-wrap: wrap;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

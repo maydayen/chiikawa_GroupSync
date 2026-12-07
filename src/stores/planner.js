@@ -79,6 +79,8 @@ function busyAvailabilityForTask(availability = [], task, members = []) {
 // - Prevents same-member & same-task overlaps, respecting meetings & busy availability.
 // - Accounts for existing persisted sessions of the same task so total scheduled hours
 //   match estimated effort instead of repeatedly over-allocating.
+// - Partially schedulable tasks keep the sessions that fit before the deadline and
+//   return the task flagged as scheduling-risky instead of silently dropping it.
 export function planTaskEvents({
   tasks,
   projectId,
@@ -90,16 +92,26 @@ export function planTaskEvents({
   timeZone = preferredTimeZone()
 }) {
   const planned = []
+  const atRiskTasks = []
   const busy = [...events]
   const current = zonedParts(now, timeZone)
 
   for (const [index, task] of tasks.entries()) {
-    const due = task.due || today
+    const due = task.officialDeadline || task.due || today
     const lookbackStart = shiftDay(due, -(MAX_LOOKBACK_DAYS - 1))
     const startDay = lookbackStart < today ? today : lookbackStart
-    // Overdue tasks (due before today) still get blocks starting today;
-    // future tasks never schedule past their official deadline.
-    const endDay = due < startDay ? startDay : due
+    // Never silently schedule AI work sessions after the official deadline.
+    // If the deadline has already passed (due < startDay), skip auto-scheduling
+    // so the task is surfaced as at-risk rather than placed past its deadline.
+    if (due < startDay) {
+      atRiskTasks.push({
+        taskId: String(task.id ?? index),
+        title: task.title || `Task ${index + 1}`,
+        reason: `Official deadline (${due}) has already passed; remaining effort cannot be scheduled before it.`
+      })
+      continue
+    }
+    const endDay = due
 
     const totalRequiredMinutes = Math.round(effortHours(task.estimatedHours ?? task.effort) * 60)
     const alreadyScheduled = task?.id
@@ -110,6 +122,7 @@ export function planTaskEvents({
     if (remaining < 30) continue
 
     const memberAvailBusy = busyAvailabilityForTask(availability, task, members)
+    const requiredMinutes = remaining
     let day = startDay
     let sessionSeq = alreadyScheduled.length
     while (remaining > 0 && day <= endDay) {
@@ -153,7 +166,18 @@ export function planTaskEvents({
       }
       day = shiftDay(day, 1)
     }
+    // A task whose remaining effort did not fully fit before its official
+    // deadline is flagged at-risk rather than silently under-scheduled.
+    if (remaining > 0) {
+      const schedulableHours = Math.round((requiredMinutes - remaining) / 60 * 10) / 10
+      const requiredHours = Math.round(requiredMinutes / 60 * 10) / 10
+      atRiskTasks.push({
+        taskId: String(task.id ?? index),
+        title: task.title || `Task ${index + 1}`,
+        reason: `Insufficient availability before official deadline (${due}): only ${schedulableHours}h of ${requiredHours}h could be scheduled. Consider reassigning, freeing slots, or extending the deadline.`
+      })
+    }
   }
-  return planned
+  return { planned, atRiskTasks }
 }
 

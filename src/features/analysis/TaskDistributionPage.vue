@@ -174,12 +174,45 @@ const totalUnscheduledHours = computed(() => workloadSummary.value.totals.totalU
 const hasManualDraftEdits = computed(() => s.distributedTasks.some((t) => t?.editedByUser))
 
 function markTaskEdited(task) {
-  if (task) task.editedByUser = true
+  if (task) {
+    task.editedByUser = true
+    const officialDue = isDateOnly(task.due) ? task.due : (isDateOnly(task.officialDeadline) ? task.officialDeadline : '')
+    if (officialDue) {
+      task.officialDeadline = officialDue
+      if (isDateOnly(task.targetDate) && task.targetDate > officialDue) {
+        task.targetDate = officialDue
+      }
+    }
+    if (hasValidAllocation(task) && Array.isArray(task.suggestedSessions) && task.suggestedSessions.length) {
+      const slotDate = task.allocatedDate || task.suggestedSessions[0].date || task.targetDate || officialDue
+      task.suggestedSessions[0] = {
+        ...task.suggestedSessions[0],
+        date: slotDate,
+        start: task.allocatedStart,
+        end: task.allocatedEnd
+      }
+    }
+    const sched = taskScheduledHours(task)
+    const est = taskEstimatedHours(task)
+    task.scheduledHours = sched
+    task.unscheduledHours = Math.round(Math.max(0, est - sched) * 10) / 10
+    const latestSession = Array.isArray(task.suggestedSessions) && task.suggestedSessions.length
+      ? [...task.suggestedSessions].map((sess) => sess?.date).filter(isDateOnly).sort().pop() || ''
+      : (isDateOnly(task.allocatedDate) ? task.allocatedDate : '')
+    if (latestSession && officialDue && latestSession > officialDue) {
+      task.schedulingRisk = `Scheduled work session (${latestSession}) is after the official deadline (${officialDue}).`
+    } else if (typeof task.schedulingRisk === 'string' && task.schedulingRisk.startsWith('Scheduled work session (')) {
+      task.schedulingRisk = ''
+    }
+  }
   s.persistProjectAnalysisContext(s.selected)
 }
 
 function taskClashes(task) {
-  return clashesWithEvents(task, projectCalendarEvents.value)
+  const officialDue = isDateOnly(task?.officialDeadline) ? task.officialDeadline : (isDateOnly(task?.due) ? task.due : '')
+  const hasPastDeadlineSession = officialDue && Array.isArray(task?.suggestedSessions)
+    && task.suggestedSessions.some((sess) => isDateOnly(sess?.date) && sess.date > officialDue)
+  return Boolean(hasPastDeadlineSession || clashesWithEvents(task, projectCalendarEvents.value, s.members))
 }
 function slotLabel(task) {
   if (!hasValidAllocation(task)) return ''
@@ -423,11 +456,7 @@ function syncOnEntry() {
   }
 }
 
-onMounted(() => {
-  syncOnEntry()
-
-  // Deep-link from the dashboard's New task / Add task buttons: open the To Do
-  // column's inline creator with the title focused, then clear the flag.
+function consumeTaskRouteQuery() {
   if (route.query.newTask === '1') {
     stage.value = 'board'
     openCreateTask('To do')
@@ -435,22 +464,40 @@ onMounted(() => {
     return
   }
 
-  // Deep-link from the dashboard's task rows / deadline card: open the inline
-  // editor directly on the referenced task.
+  // Deep-link from Overview task cards: open the read-only Task Detail popup.
+  if (route.query.viewTask) {
+    stage.value = 'board'
+    hydrateDistributedFromProject()
+    const target = s.projectTasks.find((t) => String(t.id) === String(route.query.viewTask))
+      || s.distributedTasks.find((t) => String(t.id) === String(route.query.viewTask))
+    if (target) {
+      openDetail(target)
+    }
+    router.replace({ path: '/distribution' })
+    return
+  }
+
+  // Deep-link from the dashboard's deadline card / edit trigger: open edit mode directly.
   if (route.query.editTask) {
     stage.value = 'board'
     hydrateDistributedFromProject()
-    const target = s.distributedTasks.find((t) => String(t.id) === String(route.query.editTask))
-      || s.projectTasks.find((t) => String(t.id) === String(route.query.editTask))
+    const target = s.projectTasks.find((t) => String(t.id) === String(route.query.editTask))
+      || s.distributedTasks.find((t) => String(t.id) === String(route.query.editTask))
     if (target) {
       openTaskEditModal(target)
     }
     router.replace({ path: '/distribution' })
   }
+}
+
+onMounted(() => {
+  syncOnEntry()
+  consumeTaskRouteQuery()
 })
 
 onActivated(() => {
   syncOnEntry()
+  consumeTaskRouteQuery()
 })
 
 /* ===== Tasks board (copied from TasksPage) ===== */
@@ -1012,6 +1059,109 @@ function sessionStatsLabel(task) {
   return `${count} session${count === 1 ? '' : 's'} · ${dur}`
 }
 
+function statusMetaFor(status) {
+  return STATUS_OPTIONS.find((o) => o.value === status) || STATUS_OPTIONS[0]
+}
+
+function formatCompactHours(hours) {
+  if (!Number.isFinite(hours) || hours <= 0) return ''
+  const rounded = Math.round(hours * 10) / 10
+  return Number.isInteger(rounded) ? `${rounded}h` : `${rounded.toFixed(1)}h`
+}
+
+function parseMinutesSafe(hhmm) {
+  const m = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(String(hhmm || '').trim())
+  return m ? Number(m[1]) * 60 + Number(m[2]) : null
+}
+
+function taskScheduleDetails(task) {
+  const deadline = getDueBadge(task)
+  const fullDeadlineDate = task?.due && isDateOnly(task.due)
+    ? formatDate(task.due, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' })
+    : (task?.due || 'No deadline set')
+
+  const linkedId = calendar.getLinkedEventId(s.selected, task.id)
+  const rawBlocks = findEventsForTask(task, calendar.events, s.selected, linkedId, s.projectTasks)
+  const seen = new Set()
+  const uniqueBlocks = rawBlocks.filter((b) => {
+    const key = b.id || `${b.date}-${b.start}-${b.end}`
+    if (seen.has(key)) return false
+    seen.add(key)
+    return true
+  }).sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')) || String(a.start || '').localeCompare(String(b.start || '')))
+
+  let totalMins = 0
+  const totalCount = uniqueBlocks.length
+  const sessions = uniqueBlocks.map((b, idx) => {
+    const sMin = parseMinutesSafe(b.start)
+    const eMin = parseMinutesSafe(b.end)
+    const durMins = (sMin !== null && eMin !== null && eMin > sMin) ? (eMin - sMin) : 0
+    totalMins += durMins
+    return {
+      id: b.id || `sess-${idx}`,
+      index: idx + 1,
+      total: totalCount,
+      label: `Session ${idx + 1} of ${totalCount}`,
+      date: b.date || '',
+      dateLabel: b.date && isDateOnly(b.date) ? formatDate(b.date, { month: 'short', day: 'numeric' }) : (b.date || ''),
+      timeRange: b.start && b.end ? `${b.start} – ${b.end}` : (b.start || ''),
+      durationLabel: durMins ? formatCompactHours(durMins / 60) : ''
+    }
+  })
+
+  if (!sessions.length && isValidSlotTime(task?.startTime) && isValidSlotTime(task?.endTime)) {
+    const sMin = parseMinutesSafe(task.startTime)
+    const eMin = parseMinutesSafe(task.endTime)
+    const durMins = (sMin !== null && eMin !== null && eMin > sMin) ? (eMin - sMin) : 0
+    totalMins = durMins
+    sessions.push({
+      id: 'task-slot',
+      index: 1,
+      total: 1,
+      label: 'Session 1 of 1',
+      date: task.due || '',
+      dateLabel: task.due && isDateOnly(task.due) ? formatDate(task.due, { month: 'short', day: 'numeric' }) : '',
+      timeRange: `${task.startTime} – ${task.endTime}`,
+      durationLabel: durMins ? formatCompactHours(durMins / 60) : ''
+    })
+  }
+
+  let sessionCompact = ''
+  if (sessions.length === 1) {
+    const first = sessions[0]
+    const showDate = first.date && first.date !== task.due && first.dateLabel
+    sessionCompact = `${showDate ? `${first.dateLabel} · ` : ''}${first.timeRange}${first.durationLabel ? ` (${first.durationLabel})` : ''}`
+  } else if (sessions.length > 1) {
+    const totalLbl = totalMins ? ` · ${formatCompactHours(totalMins / 60)}` : ''
+    sessionCompact = `${sessions.length} sessions${totalLbl}`
+  } else if (slotLabel(task)) {
+    sessionCompact = slotLabel(task)
+  }
+
+  const estHours = taskEstimatedHours(task)
+  const scheduledHours = totalMins > 0 ? totalMins / 60 : 0
+  const scheduledLabel = scheduledHours ? formatCompactHours(scheduledHours) : ''
+  const sessionHeaderSummary = sessions.length
+    ? `${sessions.length} ${sessions.length === 1 ? 'session' : 'sessions'}${scheduledLabel ? ` · ${scheduledLabel}` : ''}`
+    : ''
+  const rawPlannedDate = task?.revisedTargetDate || task?.targetDate || task?.plannedCompletionDate || (sessions.length ? sessions[sessions.length - 1].date : '')
+  const plannedCompletionLabel = rawPlannedDate && isDateOnly(rawPlannedDate)
+    ? formatDate(rawPlannedDate, { month: 'short', day: 'numeric', year: 'numeric' })
+    : ''
+
+  return {
+    deadline,
+    fullDeadlineDate,
+    sessions,
+    sessionCompact,
+    sessionHeaderSummary,
+    estimatedLabel: estHours ? formatCompactHours(estHours) : (task?.effort ? String(task.effort) : ''),
+    scheduledLabel,
+    plannedCompletionLabel,
+    aiReason: task?.reason || task?.planningReason || ''
+  }
+}
+
 /* Due badge with the AI-assigned time period appended right after the date.
    Prefers the AI planner calendar blocks, falls back to the task's allocated slot. */
 function dueBadgeWithTime(task) {
@@ -1054,9 +1204,12 @@ function parseTags(raw) {
     .map((label) => ({ label, tone: 'tag-custom' }))
 }
 
+let dragStartCol = null
+
 function onDragStart(task) {
   draggedTaskId.value = task.id
-  // Only an actual drag (movement over a column) suppresses the click that
+  dragStartCol = task.status
+  // Only an actual drag to another column suppresses the click that
   // fires after dragend — stationary press-and-release must still open details.
   didDrag = false
 }
@@ -1064,6 +1217,7 @@ function onDragStart(task) {
 function onDragEnd() {
   draggedTaskId.value = null
   dragOverCol.value = null
+  dragStartCol = null
   // Swallow the synthetic click that fires after a real drag so it doesn't
   // open the task detail modal for a card that was just reordered.
   if (didDrag) suppressCardClickUntil = Date.now() + 250
@@ -1080,7 +1234,7 @@ function openTaskDetail(task) {
 
 function onDragEnterColumn(colId) {
   if (draggedTaskId.value !== null) {
-    didDrag = true
+    if (colId !== dragStartCol) didDrag = true
     dragOverCol.value = colId
   }
 }
@@ -1843,11 +1997,11 @@ function deleteTaskById(id) {
                 <div class="dist-alloc-row" :class="{ clash: taskClashes(task) || taskUnscheduledHours(task) >= 0.5 }">
                   <Icon name="Clock" :size="13" />
                   <template v-if="hasValidAllocation(task)">
-                    <span class="dist-alloc-label">{{ slotLabel(task) }} · {{ taskScheduledHours(task) }}h / {{ taskEstimatedHours(task) }}h</span>
+                    <span class="dist-alloc-label"><strong>Work session:</strong> {{ slotLabel(task) }} · {{ taskScheduledHours(task) }}h / {{ taskEstimatedHours(task) }}h</span>
                     <span v-if="taskClashes(task)" class="dist-alloc-warning">clashes with schedule</span>
                     <span v-else-if="taskUnscheduledHours(task) >= 0.5" class="dist-alloc-warning">{{ taskUnscheduledHours(task) }}h unscheduled</span>
                   </template>
-                  <span v-else class="dist-alloc-label muted">Unscheduled ({{ taskEstimatedHours(task) }}h estimated)</span>
+                  <span v-else class="dist-alloc-label muted"><strong>Work session:</strong> Unscheduled ({{ taskEstimatedHours(task) }}h estimated)</span>
                 </div>
 
                 <div class="dist-task-meta">
@@ -1862,8 +2016,8 @@ function deleteTaskById(id) {
                   </label>
 
                   <label>
-                    <span>AI target</span>
-                    <input v-model="task.targetDate" type="date" :max="task.due || undefined" :aria-label="`AI target date for task ${index + 1}`" @change="markTaskEdited(task)" />
+                    <span>Planned completion</span>
+                    <input v-model="task.targetDate" type="date" :max="task.due || undefined" :aria-label="`Planned completion date for task ${index + 1}`" @change="markTaskEdited(task)" />
                   </label>
 
                   <label>
@@ -1884,13 +2038,13 @@ function deleteTaskById(id) {
                   </label>
 
                   <label>
-                    <span>Allocated start</span>
-                    <input v-model="task.allocatedStart" type="time" :aria-label="`Allocated start for task ${index + 1}`" @change="markTaskEdited(task)" />
+                    <span>Work session start</span>
+                    <input v-model="task.allocatedStart" type="time" :aria-label="`Work session start for task ${index + 1}`" @change="markTaskEdited(task)" />
                   </label>
 
                   <label>
-                    <span>Allocated end</span>
-                    <input v-model="task.allocatedEnd" type="time" :aria-label="`Allocated end for task ${index + 1}`" @change="markTaskEdited(task)" />
+                    <span>Work session end</span>
+                    <input v-model="task.allocatedEnd" type="time" :aria-label="`Work session end for task ${index + 1}`" @change="markTaskEdited(task)" />
                   </label>
                 </div>
               </article>
@@ -2107,9 +2261,14 @@ function deleteTaskById(id) {
               class="cu-card"
               :class="{ 'is-dragging': draggedTaskId === t.id }"
               draggable="true"
+              tabindex="0"
+              role="button"
+              :aria-label="`Open details for ${t.title}`"
               @dragstart="onDragStart(t)"
               @dragend="onDragEnd"
               @click="openTaskDetail(t)"
+              @keydown.enter.self="openTaskDetail(t)"
+              @keydown.space.self.prevent="openTaskDetail(t)"
             >
               <div class="cu-card-top">
                 <div class="cu-card-top-meta">
@@ -2169,15 +2328,27 @@ function deleteTaskById(id) {
                 </span>
               </div>
 
-              <div class="cu-tags">
+              <div class="cu-card-timing">
                 <span
                   class="cu-tag cu-due-pill"
-                  :class="dueBadgeWithTime(t).tone"
+                  :class="taskScheduleDetails(t).deadline.tone"
+                  :title="`Official deadline: ${taskScheduleDetails(t).fullDeadlineDate}`"
                 >
                   <Icon name="Calendar" :size="12" />
-                  {{ dueBadgeWithTime(t).text }}
+                  {{ taskScheduleDetails(t).deadline.text }}
                 </span>
 
+                <span
+                  v-if="taskScheduleDetails(t).sessionCompact"
+                  class="cu-session-line"
+                  title="Scheduled work session on calendar"
+                >
+                  <Icon name="Clock" :size="11" />
+                  <span>{{ taskScheduleDetails(t).sessionCompact }}</span>
+                </span>
+              </div>
+
+              <div v-if="getTaskTags(t).length" class="cu-tags">
                 <span
                   v-for="tag in getTaskTags(t)"
                   :key="tag.label"
@@ -2195,6 +2366,17 @@ function deleteTaskById(id) {
                   </span>
                   <span class="cu-owner-name">{{ t.owner }}</span>
                 </div>
+                <select
+                  class="cu-card-status-select"
+                  :value="t.status"
+                  :aria-label="`Change status for ${t.title}`"
+                  @click.stop
+                  @change="setTaskStatus(t, $event.target.value)"
+                >
+                  <option v-for="opt in STATUS_OPTIONS" :key="opt.value" :value="opt.value">
+                    {{ opt.label }}
+                  </option>
+                </select>
               </div>
             </article>
 
@@ -2221,7 +2403,7 @@ function deleteTaskById(id) {
           </thead>
           <tbody>
             <tr v-for="t in activeListTasks" :key="t.id" class="cu-list-row" :class="[statusPillClass(t.status), { 'is-menu-open': statusMenuTaskId === t.id }]" @click="openTaskDetail(t)" style="cursor: pointer;">
-              <td @click.stop>
+              <td>
                 <strong class="cu-list-task-line">
                   <span class="cu-task-code">{{ getTaskCode(t) }}</span>
                   <span class="cu-list-task-title">{{ t.title }}</span>
@@ -2254,9 +2436,15 @@ function deleteTaskById(id) {
                 </div>
               </td>
               <td>
-                <span class="cu-tag cu-due-pill" :class="dueBadgeWithTime(t).tone">
-                  {{ dueBadgeWithTime(t).text }}
-                </span>
+                <div class="cu-list-timing">
+                  <span class="cu-tag cu-due-pill" :class="taskScheduleDetails(t).deadline.tone">
+                    {{ taskScheduleDetails(t).deadline.text }}
+                  </span>
+                  <small v-if="taskScheduleDetails(t).sessionCompact" class="cu-list-session">
+                    <Icon name="Clock" :size="11" />
+                    {{ taskScheduleDetails(t).sessionCompact }}
+                  </small>
+                </div>
               </td>
               <td>
                 <span class="cu-priority" :class="priorityTone(t.priority)">
@@ -2274,7 +2462,8 @@ function deleteTaskById(id) {
                     :aria-label="`Change status for ${t.title}`"
                     @click.stop="toggleStatusMenu(t.id)"
                   >
-                    {{ statusLabel(t.status) }}
+                    <i class="status-menu-dot" :style="{ background: statusMetaFor(t.status).dot }" aria-hidden="true"></i>
+                    <span>{{ statusLabel(t.status) }}</span>
                     <Icon name="ChevronDown" :size="12" class="status-pill-chevron" />
                   </button>
                   <div v-if="statusMenuTaskId === t.id" class="status-menu" role="listbox" :aria-label="`Status for ${t.title}`">
@@ -2313,7 +2502,7 @@ function deleteTaskById(id) {
               </td>
             </tr>
             <tr v-for="t in (showCompletedGroup ? doneListTasks : [])" :key="'done-'+t.id" class="cu-list-row cu-row-done" :class="[statusPillClass(t.status), { 'is-menu-open': statusMenuTaskId === t.id }]" @click="openTaskDetail(t)" style="cursor: pointer;">
-              <td @click.stop>
+              <td>
                 <strong class="cu-list-task-line cu-row-done">
                   <span class="cu-task-code">{{ getTaskCode(t) }}</span>
                   <span class="cu-list-task-title">{{ t.title }}</span>
@@ -2346,9 +2535,15 @@ function deleteTaskById(id) {
                 </div>
               </td>
               <td>
-                <span class="cu-tag cu-due-pill" :class="dueBadgeWithTime(t).tone">
-                  {{ dueBadgeWithTime(t).text }}
-                </span>
+                <div class="cu-list-timing">
+                  <span class="cu-tag cu-due-pill" :class="taskScheduleDetails(t).deadline.tone">
+                    {{ taskScheduleDetails(t).deadline.text }}
+                  </span>
+                  <small v-if="taskScheduleDetails(t).sessionCompact" class="cu-list-session">
+                    <Icon name="Clock" :size="11" />
+                    {{ taskScheduleDetails(t).sessionCompact }}
+                  </small>
+                </div>
               </td>
               <td>
                 <span class="cu-priority" :class="priorityTone(t.priority)">
@@ -2366,7 +2561,8 @@ function deleteTaskById(id) {
                     :aria-label="`Change status for ${t.title}`"
                     @click.stop="toggleStatusMenu(t.id)"
                   >
-                    {{ statusLabel(t.status) }}
+                    <i class="cu-status-dot" :style="{ background: statusMetaFor(t.status).dot }" aria-hidden="true"></i>
+                    <span>{{ statusLabel(t.status) }}</span>
                     <Icon name="ChevronDown" :size="12" class="status-pill-chevron" />
                   </button>
                   <div v-if="statusMenuTaskId === t.id" class="status-menu" role="listbox" :aria-label="`Status for ${t.title}`">
@@ -2443,9 +2639,12 @@ function deleteTaskById(id) {
                     </button>
                   </div>
                 </div>
-                <span v-if="!isCreatingInModal && !isEditingInModal" class="cu-status-pill" :class="statusPillClass(detailTask.status)">{{ statusLabel(detailTask.status) }}</span>
+                <span v-if="!isCreatingInModal && !isEditingInModal" class="cu-status-pill" :class="statusPillClass(detailTask.status)">
+                  <i class="status-menu-dot" :style="{ background: statusMetaFor(detailTask.status).dot }" aria-hidden="true"></i>
+                  <span>{{ statusLabel(detailTask.status) }}</span>
+                </span>
                 <span v-if="!isCreatingInModal && !isEditingInModal" class="cu-priority" :class="priorityTone(detailTask.priority)">
-                  <Icon name="Flag" :size="12" />
+                  <i class="cu-priority-dot" aria-hidden="true"></i>
                   {{ detailTask.priority }} priority
                 </span>
                 <span v-if="isEditingInModal" class="task-detail-mode-tag">Editing</span>
@@ -2585,116 +2784,124 @@ function deleteTaskById(id) {
 
             <div v-else-if="!isEditingInModal" class="task-detail-body">
               <h3 class="task-detail-title" :class="{ done: detailTask.status === 'Done' }">{{ detailTask.title }}</h3>
-              <p class="task-detail-desc">{{ detailTask.description || 'No description or notes for this task yet.' }}</p>
+              <p class="task-detail-desc" :class="{ 'is-empty': !detailTask.description }">
+                {{ detailTask.description || 'No description or notes added yet.' }}
+              </p>
 
-              <dl class="task-detail-grid">
-                <div class="task-detail-field">
-                  <dt>Task ID</dt>
-                  <dd><code class="task-detail-code">{{ getTaskCode(detailTask) }}</code></dd>
-                </div>
-                <div class="task-detail-field">
-                  <dt>Status</dt>
-                  <dd>
-                    <span class="cu-status-pill" :class="statusPillClass(detailTask.status)">
-                      <i class="status-menu-dot" :style="{ background: (STATUS_OPTIONS.find(o => o.value === detailTask.status) || STATUS_OPTIONS[0]).dot }" aria-hidden="true"></i>
-                      {{ statusLabel(detailTask.status) }}
-                    </span>
-                  </dd>
-                </div>
-                <div class="task-detail-field">
-                  <dt>Priority</dt>
-                  <dd>
-                    <span class="cu-priority" :class="priorityTone(detailTask.priority)">
-                      <Icon name="Flag" :size="12" />
-                      {{ detailTask.priority || 'Medium' }}
-                    </span>
-                  </dd>
-                </div>
-                <div class="task-detail-field">
-                  <dt>Category</dt>
-                  <dd class="task-detail-tags">
-                    <span
-                      v-for="tag in getTaskTags(detailTask)"
-                      :key="tag.label"
-                      class="cu-tag"
-                      :class="tag.tone"
-                    >{{ tag.label }}</span>
-                  </dd>
-                </div>
-                <div class="task-detail-field">
-                  <dt>Assigned to</dt>
-                  <dd>
-                    <span class="cu-owner-cell">
-                      <span class="avatar" :style="{ background: getMember(detailTask.owner).color }">{{ getMember(detailTask.owner).initials }}</span>
-                      {{ detailTask.owner }}
-                    </span>
-                  </dd>
-                </div>
-                <div class="task-detail-field">
-                  <dt>Actual deadline &amp; work session</dt>
-                  <dd>{{ dueBadgeWithTime(detailTask).text }}</dd>
-                </div>
-              </dl>
+              <!-- Group 1: Core task ownership & category -->
+              <section class="task-detail-section" aria-label="Task details">
+                <h4 class="task-detail-section-label">Task Overview</h4>
+                <dl class="task-detail-grid">
+                  <div class="task-detail-field">
+                    <dt>Assignee</dt>
+                    <dd>
+                      <span class="cu-owner-cell">
+                        <span class="avatar" :style="{ background: getMember(detailTask.owner).color }">{{ getMember(detailTask.owner).initials }}</span>
+                        {{ detailTask.owner || 'Unassigned' }}
+                      </span>
+                    </dd>
+                  </div>
+                  <div class="task-detail-field">
+                    <dt>Category</dt>
+                    <dd class="task-detail-tags">
+                      <span
+                        v-for="tag in getTaskTags(detailTask)"
+                        :key="tag.label"
+                        class="cu-tag"
+                        :class="tag.tone"
+                      >{{ tag.label }}</span>
+                    </dd>
+                  </div>
+                </dl>
+              </section>
 
-              <!-- Work planning summary (2×2) -->
-              <div class="task-detail-section" role="group" aria-label="Work planning summary">
-                <h4 class="task-detail-section-title">Work planning summary</h4>
-                <div class="task-planning-grid">
-                  <div class="task-planning-card">
-                    <span class="task-planning-label"><Icon name="Clock3" :size="13" /> Estimated effort</span>
-                    <strong v-if="detailSessionSummary?.estimatedHours !== null && detailSessionSummary?.estimatedHours !== undefined">
-                      {{ formatHours(detailSessionSummary.estimatedHours) }}
-                    </strong>
-                    <template v-else>
-                      <strong>{{ detailSessionSummary?.scheduledHours ? formatHours(detailSessionSummary.scheduledHours) : '—' }}</strong>
-                      <small class="task-planning-note">total scheduled duration</small>
-                    </template>
+              <!-- Group 2: Schedule & Planning (clearly separates Official Deadline vs Work Sessions vs AI Planned Completion) -->
+              <section class="task-detail-section task-detail-schedule-card" aria-label="Schedule and planning">
+                <h4 class="task-detail-section-label">Schedule &amp; Planning</h4>
+                <div class="task-schedule-rows">
+                  <div class="task-schedule-row">
+                    <span class="task-schedule-key">
+                      <Icon name="Calendar" :size="13" />
+                      Official deadline
+                    </span>
+                    <div class="task-schedule-val">
+                      <span class="cu-tag cu-due-pill" :class="taskScheduleDetails(detailTask).deadline.tone">
+                        {{ taskScheduleDetails(detailTask).deadline.text }}
+                      </span>
+                      <small v-if="detailTask.due" class="task-schedule-sub">{{ taskScheduleDetails(detailTask).fullDeadlineDate }}</small>
+                    </div>
                   </div>
-                  <div class="task-planning-card">
-                    <span class="task-planning-label"><Icon name="ListTodo" :size="13" /> Work sessions</span>
-                    <strong>{{ detailSessionSummary?.sessionCount || 0 }}</strong>
-                    <small class="task-planning-note" v-if="detailSessionSummary?.sessionCount">{{ formatHours(detailSessionSummary.rawScheduledHours) }} total</small>
+
+                  <div class="task-schedule-row">
+                    <span class="task-schedule-key">
+                      <Icon name="Clock" :size="13" />
+                      <span>Scheduled work {{ taskScheduleDetails(detailTask).sessions.length === 1 ? 'session' : 'sessions' }}</span>
+                      <span v-if="taskScheduleDetails(detailTask).sessionHeaderSummary" class="task-session-summary-pill">
+                        {{ taskScheduleDetails(detailTask).sessionHeaderSummary }}
+                      </span>
+                    </span>
+                    <div class="task-schedule-val">
+                      <template v-if="taskScheduleDetails(detailTask).sessions.length">
+                        <div class="task-session-rows">
+                          <div v-for="sess in taskScheduleDetails(detailTask).sessions" :key="sess.id" class="task-session-row">
+                            <span class="task-session-label">{{ sess.label }}</span>
+                            <span class="task-session-datetime">
+                              <strong v-if="sess.dateLabel">{{ sess.dateLabel }}</strong>
+                              <span v-if="sess.dateLabel && sess.timeRange" class="task-session-sep">·</span>
+                              <span>{{ sess.timeRange }}</span>
+                            </span>
+                            <em v-if="sess.durationLabel" class="task-session-dur">{{ sess.durationLabel }}</em>
+                          </div>
+                        </div>
+                      </template>
+                      <span v-else class="task-schedule-empty">Not scheduled on calendar yet</span>
+                    </div>
                   </div>
-                  <div class="task-planning-card">
-                    <span class="task-planning-label"><Icon name="Sparkles" :size="13" /> AI planned completion</span>
-                    <template v-if="detailTargetLabel">
-                      <strong>{{ detailTargetLabel.date }}</strong>
-                      <small class="task-planning-note" v-if="detailTargetLabel.time">by {{ detailTargetLabel.time }}</small>
-                    </template>
-                    <strong v-else>—</strong>
-                  </div>
-                  <div class="task-planning-card">
-                    <span class="task-planning-label"><Icon name="CalendarClock" :size="13" /> Actual deadline</span>
-                    <strong v-if="detailDeadlineLabel">{{ detailDeadlineLabel }}</strong>
-                    <strong v-else>—</strong>
-                    <small class="task-planning-note" :class="{ overdue: isDateOnly(detailTask.due || '') && detailTask.due < s.today && detailTask.status !== 'Done' }" v-if="detailDeadlineLabel">
-                      {{ isDateOnly(detailTask.due || '') && detailTask.due < s.today && detailTask.status !== 'Done' ? 'Overdue' : 'Official due date' }}
-                    </small>
+
+                  <div
+                    v-if="taskScheduleDetails(detailTask).estimatedLabel || taskScheduleDetails(detailTask).plannedCompletionLabel || taskScheduleDetails(detailTask).aiReason"
+                    class="task-schedule-row"
+                  >
+                    <span class="task-schedule-key">
+                      <Icon name="Sparkles" :size="13" />
+                      Planned completion &amp; effort
+                    </span>
+                    <div class="task-schedule-val">
+                      <div class="task-effort-pills">
+                        <span v-if="taskScheduleDetails(detailTask).plannedCompletionLabel" class="task-effort-pill">
+                          Target: {{ taskScheduleDetails(detailTask).plannedCompletionLabel }}
+                        </span>
+                        <span v-if="taskScheduleDetails(detailTask).estimatedLabel" class="task-effort-pill">
+                          Est. {{ taskScheduleDetails(detailTask).estimatedLabel }}
+                        </span>
+                        <span v-if="taskScheduleDetails(detailTask).scheduledLabel" class="task-effort-pill is-scheduled">
+                          Scheduled {{ taskScheduleDetails(detailTask).scheduledLabel }}
+                        </span>
+                      </div>
+                      <small v-if="taskScheduleDetails(detailTask).aiReason" class="task-schedule-sub">{{ taskScheduleDetails(detailTask).aiReason }}</small>
+                    </div>
                   </div>
                 </div>
-              </div>
+              </section>
 
-              <!-- Scheduled work sessions -->
-              <div class="task-detail-section" role="group" aria-label="Scheduled work sessions">
-                <div class="task-sessions-head">
-                  <h4 class="task-detail-section-title">Scheduled work sessions</h4>
-                  <span v-if="detailSessionSummary?.sessionCount" class="task-sessions-total">
-                    {{ detailSessionSummary.sessionCount }} session{{ detailSessionSummary.sessionCount === 1 ? '' : 's' }} · {{ formatHours(detailSessionSummary.rawScheduledHours) }}
+              <!-- Group 3: Linked Evidence (shown only when present) -->
+              <section v-if="taskEvidence(detailTask)?.hasEvidence || docsEvidence(detailTask)?.hasEvidence" class="task-detail-section" aria-label="Linked activity">
+                <h4 class="task-detail-section-label">Linked Activity</h4>
+                <div class="cu-gh-evidence-strip" style="margin-bottom: 0;">
+                  <span v-if="taskEvidence(detailTask)?.branches?.[0]" class="cu-gh-badge">
+                    <Icon name="GitBranch" :size="11" /> {{ taskEvidence(detailTask).branches[0] }}
+                  </span>
+                  <span v-for="pr in (taskEvidence(detailTask)?.pullRequests || [])" :key="pr.number" class="cu-gh-badge pr">
+                    PR #{{ pr.number }} · {{ pr.status }}
+                  </span>
+                  <span v-if="taskEvidence(detailTask)?.commits?.length" class="cu-gh-badge">
+                    {{ taskEvidence(detailTask).commits.length }} commit(s)
+                  </span>
+                  <span v-if="docsEvidence(detailTask)?.hasEvidence" class="cu-gh-badge">
+                    <Icon name="FileText" :size="11" /> {{ docsEvidence(detailTask).documentTitle || 'Google Doc' }}
                   </span>
                 </div>
-                <div v-if="detailSessionSummary?.sessions?.length" class="task-session-list">
-                  <div v-for="sess in detailSessionSummary.sessions" :key="sess.eventId" class="task-session-row">
-                    <span class="task-session-index">{{ sess.sessionCount > 1 ? `Session ${sess.sessionIndex} of ${sess.sessionCount}` : 'Session' }}</span>
-                    <span class="task-session-when">
-                      <Icon name="CalendarDays" :size="12" />
-                      {{ sessionDateTimeLabel(sess.date) }}
-                      <em class="task-session-time">{{ sess.start }} – {{ sess.end }}</em>
-                      <em v-if="sessionDurationLabel(sess.durationMinutes)" class="task-session-dur">{{ sessionDurationLabel(sess.durationMinutes) }}</em>
-                    </span>
-                  </div>
-                </div>
-                <p v-else class="task-sessions-empty">No work sessions scheduled yet.</p>
-              </div>
+              </section>
             </div>
 
             <!-- In-modal edit form — mirrors the read-only layout so switching
@@ -3019,7 +3226,7 @@ function deleteTaskById(id) {
 .cu-tag.tag-custom { background: var(--td-tag-research-bg, #f3e8ff); color: var(--td-tag-research-ink, #6b21a8); }
 .cu-tag.tag-report,
 .cu-tag.tag-project { background: var(--td-tag-neutral-bg, #f1f5f9); color: var(--td-tag-neutral-ink, #334155); }
-.cu-status-pill { display: inline-flex; align-items: center; border-radius: 999px; padding: 5px 13px; font-size: 12.5px; font-weight: 600; }
+.cu-status-pill { display: inline-flex; align-items: center; gap: 8px; border-radius: 999px; padding: 5px 13px; font-size: 12.5px; font-weight: 600; line-height: 1.25; white-space: nowrap; flex-shrink: 0; }
 .cu-status-pill.pill-done { background: #ecfdf5; color: #047857; }
 .cu-status-pill.pill-review { background: #fffbeb; color: #b45309; }
 .cu-status-pill.pill-progress { background: #eef2ff; color: #4338ca; }
@@ -3103,10 +3310,10 @@ function deleteTaskById(id) {
 .cu-search-bar input { border: none; background: transparent; width: 100%; font-size: 14px; color: #1f2937; outline: none; }
 .clear-btn { border: none; background: transparent; font-size: 18px; color: #6b7280; cursor: pointer; }
 .cu-subbar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; margin: 16px 0 12px 0; border-bottom: 1px solid #e5e7eb; padding-bottom: 10px; }
-.cu-views { display: flex; align-items: center; gap: 18px; }
+.cu-views { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 18px; min-width: 0; max-width: 100%; }
 .cu-view-tab { display: inline-flex; align-items: center; gap: 6px; background: transparent; border: none; border-bottom: 2px solid transparent; padding: 6px 2px 10px; margin-bottom: -11px; font-size: 14px; font-weight: 500; color: #6b7280; text-decoration: none; cursor: pointer; }
 .cu-view-tab.active { color: #4f46e5; border-bottom-color: #4f46e5; font-weight: 600; }
-.cu-actions { display: flex; align-items: center; gap: 8px; flex-wrap: nowrap; }
+.cu-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; max-width: 100%; }
 .cu-pill-select, .cu-pill-btn { display: inline-flex; align-items: center; gap: 6px; background: #ffffff; border: 1px solid #e2e8f0; border-radius: 10px; padding: 0 12px; height: 36px; font-size: 13px; font-weight: 500; color: #334155; cursor: pointer; white-space: nowrap; transition: background 0.18s ease, border-color 0.18s ease, color 0.18s ease, box-shadow 0.18s ease; }
 .cu-dropdown { position: relative; display: inline-flex; }
 .cu-dropdown-trigger { gap: 8px; }
@@ -3154,23 +3361,28 @@ function deleteTaskById(id) {
 .cu-col-add { border: none; background: transparent; font-size: 18px; color: #64748b; cursor: pointer; line-height: 1; }
 .cu-col-add:hover { color: #0f172a; }
 .cu-cards { display: flex; flex-direction: column; gap: 10px; }
-.cu-card { background: linear-gradient(180deg, #f7f8fe 0%, #ffffff 40%); border: 1px solid rgba(224, 231, 255, 0.9); border-radius: 16px; padding: 13px; box-shadow: 0 2px 6px rgba(37, 49, 109, 0.06); cursor: grab; min-width: 0; max-width: 100%; overflow: hidden; transition: transform 0.15s ease, box-shadow 0.15s ease, border-color 0.14s ease, opacity 0.12s ease; }
-.cu-card:hover { box-shadow: 0 6px 18px rgba(15, 23, 42, 0.12); transform: translateY(-2px); }
-.cu-card:active { cursor: grabbing; }
-.cu-card.is-dragging { opacity: 0.9; box-shadow: 0 6px 14px rgba(15, 23, 42, 0.14); transform: scale(1.01); }
+.cu-card { background: linear-gradient(180deg, #f7f8fe 0%, #ffffff 40%); border: 1px solid rgba(224, 231, 255, 0.9); border-radius: 16px; padding: 14px 15px; box-shadow: 0 2px 6px rgba(37, 49, 109, 0.05); cursor: pointer; min-width: 0; max-width: 100%; overflow: hidden; transition: transform 0.15s ease, box-shadow 0.15s ease, border-color 0.14s ease, opacity 0.12s ease; }
+.cu-card:hover { box-shadow: 0 8px 20px rgba(15, 23, 42, 0.1); border-color: rgba(165, 180, 252, 0.95); transform: translateY(-2px); }
+.cu-card:focus-visible { outline: 2px solid #4f46e5; outline-offset: 2px; }
+.cu-card.is-dragging { opacity: 0.9; cursor: grabbing; box-shadow: 0 6px 14px rgba(15, 23, 42, 0.14); transform: scale(1.01); }
 .cu-inline-spacer { flex: 1; }
 .cu-drop-slot { min-height: 76px; border-radius: 12px; background: rgba(241, 245, 249, 0.8); border: 1px dashed #cbd5e1; }
 .cu-card-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; min-width: 0; }
 .cu-card-top-meta { display: inline-flex; align-items: center; gap: 7px; min-width: 0; flex-wrap: wrap; }
-.cu-priority { display: inline-flex; align-items: center; gap: 4px; font-size: 11.5px; font-weight: 650; white-space: nowrap; }
+.cu-priority { display: inline-flex; align-items: center; gap: 8px; font-size: 11.5px; font-weight: 650; white-space: nowrap; }
 .cu-card-menu { display: inline-flex; align-items: center; gap: 4px; flex-shrink: 0; }
 .cu-card-menu button,
 .cu-card-icon-btn { display: inline-grid; place-items: center; width: 26px; height: 26px; border: 1px solid transparent; background: #f1f5f9; color: #475569; padding: 0; border-radius: 7px; cursor: pointer; transition: background 0.14s ease, color 0.14s ease, border-color 0.14s ease; }
 .cu-card-menu button:hover { background: #e2e8f0; color: #0f172a; }
 .cu-card-menu button.danger:hover { background: #fee2e2; color: #b91c1c; border-color: #fecaca; }
-.cu-card-title { display: block; font-size: 13.5px; font-weight: 650; color: #0f172a; line-height: 1.4; margin: 0 0 10px; min-width: 0; overflow-wrap: anywhere; word-break: break-word; }
+.cu-card-title { display: block; font-size: 14px; font-weight: 650; color: #0f172a; line-height: 1.45; margin: 2px 0 11px; min-width: 0; overflow-wrap: anywhere; word-break: break-word; }
 .cu-card-title-text { display: block; min-width: 0; }
 .cu-card-title.done .cu-card-title-text { text-decoration: line-through; text-decoration-thickness: 1.5px; color: #64748b; }
+.cu-card-timing { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; margin-bottom: 10px; }
+.cu-session-line { display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px; font-weight: 500; color: #52637a; line-height: 1.3; padding-left: 2px; }
+.cu-session-line svg { color: #64748b; flex-shrink: 0; }
+.cu-list-timing { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
+.cu-list-session { display: inline-flex; align-items: center; gap: 4px; font-size: 11.5px; color: #64748b; font-weight: 500; }
 .cu-list-task-line { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .cu-list-task-title { min-width: 0; overflow: hidden; }
 .cu-row-done .cu-list-task-title { text-decoration: line-through; text-decoration-thickness: 1.5px; opacity: 0.65; }
@@ -3180,10 +3392,14 @@ function deleteTaskById(id) {
 .cu-tag { display: inline-flex; align-items: center; gap: 4px; font-size: 11.5px; font-weight: 600; padding: 3px 8px; border-radius: 6px; max-width: 100%; }
 .cu-due-pill { font-weight: 650; }
 .cu-time-pill { display: inline-flex; align-items: center; gap: 4px; font-weight: 600; background: #EEF1F8; color: #434CE6; }
-.cu-card-footer { display: flex; align-items: center; justify-content: space-between; padding-top: 9px; margin-top: 2px; border-top: 1px solid #eef2f6; }
-.cu-assignee { display: flex; align-items: center; gap: 7px; }
-.cu-avatar { width: 24px; height: 24px; border-radius: 50%; color: #ffffff; font-size: 10px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; }
+.cu-card-footer { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; padding-top: 9px; margin-top: 2px; border-top: 1px solid #eef2f6; }
+.cu-assignee { display: flex; align-items: center; gap: 7px; min-width: 0; }
+.cu-avatar { width: 24px; height: 24px; border-radius: 50%; color: #ffffff; font-size: 10px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; }
 .cu-owner-name { font-size: 12px; font-weight: 500; color: #475569; }
+.cu-card-status-select { display: none; width: auto; max-width: 150px; min-height: 34px; padding: 4px 10px; font-size: 12px; font-weight: 600; color: #334155; background-color: #f8fafc; background-image: none !important; border: 1px solid #dbe4f0; border-radius: 8px; cursor: pointer; appearance: auto; -webkit-appearance: auto; }
+@media (max-width: 1023px), (hover: none), (pointer: coarse) {
+  .cu-card-status-select { display: inline-block; }
+}
 .cu-add-card-btn { width: 100%; text-align: left; background: transparent; border: 1px dashed #cbd5e1; border-radius: 8px; padding: 7px 10px; font-size: 12px; font-weight: 500; color: #64748b; cursor: pointer; }
 .cu-add-card-btn:hover { background: #ffffff; color: #0f172a; }
 
@@ -3210,7 +3426,41 @@ function deleteTaskById(id) {
 .cu-github-edit-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .cu-github-evidence-detail { display: grid; gap: 5px; }
 .cu-github-manual-row { display: grid; grid-template-columns: 1fr 1fr 1fr auto; gap: 8px; }
-@media (max-width: 760px) { .cu-github-manual-row { grid-template-columns: 1fr; } }
+@media (max-width: 767px) { .cu-github-manual-row { grid-template-columns: 1fr; } }
+
+@media (max-width: 767px) {
+  .cu-subbar { flex-direction: column; align-items: stretch; gap: 10px; }
+  .cu-views { gap: 4px 12px; width: 100%; border-bottom: 1px solid #eef2f6; padding-bottom: 8px; }
+  .cu-view-tab { min-height: 38px; margin-bottom: -9px; font-size: 13px; }
+  .cu-actions { width: 100%; gap: 8px; }
+  .cu-dropdown { flex: 1 1 135px; min-width: 0; }
+  .cu-dropdown-trigger { width: 100%; justify-content: space-between; min-height: 40px; height: auto; padding: 6px 10px; }
+  .cu-dropdown-trigger > span { overflow: hidden; text-overflow: ellipsis; }
+  .cu-dropdown-menu { left: 0; right: auto; min-width: min(220px, calc(100vw - 28px)); max-width: calc(100vw - 28px); }
+  .cu-actions .new-task-cta { flex: 1 1 100%; justify-content: center; margin-left: 0; min-height: 42px; }
+  .cu-board { grid-template-columns: minmax(0, 1fr); }
+  .cu-col-add { min-width: 38px; min-height: 38px; display: inline-grid; place-items: center; }
+  .cu-add-card-btn { min-height: 40px; }
+  .cu-card-menu button, .cu-card-icon-btn { width: 34px; height: 34px; }
+  .group-switcher-pill { min-height: 36px; }
+  .task-detail-overlay { padding: 10px; }
+  .task-detail-modal { max-height: calc(100dvh - 20px); overflow-y: auto; border-radius: 16px; }
+  .task-detail-header { padding: 18px 18px 0; }
+  .task-detail-body { padding: 14px 18px 8px; }
+  .task-detail-footer { padding: 12px 18px 18px; flex-wrap: wrap; }
+  .task-detail-edit-grid { grid-template-columns: 1fr; }
+  .task-detail-timeslot { flex-wrap: wrap; }
+  .close-confirm-bar { margin: 12px 18px 0; }
+  .close-confirm-actions { flex-wrap: wrap; }
+  .delete-confirm-modal { padding: 20px 18px; border-radius: 16px; }
+  .delete-confirm-actions { flex-direction: column-reverse; align-items: stretch; }
+  .delete-confirm-btn, .delete-confirm-actions .button { width: 100%; min-height: 44px; justify-content: center; }
+}
+
+@media (max-width: 479px) {
+  .side-block { grid-template-columns: auto minmax(0, 1fr); gap: 4px 8px; }
+  .side-block-end { text-align: left; }
+}
 
 /* ===== Task detail modal (read-only, opened by single-click) ===== */
 .task-detail-overlay { position: fixed; inset: 0; background: rgba(15, 23, 42, 0.45); backdrop-filter: blur(2px); z-index: 300; display: grid; place-items: center; padding: 20px; }
@@ -3219,10 +3469,36 @@ function deleteTaskById(id) {
 .task-detail-close { position: relative; z-index: 10; cursor: pointer; }
 .task-detail-heading { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; min-width: 0; }
 .task-detail-body { padding: 18px 32px 4px; }
-.task-detail-title { margin: 0 0 8px; font-size: 18px; font-weight: 700; color: #0f172a; letter-spacing: -0.2px; line-height: 1.35; }
+.task-detail-title { margin: 0 0 10px; font-size: 19px; font-weight: 700; color: #0f172a; letter-spacing: -0.015em; line-height: 1.35; }
 .task-detail-title.done { text-decoration: line-through; text-decoration-thickness: 1.5px; color: #64748b; }
-.task-detail-desc { margin: 0 0 16px; font-size: 13.5px; line-height: 1.65; color: #475569; }
-.task-detail-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px 18px; margin: 0; padding: 14px 0; border-top: 1px solid #f1f5f9; }
+.task-detail-desc { margin: 0 0 18px; font-size: 13.5px; line-height: 1.65; color: #475569; }
+.task-detail-desc.is-empty { color: #94a3b8; font-style: italic; }
+.task-detail-section { padding-top: 14px; border-top: 1px solid #f1f5f9; margin-bottom: 14px; }
+.task-detail-section:last-child { margin-bottom: 4px; }
+.task-detail-section-label { margin: 0 0 10px; font-size: 11px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: #64748b; }
+.task-detail-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 18px; margin: 0; padding: 0; border-top: 0; }
+.task-detail-schedule-card { background: #f8fafc; border: 1px solid #e6edf5; border-radius: 14px; padding: 14px 16px; border-top: 1px solid #e6edf5; }
+.task-schedule-rows { display: grid; gap: 12px; }
+.task-schedule-row { display: grid; gap: 6px; }
+.task-schedule-row + .task-schedule-row { padding-top: 10px; border-top: 1px solid #e8eef5; }
+.task-schedule-key { display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; font-weight: 650; color: #475569; }
+.task-schedule-val { display: flex; flex-direction: column; align-items: flex-start; gap: 5px; }
+.task-schedule-sub { font-size: 12px; color: #64748b; line-height: 1.45; }
+.task-schedule-empty { font-size: 12.5px; color: #94a3b8; }
+.task-session-list, .task-effort-pills { display: flex; flex-wrap: wrap; gap: 6px; }
+.task-session-summary-pill { display: inline-flex; align-items: center; margin-left: auto; padding: 2px 8px; border-radius: 999px; background: #eef2ff; color: #3730a3; font-size: 11px; font-weight: 600; }
+.task-session-rows { display: flex; flex-direction: column; gap: 6px; width: 100%; }
+.task-session-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 6px 10px; border-radius: 8px; background: #ffffff; border: 1px solid #dbe4f0; font-size: 12px; color: #1e293b; flex-wrap: wrap; }
+.task-session-label { font-size: 11px; font-weight: 650; color: #4338ca; background: #eef2ff; padding: 2px 8px; border-radius: 999px; white-space: nowrap; }
+.task-session-datetime { display: inline-flex; align-items: center; gap: 5px; flex: 1; min-width: 140px; color: #334155; }
+.task-session-datetime strong { font-weight: 650; color: #25316d; }
+.task-session-sep { color: #94a3b8; }
+.task-session-dur { font-style: normal; font-size: 11px; font-weight: 650; color: #475569; background: #f1f5f9; padding: 2px 7px; border-radius: 999px; white-space: nowrap; }
+.task-session-chip { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 8px; background: #ffffff; border: 1px solid #dbe4f0; font-size: 12px; color: #1e293b; }
+.task-session-chip strong { font-weight: 650; color: #25316d; }
+.task-session-chip em { font-style: normal; font-size: 11px; font-weight: 600; color: #4338ca; background: #eef2ff; padding: 1px 6px; border-radius: 999px; }
+.task-effort-pill { display: inline-flex; align-items: center; padding: 3px 9px; border-radius: 999px; background: #ffffff; border: 1px solid #dbe4f0; font-size: 11.5px; font-weight: 600; color: #334155; }
+.task-effort-pill.is-scheduled { background: #eef2ff; border-color: #c7d2fe; color: #3730a3; }
 .task-detail-field dt { font-size: 11px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: #94a3b8; margin-bottom: 6px; }
 .task-detail-field dd { margin: 0; font-size: 13.5px; color: #334155; display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
 .task-detail-tags { display: flex; gap: 6px; flex-wrap: wrap; }
@@ -3375,7 +3651,7 @@ function deleteTaskById(id) {
 
 /* ===== Interactive status pill in the Create/Edit modal header ===== */
 .modal-status-dd { position: relative; display: inline-flex; }
-.modal-status-trigger { cursor: pointer; gap: 6px; transition: filter 0.15s ease, box-shadow 0.15s ease; }
+.modal-status-trigger { cursor: pointer; gap: 8px; transition: filter 0.15s ease, box-shadow 0.15s ease; }
 .modal-status-trigger:hover { filter: brightness(0.96); }
 .modal-status-trigger .status-pill-chevron { opacity: 0.7; transition: transform 0.18s ease; }
 .modal-status-dd.open .modal-status-trigger { box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.18); }

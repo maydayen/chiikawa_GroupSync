@@ -1541,6 +1541,36 @@
   filter: brightness(0.985);
 }
 
+.overview-page .task-row-card:focus-visible {
+  outline: 2px solid var(--ov-slate);
+  outline-offset: 2px;
+}
+
+.overview-page .task-due-label {
+  font-weight: 550;
+}
+
+.overview-page .task-session-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 11px;
+  color: var(--ov-ink-soft);
+}
+
+.overview-page .agenda-session-pill {
+  font-style: normal;
+  font-size: 10px;
+  font-weight: 650;
+  color: #4338ca;
+  background: #eef2ff;
+  border: 1px solid #c7d2fe;
+  padding: 1px 6px;
+  border-radius: 999px;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
 /* Status tint gradients + matching borders mirror the List view rows
    (rose / lavender / amber / mint horizontal gradients). */
 /* Solid pastel row backgrounds keyed to the Task Progress status colors. */
@@ -2321,7 +2351,7 @@
 
 .overview-page .contrib-members-row {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(190px, 100%), 1fr));
   gap: 12px;
 }
 
@@ -2404,11 +2434,83 @@
   }
 }
 
-/* Stack Working Desk cleanly before columns get cramped */
-@container overview (max-width: 939px) {
+/* Tablet workspace (620px-939px): 2-column working desk with horizontal Syncy card */
+@container overview (min-width: 620px) and (max-width: 939px) {
+  .overview-page .working-desk.desk-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 18px;
+  }
+
+  .overview-page .desk-syncy {
+    grid-column: 1 / -1;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    text-align: left;
+    gap: 18px;
+    padding: 18px 22px;
+  }
+
+  .overview-page .syncy-avatar {
+    margin: 0;
+  }
+
+  .overview-page .syncy-avatar .otter {
+    width: 112px;
+    height: 112px;
+    min-width: 112px;
+  }
+
+  .overview-page .syncy-status-summary {
+    align-items: flex-start;
+    text-align: left;
+    margin: 0;
+    max-width: none;
+  }
+
+  .overview-page .syncy-open-btn {
+    margin-top: 0;
+    width: auto;
+    min-width: 150px;
+    flex-shrink: 0;
+  }
+}
+
+/* Stack Working Desk vertically on mobile / narrow panes */
+@container overview (max-width: 619px) {
   .overview-page .working-desk.desk-grid {
     grid-template-columns: minmax(0, 1fr);
-    gap: 18px;
+    gap: 16px;
+  }
+
+  .overview-page .desk-syncy .syncy-avatar .otter {
+    width: 145px;
+    height: 145px;
+    min-width: 145px;
+  }
+}
+
+@media (max-width: 767px) {
+  .overview-page .desk-tabs button {
+    min-height: 36px;
+    padding: 6px 10px;
+  }
+
+  .overview-page .compact-day-btn {
+    min-height: 44px;
+    justify-content: center;
+  }
+
+  .overview-page .subtle-action-btn,
+  .overview-page .ov-status-trigger,
+  .overview-page .agenda-add-link {
+    min-height: 36px;
+  }
+
+  .overview-page .desk-head-row,
+  .overview-page .schedule-head-row {
+    flex-wrap: wrap;
+    gap: 8px;
   }
 }
 

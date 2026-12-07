@@ -40,7 +40,9 @@ import {
   isValidSlotTime,
   reconcileProposedSessions,
   detectMemberScheduleConflicts,
-  normalizeTitleKey
+  normalizeTitleKey,
+  computeNonOverlappingMinutes,
+  computePlannedCompletionFromSessions
 } from '../utils/taskCalendarSync.js'
 
 const WS_LINKS_PREFIX = 'synkita-ws-project-links:'
@@ -1036,6 +1038,30 @@ export const useProjectStore = defineStore('project', {
             if (error) console.warn('[TaskSlots] failed to persist time slot:', error.message)
           })
         }
+        if (linked.length) {
+          const planned = computePlannedCompletionFromSessions(linked, {
+            officialDeadline: task.due,
+            fallbackTargetDate: task.revisedTargetDate || task.targetDate
+          })
+          if (planned.latestSessionDate) {
+            const currentTarget = task.revisedTargetDate || task.targetDate || ''
+            const shouldSyncTarget = !currentTarget
+              || planned.latestSessionDate > currentTarget
+              || (isDateOnly(task.due) && currentTarget > task.due)
+            if (shouldSyncTarget) {
+              if (task.revisedTargetDate) {
+                task.revisedTargetDate = planned.latestSessionDate
+              } else {
+                task.targetDate = planned.latestSessionDate
+              }
+            }
+          }
+          if (planned.exceedsOfficialDeadline) {
+            task.schedulingRisk = `Scheduled work sessions extend to ${planned.latestSessionDate}, past the official deadline (${task.due}).`
+          } else if (typeof task.schedulingRisk === 'string' && task.schedulingRisk.startsWith('Scheduled work sessions extend to ')) {
+            task.schedulingRisk = ''
+          }
+        }
       }
     },
 
@@ -1900,19 +1926,28 @@ export const useProjectStore = defineStore('project', {
 
         if (Array.isArray(ch.suggestedSessions) && ch.suggestedSessions.length) {
           ch.suggestedSessions.forEach((sess, idx) => {
-            if (isDateOnly(sess?.date) && parseTime(sess?.start) !== null && parseTime(sess?.end) !== null) {
+            const sMin = parseTime(sess?.start)
+            const eMin = parseTime(sess?.end)
+            if (
+              isDateOnly(sess?.date) &&
+              sMin !== null &&
+              eMin !== null &&
+              eMin > sMin &&
+              (!isDateOnly(task.due) || sess.date <= task.due)
+            ) {
               newSessions.push({
                 id: `ai-task-${pid}-replan-${task.id}-${idx}`,
                 project: pid,
                 title: task.title,
                 date: sess.date,
-                start: formatTime(parseTime(sess.start)),
-                end: formatTime(parseTime(sess.end)),
+                start: formatTime(sMin),
+                end: formatTime(eMin),
                 kind: 'team-tasks',
                 location: '',
                 note: `AI replanned session · ${shouldReassign ? ch.suggestedOwner : task.owner}`,
                 owner: shouldReassign ? ch.suggestedOwner : task.owner,
-                sourceTaskId: String(task.id)
+                sourceTaskId: String(task.id),
+                officialDeadline: task.due || ''
               })
             }
           })
@@ -1932,7 +1967,9 @@ export const useProjectStore = defineStore('project', {
           members: this.members,
           availabilityRows: availRows,
           today: this.today,
-          preserveManualEdits: true
+          preserveManualEdits: true,
+          allowPastDeadline: false,
+          enforceEffortCap: true
         })
         // Replace ONLY future AI sessions of user-approved replanned tasks
         if (reconciliation.toReplace.length) {
@@ -3907,13 +3944,17 @@ export const useProjectStore = defineStore('project', {
 
       const mapped = sourceToInsert.map((t, i) => {
         const est = parseEffortHours(t.estimatedHours ?? t.effort, 2)
-        const targetDate = isDateOnly(t.targetDate) ? t.targetDate : ''
+        const officialDue = t.officialDeadline || t.due || this.today
+        const rawTarget = isDateOnly(t.targetDate) ? t.targetDate : ''
+        const targetDate = rawTarget && isDateOnly(officialDue) && rawTarget > officialDue
+          ? officialDue
+          : rawTarget
         return {
           id: Date.now() + i,
           project: this.selected,
           title: t.title.trim() || `Task ${i + 1}`,
           owner: t.owner || 'You',
-          due: t.officialDeadline || t.due || this.today,
+          due: officialDue,
           targetDate,
           planningHistory: targetDate
             ? [buildPlanningHistoryEntry({
@@ -4004,26 +4045,40 @@ export const useProjectStore = defineStore('project', {
 
       const allocated = []
       const unallocated = []
+      const atRiskTasks = []
       for (const { task: t, source, effort, targetDate } of persistedPairs) {
+        const officialDue = isDateOnly(t.due) ? t.due : ''
+        const estHours = parseEffortHours(t.estimatedHours ?? effort ?? t.effort, 2)
+        const effortCapMins = Math.max(30, Math.round(estHours * 60))
+        const existingForTask = baseEvents.filter((e) => String(e.sourceTaskId || '') === String(t.id))
+        let taskScheduledMins = computeNonOverlappingMinutes(existingForTask)
+
         const sessions = Array.isArray(source?.suggestedSessions)
           ? source.suggestedSessions.filter((s) => isDateOnly(s?.date) && parseTime(s?.start) !== null && parseTime(s?.end) !== null && parseTime(s.end) > parseTime(s.start))
           : []
         if (sessions.length) {
           let acceptedCount = 0
           sessions.forEach((sess, sIdx) => {
+            const sMin = parseTime(sess.start)
+            const eMin = parseTime(sess.end)
+            const dur = eMin - sMin
+            if (taskScheduledMins >= effortCapMins || taskScheduledMins + dur > effortCapMins + 15) {
+              return
+            }
             const candidate = {
               id: `ai-task-${this.selected}-${t.id}-${sIdx}`,
               project: this.selected,
               title: t.title,
               date: sess.date,
-              start: formatTime(parseTime(sess.start)),
-              end: formatTime(parseTime(sess.end)),
+              start: formatTime(sMin),
+              end: formatTime(eMin),
               kind: 'team-tasks',
               location: '',
-              note: `AI working session · ${t.owner} · ${effort || '2h'}`,
+              note: `AI working session · ${t.owner} · ${effort || `${estHours}h`}`,
               owner: t.owner,
               assigneeId: t.assigneeId || '',
-              sourceTaskId: String(t.id)
+              sourceTaskId: String(t.id),
+              officialDeadline: officialDue
             }
             const conflictCheck = detectMemberScheduleConflicts({
               candidate,
@@ -4032,28 +4087,40 @@ export const useProjectStore = defineStore('project', {
               members: this.members,
               availabilityRows
             })
-            if (!conflictCheck.conflicts.some((c) => c.severity === 'error')) {
+            if (!conflictCheck.pastDeadline && !conflictCheck.conflicts.some((c) => c.severity === 'error')) {
               allocated.push(candidate)
+              taskScheduledMins += dur
               acceptedCount += 1
             }
           })
-          if (acceptedCount === 0) {
-            unallocated.push({ ...t, effort: effort || t.effort, due: targetDate || t.targetDate || t.due })
+          if (acceptedCount === 0 && taskScheduledMins < effortCapMins) {
+            unallocated.push({
+              ...t,
+              effort: effort || t.effort,
+              estimatedHours: estHours,
+              officialDeadline: officialDue,
+              due: (targetDate && (!officialDue || targetDate <= officialDue)) ? targetDate : officialDue
+            })
           }
         } else if (source && hasValidAllocation(source)) {
+          const sMin = parseTime(source.allocatedStart)
+          const eMin = parseTime(source.allocatedEnd)
+          const dur = eMin - sMin
+          const rawDate = source.allocatedDate || targetDate || t.targetDate || officialDue
           const candidate = {
             id: `ai-task-${this.selected}-${t.id}-0`,
             project: this.selected,
             title: t.title,
-            date: source.allocatedDate || targetDate || t.targetDate || t.due,
-            start: formatTime(parseTime(source.allocatedStart)),
-            end: formatTime(parseTime(source.allocatedEnd)),
+            date: rawDate,
+            start: formatTime(sMin),
+            end: formatTime(eMin),
             kind: 'team-tasks',
             location: '',
-            note: `AI-allocated · ${t.owner} · ${effort || '2h'}`,
+            note: `AI-allocated · ${t.owner} · ${effort || `${estHours}h`}`,
             owner: t.owner,
             assigneeId: t.assigneeId || '',
-            sourceTaskId: String(t.id)
+            sourceTaskId: String(t.id),
+            officialDeadline: officialDue
           }
           const conflictCheck = detectMemberScheduleConflicts({
             candidate,
@@ -4062,17 +4129,34 @@ export const useProjectStore = defineStore('project', {
             members: this.members,
             availabilityRows
           })
-          if (!conflictCheck.conflicts.some((c) => c.severity === 'error')) {
+          if (
+            !conflictCheck.pastDeadline &&
+            !conflictCheck.conflicts.some((c) => c.severity === 'error') &&
+            taskScheduledMins + dur <= effortCapMins + 15
+          ) {
             allocated.push(candidate)
-          } else {
-            unallocated.push({ ...t, effort: effort || t.effort, due: targetDate || t.targetDate || t.due })
+            taskScheduledMins += dur
+          } else if (taskScheduledMins < effortCapMins) {
+            unallocated.push({
+              ...t,
+              effort: effort || t.effort,
+              estimatedHours: estHours,
+              officialDeadline: officialDue,
+              due: (targetDate && (!officialDue || targetDate <= officialDue)) ? targetDate : officialDue
+            })
           }
-        } else {
-          unallocated.push({ ...t, effort: effort || t.effort, due: targetDate || t.targetDate || t.due })
+        } else if (taskScheduledMins < effortCapMins) {
+          unallocated.push({
+            ...t,
+            effort: effort || t.effort,
+            estimatedHours: estHours,
+            officialDeadline: officialDue,
+            due: (targetDate && (!officialDue || targetDate <= officialDue)) ? targetDate : officialDue
+          })
         }
       }
 
-      const planned = planTaskEvents({
+      const { planned, atRiskTasks: plannerRiskTasks } = planTaskEvents({
         tasks: unallocated,
         projectId: this.selected,
         events: [...baseEvents, ...allocated],
@@ -4094,7 +4178,9 @@ export const useProjectStore = defineStore('project', {
         members: this.members,
         availabilityRows,
         today: this.today,
-        preserveManualEdits: isMerge
+        preserveManualEdits: isMerge,
+        allowPastDeadline: false,
+        enforceEffortCap: true
       })
 
       if (!isMerge && reconciliation.toReplace.length) {
@@ -4104,7 +4190,32 @@ export const useProjectStore = defineStore('project', {
         await calendar.addPlannedTaskEvents({ project: this.selected, events: reconciliation.toAdd })
       }
       this.syncTaskSlotsFromCalendar(this.selected)
-      this.notify(`Saved ${persistedPairs.length} distributed tasks with ${reconciliation.unchanged.length + reconciliation.toAdd.length} scheduled work blocks.`)
+
+      // Flag any tasks that could not fit their estimated effort before their official deadline
+      const finalEvents = calendar.events.filter((e) => e.project === this.selected)
+      for (const { task: t } of persistedPairs) {
+        const linked = findEventsForTask(t, finalEvents, this.selected, '', persistedProjectTasks)
+        const schedMins = computeNonOverlappingMinutes(linked)
+        const reqMins = Math.round(parseEffortHours(t.estimatedHours ?? t.effort, 2) * 60)
+        if (reqMins - schedMins >= 30 && isDateOnly(t.due)) {
+          t.schedulingRisk = `Insufficient availability before official deadline (${t.due}): ${Math.round((schedMins / 60) * 10) / 10}h / ${Math.round((reqMins / 60) * 10) / 10}h scheduled. Consider reassigning or freeing slots.`
+          atRiskTasks.push(t.title)
+        }
+      }
+      // Merge at-risk flags from the shared planner (deadline already passed,
+      // or partial schedule that reconciliation could not complete).
+      for (const risk of plannerRiskTasks) {
+        const flagged = persistedPairs.find((p) => String(p.task.id) === risk.taskId)?.task
+        if (flagged && !atRiskTasks.includes(flagged.title)) {
+          flagged.schedulingRisk = flagged.schedulingRisk || risk.reason
+          atRiskTasks.push(flagged.title)
+        }
+      }
+
+      const riskSuffix = atRiskTasks.length
+        ? ` ${atRiskTasks.length} ${atRiskTasks.length === 1 ? 'task needs' : 'tasks need'} attention due to limited availability before the deadline.`
+        : ''
+      this.notify(`Saved ${persistedPairs.length} distributed tasks with ${reconciliation.unchanged.length + reconciliation.toAdd.length} scheduled work blocks.${riskSuffix}`)
     },
     leaveDemoWorkspace() { this.assistantOpen = false },
     resetNotice() {

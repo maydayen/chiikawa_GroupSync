@@ -485,6 +485,36 @@
   .dist-task-meta {
     grid-template-columns: 1fr 1fr;
   }
+
+  .analysis-pane-header {
+    flex-wrap: wrap;
+    padding: 12px 14px;
+  }
+
+  .analysis-messages,
+  .analysis-task-list,
+  .analysis-workload {
+    padding-inline: 14px;
+  }
+
+  .analysis-quick-prompts {
+    padding-inline: 14px;
+  }
+
+  .analysis-chat-form {
+    padding: 10px 12px;
+  }
+
+  .analysis-top-actions .button {
+    flex: 1 1 140px;
+    justify-content: center;
+  }
+}
+
+@media (max-width: 479px) {
+  .dist-task-meta {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 /* Phase 2: Validation summary & adaptive task notes */

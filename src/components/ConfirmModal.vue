@@ -163,4 +163,20 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
   background: #B91C1C;
   transform: translateY(-1px);
 }
+@media (max-width: 479px) {
+  .confirm-modal-card {
+    padding: 22px 18px;
+    border-radius: 16px;
+  }
+  .confirm-modal-actions {
+    flex-direction: column-reverse;
+    align-items: stretch;
+  }
+  .btn-modal-cancel,
+  .btn-modal-danger {
+    min-height: 44px;
+    justify-content: center;
+    width: 100%;
+  }
+}
 </style>

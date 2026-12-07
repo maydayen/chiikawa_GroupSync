@@ -390,14 +390,48 @@
   cursor: not-allowed;
 }
 
-@media (max-width: 640px) {
+@media (max-width: 767px) {
+  .setup-page {
+    padding: 12px 0 28px;
+  }
+
   .setup-card {
     padding: 22px 18px;
+  }
+
+  .setup-card-top {
+    flex-wrap: wrap;
+    gap: 8px;
   }
 
   .setup-team-header {
     flex-direction: column;
     gap: 10px;
+  }
+
+  .setup-stepper button {
+    width: 38px;
+    height: 38px;
+  }
+
+  .setup-quick-pill {
+    min-height: 38px;
+  }
+
+  .setup-ws-card-top {
+    flex-wrap: wrap;
+  }
+
+  .setup-ws-select-btn {
+    min-height: 36px;
+  }
+
+  .setup-ws-member-chip {
+    min-height: 34px;
+  }
+
+  .setup-dropzone {
+    padding: 20px 14px;
   }
 
   .setup-actions {
@@ -407,8 +441,25 @@
 
   .setup-primary,
   .setup-ghost {
+    min-height: 44px;
     justify-content: center;
     width: 100%;
+  }
+}
+
+@media (max-width: 479px) {
+  .setup-card {
+    padding: 18px 14px;
+    border-radius: 14px;
+  }
+
+  .setup-invite-row {
+    flex-direction: column;
+  }
+
+  .setup-invite-row .button {
+    width: 100%;
+    justify-content: center;
   }
 }
 

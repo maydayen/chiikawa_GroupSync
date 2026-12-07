@@ -194,6 +194,13 @@ export const useProductivityPreferencesStore = defineStore('productivityPreferen
     }
   }
 
+  // Dedupes concurrent team-preference fetches (analysis page and document
+  // analysis both request the same roster within milliseconds) and avoids
+  // re-fetching an unchanged roster on every run.
+  let teamPrefsCache = { key: '', rows: null, at: 0 }
+  const TEAM_PREFS_CACHE_TTL_MS = 30_000
+  let teamPrefsInFlight = null
+
   async function loadTeamPreferences(memberUserIds = [], { client = supabase, demo = isDemoMode } = {}) {
     const ids = [...new Set((Array.isArray(memberUserIds) ? memberUserIds : []).map((id) => String(id || '').trim()).filter(Boolean))]
     const result = {}
@@ -206,16 +213,40 @@ export const useProductivityPreferencesStore = defineStore('productivityPreferen
       teamPrefsByUserId.value = { ...teamPrefsByUserId.value, ...result }
       return result
     }
-    const { data, error } = await client
-      .from('user_productivity_preferences')
-      .select('*')
-      .in('user_id', ids)
-    if (!error && Array.isArray(data)) {
-      for (const row of data) {
+    const cacheKey = [...ids].sort().join(',')
+    const cached = teamPrefsCache.key === cacheKey && teamPrefsCache.rows && Date.now() - teamPrefsCache.at < TEAM_PREFS_CACHE_TTL_MS
+    let rows = null
+    if (cached) {
+      rows = teamPrefsCache.rows
+    } else {
+      if (!teamPrefsInFlight) {
+        teamPrefsInFlight = client
+          .from('user_productivity_preferences')
+          .select('*')
+          .in('user_id', ids)
+          .then(({ data, error }) => {
+            teamPrefsInFlight = null
+            if (isMissingTableError(error)) {
+              remoteAvailable.value = false
+              return null
+            }
+            if (!error && Array.isArray(data)) {
+              teamPrefsCache = { key: cacheKey, rows: data, at: Date.now() }
+              return data
+            }
+            return null
+          })
+          .catch(() => {
+            teamPrefsInFlight = null
+            return null
+          })
+      }
+      rows = await teamPrefsInFlight
+    }
+    if (rows) {
+      for (const row of rows) {
         if (row?.user_id) result[row.user_id] = productivityPrefsFromDb(row)
       }
-    } else if (isMissingTableError(error)) {
-      remoteAvailable.value = false
     }
     teamPrefsByUserId.value = { ...teamPrefsByUserId.value, ...result }
     return result

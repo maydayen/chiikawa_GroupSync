@@ -10,10 +10,10 @@ const props = defineProps({
 const emit = defineEmits(['update:modelValue', 'change'])
 
 const options = [
-  { value: 'To do', label: 'To Do', tone: 'tone-todo', dot: '#A8B2C1' },
-  { value: 'In progress', label: 'In Progress', tone: 'tone-progress', dot: '#7C97C9' },
-  { value: 'Review', label: 'Review', tone: 'tone-review', dot: '#D8B268' },
-  { value: 'Done', label: 'Complete', tone: 'tone-done', dot: '#7FC9A1' }
+  { value: 'To do', label: 'To Do', tone: 'tone-todo', dot: '#f87171' },
+  { value: 'In progress', label: 'In Progress', tone: 'tone-progress', dot: '#818cf8' },
+  { value: 'Review', label: 'Review', tone: 'tone-review', dot: '#fbbf24' },
+  { value: 'Done', label: 'Complete', tone: 'tone-done', dot: '#4ade80' }
 ]
 
 const open = ref(false)
@@ -138,7 +138,10 @@ onBeforeUnmount(() => {
     @click.stop="toggleMenu"
     @keydown="onTriggerKeydown"
   >
-    <span class="ov-status-label">{{ activeOption.label }}</span>
+    <span class="ov-status-main">
+      <span class="ov-trigger-dot" :style="{ background: activeOption.dot }" aria-hidden="true"></span>
+      <span class="ov-status-label">{{ activeOption.label }}</span>
+    </span>
     <ChevronDown class="ov-status-caret" :class="{ rotated: open }" :size="12" :stroke-width="2.1" aria-hidden="true" />
   </button>
 
@@ -177,8 +180,8 @@ onBeforeUnmount(() => {
   display: inline-flex;
   align-items: center;
   justify-content: space-between;
-  gap: 6px;
-  min-width: 98px;
+  gap: 8px;
+  min-width: 108px;
   padding: 4px 10px;
   border-radius: 999px;
   border: 1px solid rgba(36, 53, 82, 0.12);
@@ -191,6 +194,19 @@ onBeforeUnmount(() => {
   flex-shrink: 0;
   cursor: pointer;
   transition: background-color 0.14s ease, border-color 0.14s ease;
+}
+
+.ov-status-main {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.ov-trigger-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex-shrink: 0;
 }
 
 .ov-status-trigger:hover {

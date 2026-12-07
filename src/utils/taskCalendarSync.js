@@ -505,8 +505,14 @@ function findInternalTaskOverlaps(events = [], tasks = []) {
   return overlaps
 }
 
+export function formatSessionLabel(index, total) {
+  const safeTotal = Math.max(1, Number(total) || 1)
+  const safeIndex = Math.max(1, Math.min(safeTotal, Number(index) || 1))
+  return `Session ${safeIndex} of ${safeTotal}`
+}
+
 /**
- * Computes authoritative session numbering ("Session 1/3") and non-overlapping
+ * Computes authoritative session numbering ("Session 1 of 3") and non-overlapping
  * workload metrics for a single parent task. Never invents or mutates estimates.
  */
 export function computeTaskSessionSummary(task, events = [], members = [], projectId = '', allTasks = null) {
@@ -544,7 +550,8 @@ export function computeTaskSessionSummary(task, events = [], members = [], proje
       durationHours: round1(durationMinutes / 60),
       sessionIndex: idx + 1,
       sessionCount: count,
-      sessionLabel: count > 1 ? `Session ${idx + 1}/${count}` : ''
+      sessionLabel: count > 1 ? formatSessionLabel(idx + 1, count) : '',
+      sessionDisplayLabel: formatSessionLabel(idx + 1, count)
     }
   })
 
@@ -747,6 +754,39 @@ export function detectMemberScheduleConflicts({
  * - Identifies exact future sessions that would be replaced vs unchanged vs added.
  * - Deterministically drops/flags any conflicting proposed sessions before saving.
  */
+export function computePlannedCompletionFromSessions(sessions = [], { officialDeadline = '', fallbackTargetDate = '' } = {}) {
+  const validDates = (Array.isArray(sessions) ? sessions : [])
+    .map((s) => String(s?.date || '').trim())
+    .filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d))
+    .sort()
+
+  const latestSessionDate = validDates.length ? validDates[validDates.length - 1] : ''
+  const cleanDeadline = /^\d{4}-\d{2}-\d{2}$/.test(String(officialDeadline || '').trim())
+    ? String(officialDeadline).trim()
+    : ''
+  const cleanFallback = /^\d{4}-\d{2}-\d{2}$/.test(String(fallbackTargetDate || '').trim())
+    ? String(fallbackTargetDate).trim()
+    : ''
+
+  const plannedCompletionDate = latestSessionDate
+    || (cleanFallback && cleanDeadline && cleanFallback > cleanDeadline ? cleanDeadline : cleanFallback)
+    || cleanDeadline
+    || ''
+
+  const sessionsAfterDeadline = cleanDeadline
+    ? (Array.isArray(sessions) ? sessions : []).filter((s) => /^\d{4}-\d{2}-\d{2}$/.test(String(s?.date || '')) && s.date > cleanDeadline)
+    : []
+
+  const exceedsOfficialDeadline = Boolean(cleanDeadline && plannedCompletionDate && plannedCompletionDate > cleanDeadline)
+
+  return {
+    plannedCompletionDate,
+    latestSessionDate,
+    exceedsOfficialDeadline,
+    sessionsAfterDeadline
+  }
+}
+
 export function reconcileProposedSessions({
   existingEvents = [],
   proposedSessions = [],
@@ -755,9 +795,12 @@ export function reconcileProposedSessions({
   members = [],
   availabilityRows = [],
   today = '',
-  preserveManualEdits = true
+  preserveManualEdits = true,
+  allowPastDeadline = false,
+  enforceEffortCap = false
 } = {}) {
   const targetSet = new Set(targetTaskIds.map(String))
+  const taskById = new Map((Array.isArray(tasks) ? tasks : []).map((t) => [String(t.id), t]))
   const slotKey = (e) => `${String(e.sourceTaskId || '')}|${e.date}|${e.start}|${e.end}`
   const proposedKeys = new Set(proposedSessions.map(slotKey))
 
@@ -766,7 +809,8 @@ export function reconcileProposedSessions({
   const toReplace = []
 
   for (const ev of existingEvents) {
-    const evTaskId = String(ev.sourceTaskId || '').trim()
+    const resolvedTask = findTaskForEvent(ev, tasks)
+    const evTaskId = String(ev.sourceTaskId || resolvedTask?.id || '').trim()
     const isTargetTask = evTaskId && targetSet.has(evTaskId)
     if (!isTargetTask || !isLinkedTaskEvent(ev)) {
       preserved.push(ev)
@@ -790,22 +834,74 @@ export function reconcileProposedSessions({
   const toAdd = []
   const rejectedConflicts = []
 
+  // Track already-accepted sessions per task so AI proposals never over-allocate
+  // beyond a task's estimated effort unless enforceEffortCap is explicitly false.
+  const acceptedByTask = new Map()
+  for (const ev of acceptedEvents) {
+    if (!isLinkedTaskEvent(ev)) continue
+    const tid = String(ev.sourceTaskId || findTaskForEvent(ev, tasks)?.id || '').trim()
+    if (!tid) continue
+    if (!acceptedByTask.has(tid)) acceptedByTask.set(tid, [])
+    acceptedByTask.get(tid).push(ev)
+  }
+
   for (const prop of proposedSessions) {
     const key = slotKey(prop)
     if (unchangedKeys.has(key)) continue
+    const propTaskId = String(prop.sourceTaskId || prop.taskId || '').trim()
+    const propTask = propTaskId ? taskById.get(propTaskId) : null
+    const officialDeadline = prop.officialDeadline || propTask?.due || ''
     const check = detectMemberScheduleConflicts({
-      candidate: prop,
+      candidate: {
+        ...prop,
+        ...(officialDeadline ? { officialDeadline } : {})
+      },
       projectEvents: [...acceptedEvents, ...toAdd],
       tasks,
       members,
       availabilityRows
     })
-    const hardConflicts = check.conflicts.filter((c) => c.severity === 'error')
-    if (hardConflicts.length) {
-      rejectedConflicts.push({ session: prop, conflicts: hardConflicts })
+    const blockingConflicts = check.conflicts.filter((c) =>
+      c.severity === 'error' || (!allowPastDeadline && c.type === 'past_deadline')
+    )
+    if (blockingConflicts.length) {
+      rejectedConflicts.push({ session: prop, conflicts: blockingConflicts })
       continue
     }
+
+    if (enforceEffortCap && propTask) {
+      const estHours = parseTaskEstimatedHoursStrict(propTask)
+      if (estHours !== null && estHours > 0) {
+        const capMins = Math.round(estHours * 60)
+        const existingForTask = acceptedByTask.get(propTaskId) || []
+        const currentMins = computeNonOverlappingMinutes(existingForTask)
+        const propStart = parseSlotMinutes(prop.start)
+        const propEnd = parseSlotMinutes(prop.end)
+        const propDur = propStart !== null && propEnd !== null && propEnd > propStart ? (propEnd - propStart) : 0
+        if (currentMins >= capMins || (propDur > 0 && currentMins + propDur > capMins + 15)) {
+          rejectedConflicts.push({
+            session: prop,
+            conflicts: [{
+              type: 'exceeds_effort_estimate',
+              severity: 'warning',
+              taskId: propTaskId,
+              title: prop.title || propTask.title,
+              date: prop.date,
+              start: prop.start,
+              end: prop.end,
+              message: `Skipped extra session (${prop.date} ${prop.start}–${prop.end}): "${propTask.title}" already has ${round1(currentMins / 60)}h scheduled of ${estHours}h estimated.`
+            }]
+          })
+          continue
+        }
+      }
+    }
+
     toAdd.push(prop)
+    if (propTaskId) {
+      if (!acceptedByTask.has(propTaskId)) acceptedByTask.set(propTaskId, [])
+      acceptedByTask.get(propTaskId).push(prop)
+    }
   }
 
   return {

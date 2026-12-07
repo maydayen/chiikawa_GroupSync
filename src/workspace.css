@@ -103,8 +103,8 @@ body:has(.workspace-shell){background:#dfe3e6}
 /* The illustrated mascot is shared across welcome, sign-in, and workspace. */
 .welcome-companion>.otter{width:190px;height:190px;margin-top:-10px}.login-art .otter{width:245px;height:245px}.assistant-intro>.otter{width:220px;height:220px}
 @media(min-width:1700px){.workspace-shell{margin:30px}.workspace-shell .sidebar{left:30px;top:30px;bottom:30px;width:218px}.workspace-shell .app-main{margin-left:218px}.workspace-shell main{padding-top:30px}}
-@media(max-width:1150px){.workspace-shell{margin:16px}.workspace-shell .sidebar{top:16px;left:16px;bottom:16px;width:190px}.workspace-shell .app-main{margin-left:190px}.workspace-shell .brand{font-size:16px}.workspace-shell .project-tile{display:none}.workspace-shell .calendar-shell{grid-template-columns:minmax(0,1fr)}.workspace-shell .calendar-sidebar{display:none}.workspace-shell .calendar-date-controls h2{font-size:14px}}
-@media(max-width:760px){.workspace-shell{margin:0;border:0;border-radius:0;min-height:100dvh}.workspace-shell .sidebar{left:0;top:0;bottom:0;width:240px;background:#e8efeff5;border-radius:0 18px 18px 0;padding:24px 16px}.workspace-shell .sidebar-close{display:grid}.workspace-shell .sidebar nav a{min-height:44px}.workspace-shell .app-main{margin:0;border:0;border-radius:0;min-height:100dvh}.workspace-shell .topbar{padding:0 16px;height:56px}.workspace-shell .mobile-toggle{display:grid}.workspace-shell .breadcrumb-project,.workspace-shell .breadcrumb>svg{display:none}.workspace-shell .breadcrumb{font-size:13px}.workspace-shell .top-actions{gap:5px}.workspace-shell .demo-pill{font-size:10px}.workspace-shell main{padding:22px 18px 18px}.workspace-shell .page-heading{gap:12px;flex-wrap:wrap;margin-bottom:22px}.workspace-shell .page-heading h1{font-size:1.5rem}.workspace-shell .page-heading .button{font-size:13px}.workspace-shell .project-picker small{font-size:12px}.workspace-shell .brand{font-size:18px}.workspace-shell .sidebar-account strong{font-size:14px}.workspace-shell .sidebar-account small,.workspace-shell .team-meta{font-size:12px}.workspace-shell .floating-agent{right:18px;bottom:18px}.workspace-shell .toast{bottom:76px;max-width:calc(100vw - 36px);width:max-content}.workspace-shell .table-wrap:has(.status-select) th{display:none}.workspace-shell .status-select{font-size:14px}.workspace-shell .priority-label{font-size:14px}.workspace-shell .calendar-scroll{height:560px;min-height:0}.workspace-shell .calendar-toolbar{padding:12px 0}.workspace-shell .calendar-date-controls h2{font-size:14px}.workspace-shell .calendar-view{margin-left:0}.workspace-shell .calendar-date-controls{gap:0}.workspace-shell .calendar-footnote{font-size:12px}.workspace-shell .calendar-heading h1{font-size:1.5rem}.workspace-shell .month-cell{min-height:95px}.workspace-shell .month-event{font-size:10px}.workspace-shell .page-footer{padding:15px 18px 75px}.workspace-shell .page-footer>span{display:none}.login-art .otter{width:155px;height:155px}.welcome-companion>.otter{width:170px;height:170px}}
+@media(min-width:768px) and (max-width:1150px){.workspace-shell{margin:16px}.workspace-shell .sidebar{top:16px;left:16px;bottom:16px;width:190px}.workspace-shell .app-main{margin-left:190px}.workspace-shell .brand{font-size:16px}.workspace-shell .project-tile{display:none}.workspace-shell .calendar-shell{grid-template-columns:minmax(0,1fr)}.workspace-shell .calendar-sidebar{display:none}.workspace-shell .calendar-date-controls h2{font-size:14px}}
+@media(max-width:767px){.workspace-shell{margin:0;border:0;border-radius:0;min-height:100dvh}.workspace-shell .sidebar{left:0;top:0;bottom:0;width:240px;background:#e8efeff5;border-radius:0 18px 18px 0;padding:24px 16px}.workspace-shell .sidebar-close{display:grid}.workspace-shell .sidebar nav a{min-height:44px}.workspace-shell .app-main{margin:0;border:0;border-radius:0;min-height:100dvh}.workspace-shell .topbar{padding:0 14px;height:54px}.workspace-shell .mobile-toggle{display:grid}.workspace-shell .breadcrumb-project,.workspace-shell .breadcrumb>svg{display:none}.workspace-shell .breadcrumb{font-size:13px}.workspace-shell .top-actions{gap:6px}.workspace-shell .demo-pill{font-size:10px}.workspace-shell main{padding:16px 14px 20px}.workspace-shell .page-heading{gap:12px;flex-wrap:wrap;margin-bottom:20px}.workspace-shell .page-heading h1{font-size:1.5rem}.workspace-shell .page-heading .button{font-size:13px}.workspace-shell .project-picker small{font-size:12px}.workspace-shell .brand{font-size:18px}.workspace-shell .sidebar-account strong{font-size:14px}.workspace-shell .sidebar-account small,.workspace-shell .team-meta{font-size:12px}.workspace-shell .floating-agent{right:12px;bottom:12px}.workspace-shell .floating-agent .otter{width:54px;height:54px}.workspace-shell .floating-agent>span{font-size:10px;padding:3px 8px}.workspace-shell .toast{bottom:76px;max-width:calc(100vw - 24px);width:max-content}.workspace-shell .table-wrap:has(.status-select) th{display:none}.workspace-shell .status-select{font-size:14px}.workspace-shell .priority-label{font-size:14px}.workspace-shell .calendar-scroll{height:560px;min-height:0}.workspace-shell .calendar-toolbar{padding:12px 0}.workspace-shell .calendar-date-controls h2{font-size:14px}.workspace-shell .calendar-view{margin-left:0}.workspace-shell .calendar-date-controls{gap:0}.workspace-shell .calendar-footnote{font-size:12px}.workspace-shell .calendar-heading h1{font-size:1.5rem}.workspace-shell .month-cell{min-height:95px}.workspace-shell .month-event{font-size:10px}.workspace-shell .page-footer{padding:15px 14px 82px}.workspace-shell .page-footer>span{display:none}.login-art .otter{width:155px;height:155px}.welcome-companion>.otter{width:170px;height:170px}}
 @supports not (backdrop-filter:blur(1px)){.workspace-shell .sidebar{background:#e8efef}}
 /* FIX: Consistent workspace layout and scrolling */
 
@@ -361,20 +361,20 @@ body:has(.workspace-shell) {
 }
 
 /* Smaller desktop and tablet */
-@media (min-width: 761px) and (max-width: 1150px) {
+@media (min-width: 768px) and (max-width: 1150px) {
     .workspace-shell {
         --workspace-nav-width: 190px;
     }
 }
 
-@media (min-width: 761px) {
+@media (min-width: 1024px) {
     .workspace-shell .scrim {
         display: none;
     }
 }
 
 /* Mobile layout */
-@media (max-width: 760px) {
+@media (max-width: 767px) {
     .workspace-shell {
         --workspace-frame: 0px;
         grid-template-columns: minmax(0, 1fr);
@@ -390,12 +390,38 @@ body:has(.workspace-shell) {
         position: fixed;
         inset: 0 auto 0 0;
         height: 100%;
-        width: min(240px, calc(100vw - 32px));
+        width: min(280px, calc(100vw - 32px));
         border-radius: 0 18px 18px 0;
     }
 
     .workspace-shell .page-footer {
-        padding-bottom: 75px;
+        padding-bottom: 82px;
+    }
+
+    .workspace-shell .calendar-shell {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .workspace-shell .calendar-sidebar {
+        display: none;
+    }
+
+    .agent-popover.syncy-chat {
+        position: fixed;
+        left: 10px !important;
+        right: 10px !important;
+        top: auto !important;
+        bottom: calc(10px + env(safe-area-inset-bottom, 0px)) !important;
+        width: auto !important;
+        min-width: 0;
+        max-width: none !important;
+        height: min(74dvh, 520px) !important;
+        max-height: calc(100dvh - 68px) !important;
+        padding: 14px;
+    }
+
+    .agent-popover.syncy-chat .chat-bubble {
+        max-width: 94%;
     }
 }/* Team invites & created teams list */
 .team-manage{margin-top:8px;display:grid;grid-template-columns:minmax(0,1fr);gap:6px;min-width:0;max-width:100%}
@@ -2145,13 +2171,55 @@ body.schedule-dragging-resize *{cursor:ns-resize !important;user-select:none !im
   color: #1E293B;
 }
 
-@media (max-width: 680px) {
+@media (max-width: 767px) {
+  .ws-modal-backdrop {
+    padding: 10px;
+  }
+  .ws-modal-card {
+    max-height: 92dvh;
+    border-radius: 14px;
+  }
+  .ws-modal-head {
+    padding: 14px 16px;
+  }
   .ws-modal-grid {
     grid-template-columns: minmax(0, 1fr);
+    min-height: 0;
+    overflow-y: auto;
   }
   .ws-list-col {
     border-right: 0;
     border-bottom: 1px solid #E2E8F0;
-    max-height: 220px;
+    max-height: 175px;
+    overflow-y: auto;
+  }
+  .ws-detail-col {
+    overflow: visible;
+    padding: 14px;
+  }
+  .ws-invite-box {
+    flex-wrap: wrap;
+  }
+  .ws-invite-box .button {
+    width: 100%;
+    justify-content: center;
+    min-height: 40px;
+  }
+  .ws-member-row,
+  .ws-leave-req-row,
+  .ws-leave-pending-banner {
+    flex-wrap: wrap;
+  }
+  .ws-leave-req-actions,
+  .ws-leave-form-actions {
+    width: 100%;
+    justify-content: flex-end;
+  }
+  .ws-remove-member-btn,
+  .ws-leave-btn,
+  .ws-confirm-btn,
+  .ws-rename-btn,
+  .ws-rename-cancel-btn {
+    min-height: 36px;
   }
 }
