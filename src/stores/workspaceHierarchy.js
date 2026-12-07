@@ -106,20 +106,47 @@ export function canCreateProjectInWorkspace(workspace, user, { isDemoMode = fals
 }
 
 /**
- * Return the list of projects belonging to a specific workspace.
- * Supports both new 1:N `project.workspaceId === ws.id` and legacy
- * `ws.linkedProjectId === project.id` pointers without duplicating entries.
+ * Authoritatively resolves the SINGLE parent workspace ID for a project.
+ * Priority:
+ *   1) Explicit `project.workspaceId` matching an authorized workspace ID.
+ *   2) Legacy `linkedProjectId === project.id` on a real (`source === 'workspace'`) workspace.
+ *   3) Legacy virtual `source === 'project'` entry (`id === 'proj-' + project.id` or `linkedProjectId`).
+ * Guarantees each project appears under AT MOST ONE parent workspace.
  */
-export function projectsForWorkspace(workspace, projects = []) {
+export function resolveProjectParentWorkspaceId(project, workspaces = []) {
+  if (!project?.id) return ''
+  const list = Array.isArray(workspaces) ? workspaces : []
+  if (project.workspaceId && list.some((w) => w?.id === project.workspaceId)) {
+    return project.workspaceId
+  }
+  const realLinked = list.find((w) => w?.id && w.source !== 'project' && w.linkedProjectId === project.id)
+  if (realLinked) return realLinked.id
+  const virtualMatch = list.find(
+    (w) => w?.id && w.source === 'project' && (w.id === `proj-${project.id}` || w.linkedProjectId === project.id)
+  )
+  return virtualMatch?.id || ''
+}
+
+/**
+ * Return the list of projects belonging to a specific workspace.
+ * When `allWorkspaces` is provided, enforces strict single-parent ownership so a
+ * project never appears under two different workspaces at the same time.
+ */
+export function projectsForWorkspace(workspace, projects = [], allWorkspaces = null) {
   if (!workspace?.id) return []
   const seen = new Set()
   const matched = []
   for (const p of Array.isArray(projects) ? projects : []) {
     if (!p?.id || seen.has(p.id)) continue
-    const belongs =
-      (p.workspaceId && p.workspaceId === workspace.id) ||
-      (workspace.linkedProjectId && workspace.linkedProjectId === p.id) ||
-      (workspace.source === 'project' && workspace.id === `proj-${p.id}`)
+    let belongs = false
+    if (Array.isArray(allWorkspaces) && allWorkspaces.length) {
+      belongs = resolveProjectParentWorkspaceId(p, allWorkspaces) === workspace.id
+    } else {
+      belongs =
+        (p.workspaceId && p.workspaceId === workspace.id) ||
+        (!p.workspaceId && workspace.linkedProjectId && workspace.linkedProjectId === p.id) ||
+        (!p.workspaceId && workspace.source === 'project' && workspace.id === `proj-${p.id}`)
+    }
     if (belongs) {
       seen.add(p.id)
       matched.push(p)
@@ -130,17 +157,26 @@ export function projectsForWorkspace(workspace, projects = []) {
 
 /**
  * Group all authorized workspaces with their child projects (1:N).
- * Each workspace appears exactly once; never merges distinct workspaces even
- * when their rosters are identical.
+ * - Each workspace appears at most once; separate real workspaces with identical
+ *   members are NEVER auto-merged.
+ * - Each project ID appears under AT MOST ONE authoritative parent workspace.
+ * - Empty obsolete virtual `source === 'project'` placeholders whose project is
+ *   already owned by a real workspace are omitted from the sidebar tree.
  */
 export function groupProjectsByWorkspace(workspaces = [], projects = []) {
+  const uniqueWorkspaces = []
   const seenWsIds = new Set()
-  const grouped = []
-
   for (const ws of Array.isArray(workspaces) ? workspaces : []) {
     if (!ws?.id || seenWsIds.has(ws.id)) continue
     seenWsIds.add(ws.id)
-    const childProjects = projectsForWorkspace(ws, projects)
+    uniqueWorkspaces.push(ws)
+  }
+
+  const grouped = []
+  for (const ws of uniqueWorkspaces) {
+    const childProjects = projectsForWorkspace(ws, projects, uniqueWorkspaces)
+    // Drop obsolete virtual project-workspace if its project already belongs to a real workspace
+    if (ws.source === 'project' && childProjects.length === 0) continue
     grouped.push({
       ...ws,
       projects: childProjects,
@@ -149,6 +185,70 @@ export function groupProjectsByWorkspace(workspaces = [], projects = []) {
   }
 
   return grouped
+}
+
+/**
+ * Read-only diagnostic helper identifying dual-linked projects (e.g. `projects.workspace_id`
+ * pointing to Workspace B while Workspace A still carries a stale `linked_project_id`),
+ * redundant legacy project-workspaces, and same-name distinct project records.
+ * NEVER mutates or deletes database rows.
+ */
+export function inspectWorkspaceProjectAssociations(workspaces = [], projects = []) {
+  const wsList = Array.isArray(workspaces) ? workspaces : []
+  const projList = Array.isArray(projects) ? projects : []
+  const dualLinkedProjects = []
+  const redundantLegacyLinks = []
+
+  for (const p of projList) {
+    if (!p?.id) continue
+    const authoritativeWsId = resolveProjectParentWorkspaceId(p, wsList)
+    const claimingWorkspaces = wsList.filter(
+      (w) =>
+        (p.workspaceId && w.id === p.workspaceId) ||
+        (w.linkedProjectId && w.linkedProjectId === p.id) ||
+        (w.source === 'project' && w.id === `proj-${p.id}`)
+    )
+    if (claimingWorkspaces.length > 1) {
+      dualLinkedProjects.push({
+        projectId: p.id,
+        projectName: p.name,
+        authoritativeWorkspaceId: authoritativeWsId,
+        claimingWorkspaceIds: claimingWorkspaces.map((w) => w.id),
+        claimingWorkspaceNames: claimingWorkspaces.map((w) => w.name)
+      })
+      for (const w of claimingWorkspaces) {
+        if (w.id !== authoritativeWsId) {
+          redundantLegacyLinks.push({
+            workspaceId: w.id,
+            workspaceName: w.name,
+            source: w.source || 'workspace',
+            staleLinkedProjectId: p.id,
+            projectName: p.name,
+            recommendedAction:
+              w.source === 'workspace'
+                ? `Clear stale linked_project_id on workspace "${w.name}" (${w.id}); project "${p.name}" belongs to workspace ${authoritativeWsId}.`
+                : `Ignore legacy virtual workspace "${w.name}" (${w.id}); project "${p.name}" already belongs to workspace ${authoritativeWsId}.`
+          })
+        }
+      }
+    }
+  }
+
+  const byName = new Map()
+  for (const p of projList) {
+    const key = String(p?.name || '').trim().toLowerCase()
+    if (!key) continue
+    if (!byName.has(key)) byName.set(key, [])
+    byName.get(key).push({ id: p.id, name: p.name, workspaceId: resolveProjectParentWorkspaceId(p, wsList) })
+  }
+  const sameNameDistinctProjects = [...byName.values()].filter((arr) => arr.length > 1)
+
+  return {
+    requiresManualApproval: true,
+    dualLinkedProjects,
+    redundantLegacyLinks,
+    sameNameDistinctProjects
+  }
 }
 
 /**

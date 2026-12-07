@@ -35,6 +35,8 @@ export function partitionDayEventsForRange(dayEvents = [], rangeStartMin = 420, 
   const before = []
   const visible = []
   const after = []
+  const extendsBefore = []
+  const extendsAfter = []
 
   for (const event of dayEvents) {
     const rawStart = minutes(event.start)
@@ -43,30 +45,39 @@ export function partitionDayEventsForRange(dayEvents = [], rangeStartMin = 420, 
 
     if (rawEnd <= rangeStartMin) {
       before.push(event)
+      extendsBefore.push(event)
       continue
     }
     if (rawStart >= rangeEndMin) {
       after.push(event)
+      extendsAfter.push(event)
       continue
     }
 
     const visibleStartMin = Math.max(rawStart, rangeStartMin)
     const visibleEndMin = Math.min(rawEnd, rangeEndMin)
-    visible.push({
+    const clippedTop = rawStart < rangeStartMin
+    const clippedBottom = rawEnd > rangeEndMin
+    const annotated = {
       ...event,
       visibleStartMin,
       visibleEndMin,
-      clippedTop: rawStart < rangeStartMin,
-      clippedBottom: rawEnd > rangeEndMin,
+      clippedTop,
+      clippedBottom,
       originalStart: event.sourceEvent?.start || event.start,
       originalEnd: event.sourceEvent?.end || event.end
-    })
+    }
+    visible.push(annotated)
+    if (clippedTop) extendsBefore.push(annotated)
+    if (clippedBottom) extendsAfter.push(annotated)
   }
 
   before.sort((a, b) => minutes(a.start) - minutes(b.start) || minutes(a.end) - minutes(b.end))
   after.sort((a, b) => minutes(a.start) - minutes(b.start) || minutes(a.end) - minutes(b.end))
+  extendsBefore.sort((a, b) => minutes(a.start) - minutes(b.start) || minutes(a.end) - minutes(b.end))
+  extendsAfter.sort((a, b) => minutes(a.start) - minutes(b.start) || minutes(a.end) - minutes(b.end))
 
-  return { before, visible, after }
+  return { before, visible, after, extendsBefore, extendsAfter }
 }
 
 /**
@@ -129,11 +140,96 @@ export function computeEventBoxGeometry(event, rangeStartMin = 420, rangeEndMin 
   }
 }
 
-export function formatOutsideHoursLabel(count, position) {
-  const n = Number(count) || 0
-  if (n <= 0) return ''
-  if (position === 'before') return n === 1 ? '+1 earlier event' : `+${n} earlier events`
-  return n === 1 ? '+1 evening event' : `+${n} evening events`
+/**
+ * Caps side-by-side visible columns in each connected overlap cluster to preserve
+ * readable event widths (never dividing a narrow day column into 1-letter slivers).
+ * Any additional overlapping events are surfaced via a "+N more" cluster badge
+ * whose popover exposes ALL events in that overlapping group.
+ */
+export function clusterAndCapOverlappingEvents(placedEvents = [], maxVisibleLanes = 2) {
+  const cap = Math.max(1, Number(maxVisibleLanes) || 2)
+  if (!placedEvents.length) return { visibleEvents: [], overflowBadges: [] }
+
+  // Partition placedEvents into connected overlap clusters by visible intervals
+  const sorted = [...placedEvents].sort(
+    (a, b) => (a.visibleStartMin ?? minutes(a.start)) - (b.visibleStartMin ?? minutes(b.start)) ||
+              (a.visibleEndMin ?? minutes(a.end)) - (b.visibleEndMin ?? minutes(b.end))
+  )
+  const clusters = []
+  let current = []
+  let clusterEnd = -1
+  for (const ev of sorted) {
+    const s = ev.visibleStartMin ?? minutes(ev.start)
+    const e = ev.visibleEndMin ?? minutes(ev.end)
+    if (current.length && s >= clusterEnd) {
+      clusters.push(current)
+      current = []
+      clusterEnd = -1
+    }
+    current.push(ev)
+    clusterEnd = Math.max(clusterEnd, e)
+  }
+  if (current.length) clusters.push(current)
+
+  const visibleEvents = []
+  const overflowBadges = []
+
+  clusters.forEach((cluster, idx) => {
+    const totalCols = Math.max(1, ...cluster.map((e) => Number(e.columns) || 1))
+    if (totalCols <= cap) {
+      for (const ev of cluster) {
+        visibleEvents.push({ ...ev, displayLane: ev.lane, displayColumns: totalCols })
+      }
+      return
+    }
+    const kept = []
+    const hidden = []
+    for (const ev of cluster) {
+      if ((ev.lane ?? 0) < cap) {
+        kept.push({ ...ev, displayLane: ev.lane, displayColumns: cap })
+      } else {
+        hidden.push(ev)
+      }
+    }
+    visibleEvents.push(...kept)
+    if (hidden.length) {
+      const topMin = Math.min(...hidden.map((e) => e.visibleStartMin ?? minutes(e.start)))
+      const endMin = Math.max(...cluster.map((e) => e.visibleEndMin ?? minutes(e.end)))
+      overflowBadges.push({
+        id: `overlap-${cluster[0].date || 'day'}-${idx}-${topMin}`,
+        date: cluster[0].date,
+        topMin,
+        endMin,
+        hiddenCount: hidden.length,
+        label: `+${hidden.length} more`,
+        allEvents: cluster,
+        hiddenEvents: hidden
+      })
+    }
+  })
+
+  return { visibleEvents, overflowBadges }
+}
+
+export function formatOutsideHoursLabel(count, positionOrExtCount, maybePosition) {
+  // Backward-compatible signature:
+  //   formatOutsideHoursLabel(count, 'before' | 'after')
+  //   formatOutsideHoursLabel(completelyOutsideCount, totalExtendingCount, 'before' | 'after')
+  let outsideCount = Number(count) || 0
+  let totalExtending = outsideCount
+  let position = positionOrExtCount
+  if (typeof positionOrExtCount === 'number') {
+    totalExtending = positionOrExtCount
+    position = maybePosition
+  }
+  if (outsideCount > 0) {
+    if (position === 'before') return outsideCount === 1 ? '+1 earlier event' : `+${outsideCount} earlier events`
+    return outsideCount === 1 ? '+1 evening event' : `+${outsideCount} evening events`
+  }
+  if (totalExtending > 0) {
+    return position === 'before' ? 'View earlier events' : 'View evening events'
+  }
+  return ''
 }
 
 export function eventOutsideRangeTag(event, rangeStartMin = 420, rangeEndMin = 1260) {

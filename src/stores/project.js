@@ -28,6 +28,7 @@ import {
   canReviewLeaveRequest,
   canWithdrawLeaveRequest,
   groupProjectsByWorkspace,
+  inspectWorkspaceProjectAssociations,
   partitionWorkspaceParticipants,
   projectsForWorkspace,
   validateLeaveRequestSubmission
@@ -1106,6 +1107,15 @@ export const useProjectStore = defineStore('project', {
             this.invalidateProjectCache(projectId)
             useMeetingsStore().loadFor(projectId)
           }, 250)
+        })
+        .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'team_workspaces' }, (payload) => {
+          const updated = payload?.new
+          if (!updated?.id || !updated.name) return
+          const ws = this.teamWorkspaces.find((w) => w.id === updated.id)
+          if (ws && ws.name !== updated.name) {
+            ws.name = updated.name
+            this.workspacesLoadedAt = Date.now()
+          }
         })
         .subscribe()
       this.realtimeChannel = channel
@@ -2976,9 +2986,20 @@ export const useProjectStore = defineStore('project', {
       return true
     },
 
+    inspectWorkspaceDuplicates() {
+      return inspectWorkspaceProjectAssociations(this.teamWorkspaces, this.projects)
+    },
+
     async renameTeamWorkspace({ workspaceId, name }) {
       const cleanName = String(name || '').trim()
-      if (!cleanName) return false
+      if (!cleanName) {
+        this.notify('Workspace name cannot be empty.')
+        return false
+      }
+      if (cleanName.length > 50) {
+        this.notify('Workspace name must be 50 characters or fewer.')
+        return false
+      }
       const ws = this.teamWorkspaces.find((w) => w.id === workspaceId)
       if (!ws) return false
       const auth = useAuthStore()
@@ -2987,20 +3008,14 @@ export const useProjectStore = defineStore('project', {
         this.notify(`Only the owner can rename "${ws.name}".`)
         return false
       }
-      if (ws.source === 'project' && ws.linkedProjectId) {
-        if (!isDemoMode) {
-          const { error } = await supabase
-            .from('projects')
-            .update({ name: cleanName })
-            .eq('id', ws.linkedProjectId)
-          if (error) {
-            this.notify(dbError('rename the workspace'))
-            return false
-          }
-        }
-        const linkedProj = this.projects.find((p) => p.id === ws.linkedProjectId)
-        if (linkedProj) linkedProj.name = cleanName
-      } else if (!isDemoMode && !ws.localFallback && !this.teamWorkspacesTableMissing) {
+      if (ws.name === cleanName) return true
+      // Renaming a workspace NEVER renames associated projects, changes workspace ID,
+      // creates another workspace, or modifies membership records.
+      if (ws.source === 'project') {
+        this.notify('Legacy project-only spaces cannot be renamed separately from their project.')
+        return false
+      }
+      if (!isDemoMode && !ws.localFallback && !this.teamWorkspacesTableMissing) {
         const { error } = await supabase
           .from('team_workspaces')
           .update({ name: cleanName })

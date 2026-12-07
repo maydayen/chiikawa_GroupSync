@@ -521,14 +521,14 @@ input,textarea,select{transition:box-shadow .18s var(--ease),border-color .18s v
   border: 1px solid #CBD9EA;
   background: #FFFFFF;
   color: #264873;
-  border-radius: 999px;
-  padding: 2px 9px;
-  font-size: 0.66rem;
+  border-radius: 10px;
+  padding: 3px 6px;
+  font-size: 0.62rem;
   font-weight: 600;
-  line-height: 1.35;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  line-height: 1.2;
+  text-align: center;
+  white-space: normal;
+  word-break: break-word;
   max-width: 100%;
   cursor: pointer;
   transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
@@ -562,6 +562,256 @@ input,textarea,select{transition:box-shadow .18s var(--ease),border-color .18s v
   font-weight: 700;
   background: rgba(38, 72, 115, 0.12);
   color: #264873;
+}
+
+/* ===== Compact daily agenda header + Expand button ===== */
+.day-agenda-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.day-agenda-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.day-agenda-head h3 {
+  margin: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.agenda-count-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 19px;
+  padding: 0 6px;
+  border-radius: 999px;
+  font-size: 0.65rem;
+  font-weight: 700;
+  background: #E2EBF4;
+  color: #2A4566;
+}
+
+.agenda-expand-btn {
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
+  color: #4D6276;
+  flex-shrink: 0;
+}
+
+.agenda-expand-btn:hover {
+  background: #E3ECF5;
+  color: #1A314A;
+}
+
+/* ===== Overlap "+N more" pill & popover dialog ===== */
+.overlap-more-pill {
+  position: absolute;
+  right: 4px;
+  z-index: 6;
+  appearance: none;
+  border: 1px solid #B7CBE3;
+  background: rgba(255, 255, 255, 0.96);
+  color: #1E3A63;
+  border-radius: 999px;
+  padding: 2px 8px;
+  font-size: 0.62rem;
+  font-weight: 700;
+  line-height: 1.35;
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.14);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.overlap-more-pill:hover {
+  background: #EBF3FD;
+  border-color: #7AA2D4;
+}
+
+.overlap-popover-dialog {
+  width: min(460px, calc(100vw - 28px));
+}
+
+.overlap-dialog-body,
+.agenda-expanded-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 22px 24px;
+}
+
+.overlap-event-list,
+.expanded-agenda-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 55dvh;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+
+.overlap-event-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid #E2EAF2;
+  background: #F9FBFD;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.14s ease, border-color 0.14s ease;
+}
+
+.overlap-event-row:hover {
+  background: #EFF5FC;
+  border-color: #BFD2EA;
+}
+
+.overlap-color-dot {
+  width: 10px;
+  height: 28px;
+  border-radius: 999px;
+  flex-shrink: 0;
+  border: 1px solid rgba(15, 23, 42, 0.14);
+}
+
+.overlap-event-copy {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.overlap-event-copy strong {
+  font-size: 0.84rem;
+  color: #1B2F44;
+  line-height: 1.35;
+}
+
+.overlap-event-meta {
+  font-size: 0.74rem;
+  color: #5C7084;
+}
+
+/* ===== Expanded Daily Agenda modal ===== */
+.agenda-expanded-dialog {
+  width: min(620px, calc(100vw - 28px));
+}
+
+.agenda-modal-date-nav {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.agenda-modal-date-nav .icon-button {
+  width: 28px;
+  height: 28px;
+  font-size: 1.25rem;
+}
+
+.expanded-agenda-card {
+  display: grid;
+  grid-template-columns: 74px minmax(0, 1fr);
+  gap: 12px;
+  align-items: start;
+  width: 100%;
+  padding: 12px 14px;
+  border-radius: 11px;
+  border: 1px solid #E2EAF2;
+  background: #F9FBFD;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.14s ease, border-color 0.14s ease;
+}
+
+.expanded-agenda-card:hover {
+  background: #EFF5FC;
+  border-color: #BFD2EA;
+}
+
+.expanded-agenda-time {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 0.76rem;
+  color: #52677B;
+  border-right: 2px solid #DCE7F3;
+  padding-right: 10px;
+}
+
+.expanded-agenda-time strong {
+  font-size: 0.84rem;
+  color: #1B2F44;
+}
+
+.expanded-agenda-time small {
+  font-size: 0.68rem;
+  color: #75899C;
+}
+
+.expanded-agenda-main {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.expanded-agenda-title-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.expanded-agenda-title-row strong {
+  font-size: 0.88rem;
+  color: #182C42;
+  line-height: 1.35;
+}
+
+.expanded-agenda-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  font-size: 0.74rem;
+  color: #586D82;
+}
+
+.expanded-agenda-category,
+.expanded-agenda-status {
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 0.68rem;
+  font-weight: 600;
+  background: #EAF1F9;
+  color: #2B4B74;
+}
+
+.expanded-agenda-status {
+  background: #EEF2F6;
+  color: #425568;
+}
+
+.expanded-agenda-person {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 500;
 }
 
 .session-badge {

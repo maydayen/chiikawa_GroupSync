@@ -315,6 +315,8 @@ const workspaceInviting = ref(false)
 const workspaceActionBusy = ref(false)
 const renamingWorkspace = ref(false)
 const renameWorkspaceDraft = ref('')
+const renameWorkspaceError = ref('')
+const renameWorkspaceInputRef = ref(null)
 const newWorkspaceName = ref('')
 
 const joinedWorkspaces = computed(() => store.workspaceHierarchy)
@@ -627,26 +629,46 @@ async function invitePersonToWorkspace() {
 }
 
 function startRenameWorkspace() {
-  if (!activeTeamWorkspace.value || !activeWsPerms.value.canRenameWorkspace) return
+  if (!activeTeamWorkspace.value || activeTeamWorkspace.value.source !== 'workspace' || !activeWsPerms.value.canRenameWorkspace) return
   renameWorkspaceDraft.value = activeTeamWorkspace.value.name || ''
+  renameWorkspaceError.value = ''
   renamingWorkspace.value = true
+  nextTick(() => {
+    renameWorkspaceInputRef.value?.focus()
+    renameWorkspaceInputRef.value?.select?.()
+  })
 }
 
 function cancelRenameWorkspace() {
   renamingWorkspace.value = false
   renameWorkspaceDraft.value = ''
+  renameWorkspaceError.value = ''
 }
 
 async function submitRenameWorkspace() {
   const ws = activeTeamWorkspace.value
   const clean = renameWorkspaceDraft.value.trim()
-  if (!ws || !clean || workspaceActionBusy.value || !activeWsPerms.value.canRenameWorkspace) return
+  if (!ws || workspaceActionBusy.value || !activeWsPerms.value.canRenameWorkspace) return
+  if (!clean) {
+    renameWorkspaceError.value = 'Workspace name cannot be empty.'
+    return
+  }
+  if (clean.length > 50) {
+    renameWorkspaceError.value = 'Workspace name must be 50 characters or fewer.'
+    return
+  }
+  renameWorkspaceError.value = ''
+  if (clean === ws.name) {
+    cancelRenameWorkspace()
+    return
+  }
   workspaceActionBusy.value = true
   try {
     const ok = await store.renameTeamWorkspace({ workspaceId: ws.id, name: clean })
     if (ok) {
       renamingWorkspace.value = false
       renameWorkspaceDraft.value = ''
+      renameWorkspaceError.value = ''
     }
   } finally {
     workspaceActionBusy.value = false
@@ -1551,17 +1573,20 @@ async function leave() {
           <div v-if="activeTeamWorkspace" class="ws-detail-col">
             <div class="ws-detail-head">
               <div class="ws-detail-title-group">
-                <form v-if="renamingWorkspace && activeWsPerms.canRenameWorkspace" class="ws-rename-form" @submit.prevent="submitRenameWorkspace">
+                <form v-if="renamingWorkspace && activeTeamWorkspace.source === 'workspace' && activeWsPerms.canRenameWorkspace" class="ws-rename-form" @submit.prevent="submitRenameWorkspace" @keydown.esc.stop="cancelRenameWorkspace">
                   <input
+                    ref="renameWorkspaceInputRef"
                     v-model="renameWorkspaceDraft"
                     type="text"
                     maxlength="50"
-                    required
                     aria-label="Workspace name"
+                    placeholder="Workspace name"
                     :disabled="workspaceActionBusy"
+                    @input="renameWorkspaceError = ''"
                   />
                   <button type="submit" class="ws-confirm-btn" :disabled="workspaceActionBusy || !renameWorkspaceDraft.trim()">Save</button>
                   <button type="button" class="ws-rename-cancel-btn" :disabled="workspaceActionBusy" @click="cancelRenameWorkspace">Cancel</button>
+                  <p v-if="renameWorkspaceError" class="ws-rename-error" role="alert">{{ renameWorkspaceError }}</p>
                 </form>
                 <div v-else class="ws-title-row">
                   <h3 :title="activeTeamWorkspace.name">{{ activeTeamWorkspace.name }}</h3>
@@ -1570,10 +1595,11 @@ async function leave() {
                     type="button"
                     class="ws-rename-btn"
                     :disabled="workspaceActionBusy"
+                    title="Rename workspace"
                     aria-label="Rename workspace"
                     @click="startRenameWorkspace"
                   >
-                    <Icon name="Pencil" :size="12" />
+                    <Icon name="Pencil" :size="13" />
                     <span>Rename</span>
                   </button>
                 </div>
@@ -2760,6 +2786,14 @@ async function leave() {
   background: var(--theme-surface-input, #ffffff);
   color: var(--theme-ink, #0f172a);
   font-size: 13px;
+}
+
+.ws-rename-error {
+  margin: 2px 0 0;
+  width: 100%;
+  font-size: 11.5px;
+  font-weight: 500;
+  color: #dc2626;
 }
 
 .ws-leave-btn {
