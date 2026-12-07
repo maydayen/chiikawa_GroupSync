@@ -17,6 +17,7 @@ import { computeStatusDistribution, computeBudgetSummary } from './overviewMetri
 import { initialsFor } from '../../stores/supabaseMaps'
 import {
   buildLinkedTaskEventView,
+  computeTaskSessionSummary,
   findTaskForEvent,
   isLinkedTaskEvent,
   isTaskAssignedToUser,
@@ -496,6 +497,25 @@ const teamLoad = computed(() =>
     linkedDocs: gdocs.memberStats?.find?.((g) => g.memberName === m.name)?.revisionCount ?? 0
   }))
 )
+
+const overviewTaskSessionLookup = computed(() => {
+  const map = new Map()
+  const projectEvents = calendar.events.filter((e) => e.project === s.selected)
+  for (const task of s.projectTasks) {
+    const summary = computeTaskSessionSummary(task, projectEvents, s.members, s.selected, s.projectTasks)
+    for (const sess of summary.sessions) {
+      if (sess.eventId && sess.sessionLabel) {
+        map.set(sess.eventId, sess.sessionLabel)
+      }
+    }
+  }
+  return map
+})
+
+function overviewSessionLabel(event) {
+  if (!event?.id || event.kind !== 'team-tasks') return ''
+  return overviewTaskSessionLookup.value.get(event.id) || ''
+}
 
 function prettyTime(value) {
   const [h, m] = String(value || '').split(':').map(Number)
@@ -1138,6 +1158,7 @@ const priorityClass = (p) =>
               <div class="agenda-item-body">
                 <div class="agenda-item-top">
                   <strong>{{ event.title }}</strong>
+                  <em v-if="overviewSessionLabel(event)" class="agenda-session-pill">{{ overviewSessionLabel(event) }}</em>
                   <span
                     class="agenda-kind-tag agenda-owner-badge"
                     :class="event.kind"

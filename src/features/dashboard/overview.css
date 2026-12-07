@@ -1558,6 +1558,19 @@
   color: var(--ov-ink-soft);
 }
 
+.overview-page .agenda-session-pill {
+  font-style: normal;
+  font-size: 10px;
+  font-weight: 650;
+  color: #4338ca;
+  background: #eef2ff;
+  border: 1px solid #c7d2fe;
+  padding: 1px 6px;
+  border-radius: 999px;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
 /* Status tint gradients + matching borders mirror the List view rows
    (rose / lavender / amber / mint horizontal gradients). */
 /* Solid pastel row backgrounds keyed to the Task Progress status colors. */

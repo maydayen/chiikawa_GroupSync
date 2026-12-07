@@ -1003,6 +1003,7 @@ function taskScheduleDetails(task) {
   }).sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')) || String(a.start || '').localeCompare(String(b.start || '')))
 
   let totalMins = 0
+  const totalCount = uniqueBlocks.length
   const sessions = uniqueBlocks.map((b, idx) => {
     const sMin = parseMinutesSafe(b.start)
     const eMin = parseMinutesSafe(b.end)
@@ -1010,6 +1011,9 @@ function taskScheduleDetails(task) {
     totalMins += durMins
     return {
       id: b.id || `sess-${idx}`,
+      index: idx + 1,
+      total: totalCount,
+      label: `Session ${idx + 1} of ${totalCount}`,
       date: b.date || '',
       dateLabel: b.date && isDateOnly(b.date) ? formatDate(b.date, { month: 'short', day: 'numeric' }) : (b.date || ''),
       timeRange: b.start && b.end ? `${b.start} – ${b.end}` : (b.start || ''),
@@ -1024,6 +1028,9 @@ function taskScheduleDetails(task) {
     totalMins = durMins
     sessions.push({
       id: 'task-slot',
+      index: 1,
+      total: 1,
+      label: 'Session 1 of 1',
       date: task.due || '',
       dateLabel: task.due && isDateOnly(task.due) ? formatDate(task.due, { month: 'short', day: 'numeric' }) : '',
       timeRange: `${task.startTime} – ${task.endTime}`,
@@ -1045,7 +1052,11 @@ function taskScheduleDetails(task) {
 
   const estHours = taskEstimatedHours(task)
   const scheduledHours = totalMins > 0 ? totalMins / 60 : 0
-  const rawPlannedDate = task?.plannedCompletionDate || (sessions.length ? sessions[sessions.length - 1].date : '')
+  const scheduledLabel = scheduledHours ? formatCompactHours(scheduledHours) : ''
+  const sessionHeaderSummary = sessions.length
+    ? `${sessions.length} ${sessions.length === 1 ? 'session' : 'sessions'}${scheduledLabel ? ` · ${scheduledLabel}` : ''}`
+    : ''
+  const rawPlannedDate = task?.revisedTargetDate || task?.targetDate || task?.plannedCompletionDate || (sessions.length ? sessions[sessions.length - 1].date : '')
   const plannedCompletionLabel = rawPlannedDate && isDateOnly(rawPlannedDate)
     ? formatDate(rawPlannedDate, { month: 'short', day: 'numeric', year: 'numeric' })
     : ''
@@ -1055,8 +1066,9 @@ function taskScheduleDetails(task) {
     fullDeadlineDate,
     sessions,
     sessionCompact,
+    sessionHeaderSummary,
     estimatedLabel: estHours ? formatCompactHours(estHours) : (task?.effort ? String(task.effort) : ''),
-    scheduledLabel: scheduledHours ? formatCompactHours(scheduledHours) : '',
+    scheduledLabel,
     plannedCompletionLabel,
     aiReason: task?.reason || task?.planningReason || ''
   }
@@ -2602,16 +2614,23 @@ function deleteTaskById(id) {
                   <div class="task-schedule-row">
                     <span class="task-schedule-key">
                       <Icon name="Clock" :size="13" />
-                      Scheduled work {{ taskScheduleDetails(detailTask).sessions.length > 1 ? 'sessions' : 'session' }}
+                      <span>Scheduled work {{ taskScheduleDetails(detailTask).sessions.length === 1 ? 'session' : 'sessions' }}</span>
+                      <span v-if="taskScheduleDetails(detailTask).sessionHeaderSummary" class="task-session-summary-pill">
+                        {{ taskScheduleDetails(detailTask).sessionHeaderSummary }}
+                      </span>
                     </span>
                     <div class="task-schedule-val">
                       <template v-if="taskScheduleDetails(detailTask).sessions.length">
-                        <div class="task-session-list">
-                          <span v-for="sess in taskScheduleDetails(detailTask).sessions" :key="sess.id" class="task-session-chip">
-                            <strong v-if="sess.dateLabel">{{ sess.dateLabel }}</strong>
-                            <span>{{ sess.timeRange }}</span>
-                            <em v-if="sess.durationLabel">{{ sess.durationLabel }}</em>
-                          </span>
+                        <div class="task-session-rows">
+                          <div v-for="sess in taskScheduleDetails(detailTask).sessions" :key="sess.id" class="task-session-row">
+                            <span class="task-session-label">{{ sess.label }}</span>
+                            <span class="task-session-datetime">
+                              <strong v-if="sess.dateLabel">{{ sess.dateLabel }}</strong>
+                              <span v-if="sess.dateLabel && sess.timeRange" class="task-session-sep">·</span>
+                              <span>{{ sess.timeRange }}</span>
+                            </span>
+                            <em v-if="sess.durationLabel" class="task-session-dur">{{ sess.durationLabel }}</em>
+                          </div>
                         </div>
                       </template>
                       <span v-else class="task-schedule-empty">Not scheduled on calendar yet</span>
@@ -3190,6 +3209,14 @@ function deleteTaskById(id) {
 .task-schedule-sub { font-size: 12px; color: #64748b; line-height: 1.45; }
 .task-schedule-empty { font-size: 12.5px; color: #94a3b8; }
 .task-session-list, .task-effort-pills { display: flex; flex-wrap: wrap; gap: 6px; }
+.task-session-summary-pill { display: inline-flex; align-items: center; margin-left: auto; padding: 2px 8px; border-radius: 999px; background: #eef2ff; color: #3730a3; font-size: 11px; font-weight: 600; }
+.task-session-rows { display: flex; flex-direction: column; gap: 6px; width: 100%; }
+.task-session-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 6px 10px; border-radius: 8px; background: #ffffff; border: 1px solid #dbe4f0; font-size: 12px; color: #1e293b; flex-wrap: wrap; }
+.task-session-label { font-size: 11px; font-weight: 650; color: #4338ca; background: #eef2ff; padding: 2px 8px; border-radius: 999px; white-space: nowrap; }
+.task-session-datetime { display: inline-flex; align-items: center; gap: 5px; flex: 1; min-width: 140px; color: #334155; }
+.task-session-datetime strong { font-weight: 650; color: #25316d; }
+.task-session-sep { color: #94a3b8; }
+.task-session-dur { font-style: normal; font-size: 11px; font-weight: 650; color: #475569; background: #f1f5f9; padding: 2px 7px; border-radius: 999px; white-space: nowrap; }
 .task-session-chip { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 8px; background: #ffffff; border: 1px solid #dbe4f0; font-size: 12px; color: #1e293b; }
 .task-session-chip strong { font-weight: 650; color: #25316d; }
 .task-session-chip em { font-style: normal; font-size: 11px; font-weight: 600; color: #4338ca; background: #eef2ff; padding: 1px 6px; border-radius: 999px; }

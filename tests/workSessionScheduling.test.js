@@ -170,7 +170,7 @@ test('3. Workload summary computes accurate Session X/Y labels, avoids double-co
 
   const summary = computeTaskSessionSummary(parentTask, events, MEMBERS, 'p1', [parentTask])
   assert.equal(summary.sessionCount, 3)
-  assert.deepEqual(summary.sessions.map((s) => s.sessionLabel), ['Session 1/3', 'Session 2/3', 'Session 3/3'])
+  assert.deepEqual(summary.sessions.map((s) => s.sessionLabel), ['Session 1 of 3', 'Session 2 of 3', 'Session 3 of 3'])
   assert.equal(summary.estimatedHours, 4, 'Task estimate must never be overwritten')
   assert.equal(summary.rawScheduledHours, 6)
   assert.equal(summary.scheduledHours, 5, 'Overlapping 09:00-11:00 + 10:00-12:00 must count as 3h, not 4h')

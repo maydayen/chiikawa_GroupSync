@@ -507,8 +507,14 @@ function findInternalTaskOverlaps(events = [], tasks = []) {
   return overlaps
 }
 
+export function formatSessionLabel(index, total) {
+  const safeTotal = Math.max(1, Number(total) || 1)
+  const safeIndex = Math.max(1, Math.min(safeTotal, Number(index) || 1))
+  return `Session ${safeIndex} of ${safeTotal}`
+}
+
 /**
- * Computes authoritative session numbering ("Session 1/3") and non-overlapping
+ * Computes authoritative session numbering ("Session 1 of 3") and non-overlapping
  * workload metrics for a single parent task. Never invents or mutates estimates.
  */
 export function computeTaskSessionSummary(task, events = [], members = [], projectId = '', allTasks = null) {
@@ -546,7 +552,8 @@ export function computeTaskSessionSummary(task, events = [], members = [], proje
       durationHours: round1(durationMinutes / 60),
       sessionIndex: idx + 1,
       sessionCount: count,
-      sessionLabel: count > 1 ? `Session ${idx + 1}/${count}` : ''
+      sessionLabel: count > 1 ? formatSessionLabel(idx + 1, count) : '',
+      sessionDisplayLabel: formatSessionLabel(idx + 1, count)
     }
   })
 

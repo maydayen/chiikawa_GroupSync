@@ -118,7 +118,7 @@ const draftSessionSummary=computed(()=>{
   parentTitle:task.title,
   sessionIndex:matched?.sessionIndex||1,
   sessionCount:Math.max(1,summary.sessionCount),
-  sessionLabel:summary.sessionCount>1?(matched?.sessionLabel||`Session 1/${summary.sessionCount}`):'Single session',
+  sessionLabel:summary.sessionCount>1?(matched?.sessionLabel||`Session ${matched?.sessionIndex||1} of ${summary.sessionCount}`):'Session 1 of 1',
   durationHours:liveDurationHours,
   estimatedHours:summary.estimatedHours,
   scheduledHours:summary.scheduledHours,

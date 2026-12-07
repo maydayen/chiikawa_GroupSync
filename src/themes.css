@@ -3211,6 +3211,33 @@ html[data-workspace-theme="midnight-aurora"] .task-session-chip svg {
   color: #92DDEB;
 }
 
+html[data-workspace-theme="midnight-aurora"] .task-session-summary-pill,
+html[data-workspace-theme="midnight-aurora"] .task-session-label,
+.workspace-shell[data-theme="midnight-aurora"] .agenda-session-pill {
+  background: rgba(127, 167, 240, 0.18);
+  border-color: rgba(127, 167, 240, 0.34);
+  color: #C9DCFF;
+}
+
+html[data-workspace-theme="midnight-aurora"] .task-session-row {
+  background: #171D30;
+  border-color: rgba(146, 174, 232, 0.22);
+  color: #E2EAF8;
+}
+
+html[data-workspace-theme="midnight-aurora"] .task-session-datetime {
+  color: #CBD6EC;
+}
+
+html[data-workspace-theme="midnight-aurora"] .task-session-datetime strong {
+  color: #F1F4FC;
+}
+
+html[data-workspace-theme="midnight-aurora"] .task-session-dur {
+  background: #222C40;
+  color: #CBD6EC;
+}
+
 html[data-workspace-theme="midnight-aurora"] .task-effort-pill {
   background: #222C40;
   border-color: rgba(146, 174, 232, 0.24);

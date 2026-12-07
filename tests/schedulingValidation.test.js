@@ -4,6 +4,7 @@ import { validateAndRepairPlan } from '../server/planValidator.js'
 import { planTaskEvents } from '../src/stores/planner.js'
 import {
   computePlannedCompletionFromSessions,
+  computeTaskSessionSummary,
   detectMemberScheduleConflicts,
   reconcileProposedSessions
 } from '../src/utils/taskCalendarSync.js'
@@ -201,4 +202,35 @@ test('7. suggestMissingAllocations clamps candidate slot date to official deadli
   if (tasks[0].allocatedDate) {
     assert.ok(tasks[0].allocatedDate <= '2026-12-08', `Expected allocatedDate <= 2026-12-08, got ${tasks[0].allocatedDate}`)
   }
+})
+
+test('8. Chronological session labels automatically renumber when sessions are added, removed, or rescheduled', () => {
+  const task = { id: 't8', project: 'p1', title: 'Build API', owner: 'May', due: '2026-12-12', estimatedHours: 6 }
+  const members = [{ id: 'u1', name: 'May' }]
+
+  // Unsorted input -> chronological Session 1 of 3, 2 of 3, 3 of 3
+  const three = computeTaskSessionSummary(task, [
+    { id: 'e3', project: 'p1', title: 'Build API', date: '2026-12-11', start: '14:00', end: '16:00', kind: 'team-tasks', sourceTaskId: 't8' },
+    { id: 'e1', project: 'p1', title: 'Build API', date: '2026-12-09', start: '09:00', end: '11:00', kind: 'team-tasks', sourceTaskId: 't8' },
+    { id: 'e2', project: 'p1', title: 'Build API', date: '2026-12-10', start: '10:00', end: '12:00', kind: 'team-tasks', sourceTaskId: 't8' }
+  ], members, 'p1', [task])
+
+  assert.deepEqual(three.sessions.map((s) => [s.eventId, s.sessionLabel]), [
+    ['e1', 'Session 1 of 3'],
+    ['e2', 'Session 2 of 3'],
+    ['e3', 'Session 3 of 3']
+  ])
+  assert.equal(three.scheduledHours, 6)
+
+  // Reschedule e3 earlier than e1 and remove e2 -> automatically renumbers to 1 of 2 and 2 of 2
+  const updated = computeTaskSessionSummary(task, [
+    { id: 'e3', project: 'p1', title: 'Build API', date: '2026-12-08', start: '14:00', end: '16:00', kind: 'team-tasks', sourceTaskId: 't8' },
+    { id: 'e1', project: 'p1', title: 'Build API', date: '2026-12-09', start: '09:00', end: '11:00', kind: 'team-tasks', sourceTaskId: 't8' }
+  ], members, 'p1', [task])
+
+  assert.deepEqual(updated.sessions.map((s) => [s.eventId, s.sessionLabel]), [
+    ['e3', 'Session 1 of 2'],
+    ['e1', 'Session 2 of 2']
+  ])
+  assert.equal(updated.scheduledHours, 4)
 })
