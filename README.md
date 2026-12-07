@@ -1,12 +1,21 @@
-# SyncKita <img src="public/syncy-logo.svg" alt="Syncy Assistant" width="44" align="absmiddle" /> (GroupSync)
+<div align="center">
+  
+# SyncKita <img src="public/syncy-logo.svg" alt="Syncy Assistant" width="44" align="absmiddle" /> 
 
-**Stay connected. Stay in sync.**  
+**Less Chaos, More in Sync.**
+
 Built for **ILMUcode: Jom Bina Hackathon** (organised by YTL AI Labs Sdn. Bhd.) using **ILMUcode**.
 
-- **Live Web App:** https://chiikawagroupsync-production.up.railway.app/#/
-- **GitHub Repository:** https://github.com/maydayen/chiikawa_GroupSync
-- **Demo Video:** `[Add link to 2-minute demo video]`
-- **Timezone:** MYT (UTC+8)
+**Live Web App:** [Synkita](https://chiikawagroupsync-production.up.railway.app/#/)
+
+**GitHub Repository:** [GitHub](https://github.com/maydayen/chiikawa_GroupSync)
+
+**Demo Video:** [Add link to 2-minute demo video]
+
+**Timezone:** MYT (UTC+8)
+
+</div>
+
 
 ---
 
@@ -14,25 +23,29 @@ Built for **ILMUcode: Jom Bina Hackathon** (organised by YTL AI Labs Sdn. Bhd.) 
 
 University student teams frequently manage group assignments across disconnected tools—scattered chat threads, conflicting class timetables, unclear task ownership, untracked GitHub/Google Docs work, and manual budget tracking.
 
-- **Target Real User:** `[Describe your Real User — e.g., Fellow Malaysian university student / project teammate outside the hackathon team]`
+- **Target Real User:** Malaysian university student
 - **Problem Solved:** Centralises brief onboarding, team workspace invitations, fair AI-assisted task distribution, timetable/meeting scheduling, expense tracking (`RM`), and live GitHub & Google Docs contribution tracking inside one shared workspace.
-- **Real User Usage Proof & Consent:** `[Add summary + link/screenshots showing Real User usage; confirmed informed consent under Section 16 & PDPA 2010]`
+- **Real User Usage Proof & Consent:** Mr. Beh Jien Chern - A hardworking and responsible university student
+<img width="1000" height="563" alt="image" src="https://github.com/user-attachments/assets/89d7c4e8-846e-421d-87e1-003ee5967507" />
 
+**Some real note from Mr. Beh:**
+
+> The interface is clean, well-designed, and easy to navigate, providing a smooth experience similar to a professional AI platform. Features like AI-powered project brief analysis, fair task distribution, a shared color-coded schedule, and real-time GitHub, Google Docs, and budget tracking work seamlessly together. Overall, Synkita makes group projects easier to manage, keeps everyone on the same page, and helps teams stay organised from planning to submission.
 
 ---
 
 ## 2. Team Information
 
-| Role | Name | University |
-|---|---|---|---|
-| **Team Lead** | `Chew Jia Sheng` | `Universiti Teknologi Malaysia` |
-| Member 2 | `Lee May Yan` | `Universiti Teknologi Malaysia` | 
-| Member 3 | `Neong Jun Wei` | `Universiti Teknologi Malaysia` | 
-| Member 4 | `Toh Shee Thong` | `Universiti Teknologi Malaysia` | 
+| Role | Team Member | University |
+|:---|:---|:---|
+| **Team Lead** | Chew Jia Sheng | Universiti Teknologi Malaysia (UTM) |
+| Team Member | Lee May Yan | Universiti Teknologi Malaysia (UTM) |
+| Team Member | Neong Jun Wei | Universiti Teknologi Malaysia (UTM) |
+| Team Member | Toh Shee Thong | Universiti Teknologi Malaysia (UTM) |
 
 ---
 
-## 4. Key Features Implemented
+## 3. Key Features Implemented
 
 ### Workspace & Team Management
 - **Document-First Project Setup:** Upload or paste a project brief/rubric first; automatically detects the project title and course/label in the background (with full manual editing) and enters the workspace directly.
@@ -54,7 +67,7 @@ University student teams frequently manage group assignments across disconnected
 
 ---
 
-## 5. Tech Stack & Third-Party Credits (Section 9.4)
+## 4. Tech Stack & Third-Party Credits (Section 9.4)
 
 - **Development Platform:** ILMUcode
 - **Frontend:** Vue 3 (`^3.5.0`), Vue Router (`^4.5.0`, hash history), Pinia (`^3.0.0`), Vite (`^6.0.0`), Lucide Icons (`lucide-vue-next`)
@@ -65,7 +78,7 @@ University student teams frequently manage group assignments across disconnected
 
 ---
 
-## 6. Local Development & Setup
+## 5. Local Development & Setup
 
 ### Prerequisites
 - Node.js 22 LTS (or newer LTS)
@@ -93,7 +106,7 @@ npm test          # Run Node.js test suite (node --test tests/*.test.js)
 
 ---
 
-## 7. Environment Variables & Database Setup
+## 6. Environment Variables & Database Setup
 
 Copy `.env.example` to `.env` (never commit `.env` or real secrets):
 
@@ -120,7 +133,7 @@ In **Supabase Dashboard → Authentication → URL Configuration**:
 
 ---
 
-## 8. GitHub Contribution Tracking — Time & Sync Limitations
+## 7. GitHub Contribution Tracking — Time & Sync Limitations
 
 Live repository syncing (`server/github.js`) and analytics (`src/stores/githubAnalytics.js`) operate under the following time, rate-limit, and capacity constraints:
 
@@ -147,7 +160,7 @@ Live repository syncing (`server/github.js`) and analytics (`src/stores/githubAn
 
 ---
 
-## 9. Repository Structure
+## 8. Repository Structure
 
 ```text
 ├── api/            # Serverless handlers (analysis, github, gdocs)
