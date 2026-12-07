@@ -11,8 +11,9 @@ import { useProductivityPreferencesStore } from '../../stores/productivityPrefer
 import { useGithubStore } from '../../stores/github'
 import { useGdocsStore } from '../../stores/gdocs'
 import { taskCodeFor } from '../../stores/githubAnalytics'
-import { refineTasksInConversation } from '../../services/ilmuService'
-import { planTaskEvents } from '../../stores/planner.js'
+import { unlockAnalysisRoute } from '../../stores/analysisRouteLock'
+import { analyzeDocumentForTasks, refineTasksInConversation } from '../../services/ilmuService'
+import { effortHours, planTaskEvents } from '../../stores/planner.js'
 import {
   findEventsForTask,
   resolveMember,
@@ -363,6 +364,7 @@ function requestSaveToProject() {
 
 async function saveToProject(mode = 'replace') {
   showSaveConfirm.value = false
+  unlockAnalysisRoute()
   await s.applyDistributedTasksToProject({ mode })
   s.setOverviewStage('dashboard')
   if (s.project) s.project.onboarded = true

@@ -43,28 +43,31 @@ const CATEGORY_RULES=[
  ['Fees',/fee|registration|submission|licence|permit/i]
 ]
 function categoryOf(e){return e.category||CATEGORY_RULES.find(([,re])=>re.test(e.name))?.[0]||'Other'}
-const categoryItems=computed(()=>{
+// Chart palette matching the Dashboard "Project progress" bar exactly:
+// Complete emerald, In-progress periwinkle, Review amber, To-do coral,
+// plus soft lavender for a 5th slot.
+const PROGRESS_PALETTE=['#4ADE80','#7B8FF7','#FCD34D','#F87171','#A78BFA']
+function categoryItemsWithColors(source){
  const buckets=new Map()
- for(const e of filteredExpenses.value){const label=categoryOf(e);buckets.set(label,(buckets.get(label)||0)+e.amount)}
- return [...buckets.entries()].map(([label,value])=>({label,value})).sort((a,b)=>b.value-a.value)
-})
-const allCategoryItems=computed(()=>{
- const buckets=new Map()
- for(const e of s.projectExpenses){const label=categoryOf(e);buckets.set(label,(buckets.get(label)||0)+e.amount)}
- return [...buckets.entries()].map(([label,value])=>({label,value})).sort((a,b)=>b.value-a.value)
-})
+ for(const e of source){const label=categoryOf(e);buckets.set(label,(buckets.get(label)||0)+e.amount)}
+ return [...buckets.entries()]
+  .map(([label,value])=>({label,value}))
+  .sort((a,b)=>b.value-a.value)
+  .map((item,i)=>({...item,color:PROGRESS_PALETTE[i%PROGRESS_PALETTE.length]}))
+}
+const categoryItems=computed(()=>categoryItemsWithColors(filteredExpenses.value))
+const allCategoryItems=computed(()=>categoryItemsWithColors(s.projectExpenses))
 
 /* ===== Per-person spending ===== */
 const memberItems=computed(()=>{
  const spent=new Map()
  for(const e of filteredExpenses.value){spent.set(e.owner,(spent.get(e.owner)||0)+e.amount)}
- const PALETTE={Sarah:'#FCA5A5',You:'#818CF8',Marcus:'#FCD34D',Amelia:'#6EE7B7'}
- // Distinct fallback palette so two members never render identical bar colors
- const FALLBACK=['#818CF8','#34D399','#FBBF24','#F87171','#A78BFA','#22D3EE','#FB923C','#F472B6']
  const usedColors=new Set()
- return s.members.map((m)=>{
-  let color=PALETTE[m.name]||m.color||''
-  if(!color||usedColors.has(color))color=FALLBACK.find(c=>!usedColors.has(c))||FALLBACK[usedColors.size%FALLBACK.length]
+ return s.members.map((m,i)=>{
+  // Same palette order as the Project progress bar; per-member assignment is
+  // deterministic (by roster order) so bars and legend dots always match.
+  let color=PROGRESS_PALETTE[i%PROGRESS_PALETTE.length]
+  if(usedColors.has(color))color=PROGRESS_PALETTE.find(c=>!usedColors.has(c))||PROGRESS_PALETTE[usedColors.size%PROGRESS_PALETTE.length]
   usedColors.add(color)
   return {label:m.name,value:spent.get(m.name)||0,color}
  }).sort((a,b)=>b.value-a.value)

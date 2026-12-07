@@ -1080,26 +1080,20 @@ async function leave() {
       </div>
 
       <div class="sidebar-bottom">
-        <button
-          type="button"
-          class="sidebar-help"
-          :aria-label="sidebarCollapsed ? 'Workspace guide' : undefined"
-          :title="sidebarCollapsed ? 'Workspace guide' : undefined"
-          @click="
-            store.notify(
-              isDemoMode
-                ? 'Local workspace: edits are stored in this browser. Sign in to sync this space with your team.'
-                : 'Shared workspace: every change is saved for all team members instantly.'
-            )
-          "
-          @mouseenter="showTooltip($event, 'Workspace guide')"
+        <RouterLink
+          class="sidebar-help sidebar-profile-link"
+          :class="{ 'sidebar-profile-active': route.path === '/profile' }"
+          to="/profile"
+          :aria-label="sidebarCollapsed ? 'Profile and settings' : undefined"
+          :title="sidebarCollapsed ? 'Profile and settings' : undefined"
+          @mouseenter="showTooltip($event, 'Profile and settings')"
           @mouseleave="hideTooltip"
-          @focus="showTooltip($event, 'Workspace guide')"
+          @focus="showTooltip($event, 'Profile and settings')"
           @blur="hideTooltip"
         >
-          <Icon name="CircleHelp" :size="16" />
-          <span class="sidebar-label">Workspace guide</span>
-        </button>
+          <Icon name="User" :size="16" />
+          <span class="sidebar-label">Profile and settings</span>
+        </RouterLink>
         <RouterLink
           class="sidebar-help"
           to="/"
@@ -2035,6 +2029,16 @@ async function leave() {
 .workspace-shell .sidebar-help:hover {
   background: var(--theme-sidebar-hover-bg, rgba(255, 255, 255, 0.58));
   color: var(--theme-sidebar-active-ink, #172650);
+}
+
+/* Profile and settings sidebar item — active pill while on /profile */
+.workspace-shell .sidebar-profile-link {
+  text-decoration: none;
+}
+.workspace-shell .sidebar-profile-link.sidebar-profile-active {
+  background: #eef2ff;
+  color: #3b82f6;
+  font-weight: 600;
 }
 
 .workspace-shell .sidebar-bottom {

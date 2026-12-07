@@ -12,6 +12,8 @@ const props=defineProps({
 })
 const emit=defineEmits(['select'])
 const PALETTE=['#34D399','#6366F1','#FBBF24','#FB7185','#A5B4FC','#5EEAD4']
+// Fallback only: items that carry an explicit color (e.g. Budget page's
+// progress palette) keep it so segments and legend dots stay in sync.
 const TAU=Math.PI*2,SIZE=220,CX=SIZE/2,CY=SIZE/2,R=88,INNER=56
 const GAP_ANGLE=0.028 // radians of white gap between slices
 const hover=ref('')
@@ -35,7 +37,7 @@ const slices=computed(()=>{
   const mid=a0+(a1-a0)/2
   const labelR=(R+INNER)/2
   return {
-   ...item,color:PALETTE[idx%PALETTE.length],percent:Math.round(frac*100),fullCircle:single,
+   ...item,color:item.color||PALETTE[idx%PALETTE.length],percent:Math.round(frac*100),fullCircle:single,
    path:`M ${x0} ${y0} A ${R} ${R} 0 ${large} 1 ${x1} ${y1} L ${xi0} ${yi0} A ${INNER} ${INNER} 0 ${large} 0 ${xi1} ${yi1} Z`,
    labelX:CX+labelR*Math.cos(mid), labelY:CY+labelR*Math.sin(mid),
    showLabel:frac>=0.09 && (a1-a0)>GAP_ANGLE
