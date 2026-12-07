@@ -12,6 +12,7 @@ import { useGithubStore } from '../../stores/github'
 import { useGdocsStore } from '../../stores/gdocs'
 import { taskCodeFor } from '../../stores/githubAnalytics'
 import { unlockAnalysisRoute } from '../../stores/analysisRouteLock'
+import { getInitials } from '../../utils/getInitials.js'
 import { analyzeDocumentForTasks, refineTasksInConversation } from '../../services/ilmuService'
 import { effortHours, planTaskEvents } from '../../stores/planner.js'
 import {
@@ -20,7 +21,10 @@ import {
   syncTaskNoteAssignee,
   isValidSlotTime,
   detectMemberScheduleConflicts,
-  isLinkedTaskEvent
+  isLinkedTaskEvent,
+  computeTaskSessionSummary,
+  detectDuplicateTaskEvents,
+  parseSlotMinutes
 } from '../../utils/taskCalendarSync.js'
 import {
   suggestMissingAllocations,
@@ -198,10 +202,7 @@ function slotLabel(task) {
   const prefix = isDateOnly(slotDate)
     ? `${formatDate(slotDate, { weekday: 'short', day: 'numeric', month: 'short' })} · `
     : ''
-  const extraCount = Array.isArray(task.suggestedSessions) && task.suggestedSessions.length > 1
-    ? ` (+${task.suggestedSessions.length - 1} more)`
-    : ''
-  return `${prefix}${prettyTime(task.allocatedStart)} - ${prettyTime(task.allocatedEnd)}${extraCount}`
+  return `${prefix}${prettyTime(task.allocatedStart)} - ${prettyTime(task.allocatedEnd)}`
 }
 
 function workloadSnapshot() {
@@ -703,15 +704,13 @@ function openTaskEditModal(task) {
   snapshotBaseline()
   isEditingInModal.value = true
 }
-function setTaskStatus(task, status) {
+async function setTaskStatus(task, status) {
   if (!task) return
   closeStatusMenu()
   if (task.status === status) return
-  if (s.updateTask) {
-    s.updateTask(task.id, { status })
-  } else {
-    task.status = status
-  }
+  // Reuse the same optimistic move + rollback + typed error handling as drag
+  // and drop (the store rolls back and toasts a specific error on failure).
+  await moveTaskToStatus(task.id, status)
 }
 
 /* ===== Interactive status pill in the Create/Edit Task modal header ===== */
@@ -879,7 +878,7 @@ function statusLabel(status) {
 }
 
 function getMember(name) {
-  return s.teamWithInvites.find((m) => m.name === name) || { name, initials: name.slice(0, 2).toUpperCase(), color: '#64748b' }
+  return s.teamWithInvites.find((m) => m.name === name) || { name, initials: getInitials(name), color: '#64748b' }
 }
 
 function getDueBadge(task) {
@@ -919,9 +918,38 @@ function scheduledTimeFor(task) {
     return ''
   }
   const first = blocks[0]
-  const count = new Set(blocks.map((b) => b.id)).size
-  if (count === 1) return `${first.start} – ${first.end}`
-  return `${first.start} +${count - 1} more`
+  // Multi-session tasks show just the first slot here; the full session
+  // breakdown (count + duration) lives in the modal and the stats suffix.
+  return `${first.start} – ${first.end}`
+}
+
+/* Session count + combined scheduled duration for a task (calendar work
+   blocks first, then the task's own startTime/endTime fallback). Used on the
+   compact Kanban card summary line. */
+function taskSessionStats(task) {
+  const linkedId = calendar.getLinkedEventId(s.selected, task.id)
+  const blocks = findEventsForTask(task, calendar.events, s.selected, linkedId, s.projectTasks)
+  const ids = new Set(blocks.map((b) => b.id))
+  let minutes = 0
+  for (const b of blocks) {
+    const sMin = toMinutes(b.start)
+    const eMin = toMinutes(b.end)
+    if (sMin >= 0 && eMin > sMin) minutes += eMin - sMin
+  }
+  if (!ids.size && isValidSlotTime(task?.startTime) && isValidSlotTime(task?.endTime)) {
+    const sMin = toMinutes(task.startTime)
+    const eMin = toMinutes(task.endTime)
+    if (sMin >= 0 && eMin > sMin) minutes = eMin - sMin
+    return { count: 1, minutes }
+  }
+  return { count: ids.size, minutes }
+}
+function sessionStatsLabel(task) {
+  const { count, minutes } = taskSessionStats(task)
+  if (!count) return ''
+  const h = Math.floor(minutes / 60), m = minutes % 60
+  const dur = h && m ? `${h}.${Math.round(m / 6)} hrs` : h ? `${h} hr${h === 1 ? '' : 's'}` : `${m} min`
+  return `${count} session${count === 1 ? '' : 's'} · ${dur}`
 }
 
 /* Due badge with the AI-assigned time period appended right after the date.
@@ -929,8 +957,10 @@ function scheduledTimeFor(task) {
 function dueBadgeWithTime(task) {
   const badge = getDueBadge(task)
   const time = scheduledTimeFor(task) || slotLabel(task)
-  if (!time) return badge
-  return { ...badge, text: `${badge.text} · ${time}` }
+  const stats = sessionStatsLabel(task)
+  const suffix = [time, stats].filter(Boolean).join(' · ')
+  if (!suffix) return badge
+  return { ...badge, text: `${badge.text} · ${suffix}` }
 }
 
 function getTaskTags(task) {
@@ -1003,14 +1033,31 @@ function onDragLeaveColumn(event, colId) {
 
 function onDropColumn(newStatus) {
   dragOverCol.value = null
-  if (draggedTaskId.value === null) return
-  if (s.updateTask) {
-    s.updateTask(draggedTaskId.value, { status: newStatus })
-  } else {
-    const target = s.projectTasks.find((t) => t.id === draggedTaskId.value)
-    if (target) target.status = newStatus
-  }
+  const taskId = draggedTaskId.value
   draggedTaskId.value = null
+  if (taskId === null) return
+  moveTaskToStatus(taskId, newStatus)
+}
+
+// Optimistic status move: the store applies the change synchronously (the card
+// renders in the new column immediately); if the Supabase persist fails, the
+// store rolls the task back to its original status and shows a typed error
+// toast — the card then returns to its original column automatically.
+async function moveTaskToStatus(taskId, newStatus) {
+  const task = s.projectTasks.find((t) => String(t.id) === String(taskId))
+  if (!task || task.status === newStatus) return
+  const ok = s.updateTask
+    ? await s.updateTask(taskId, { status: newStatus })
+    : (() => {
+        const target = s.projectTasks.find((t) => String(t.id) === String(taskId))
+        if (target) target.status = newStatus
+        return true
+      })()
+  if (!ok) {
+    // The store already rolled the task back to its original status and
+    // surfaced a specific error toast (permission / invalid status / network).
+    s.notifyError(`"${task.title}" stayed in ${task.status === 'Done' ? 'Complete' : task.status}.`)
+  }
 }
 
 // All task creation buttons open the centered Task Form modal in create mode.
@@ -1205,6 +1252,71 @@ function detailFromId() {
   return s.projectTasks.find((t) => String(t.id) === String(detailTask.value.id))
     || s.distributedTasks.find((t) => String(t.id) === String(detailTask.value.id))
     || detailTask.value
+}
+
+/* ===== Work-planning summary & scheduled sessions (read-only detail modal) =====
+   Everything below derives from live task records + persisted calendar work
+   blocks — no fabricated values. The official deadline (task.due) is display
+   information only and is never modified here. */
+const DETAIL_TZ = 'Asia/Kuala_Lumpur'
+const detailSessionSummary = computed(() => {
+  const task = detailTask.value
+  if (!task) return null
+  // Live canonical events (deduped) so a rescheduled session reflects immediately
+  const projectEvents = calendar.events.filter((e) => e.project === s.selected)
+  const { canonicalEvents } = detectDuplicateTaskEvents(projectEvents, s.projectTasks, s.selected)
+  return computeTaskSessionSummary(task, canonicalEvents, s.members, s.selected, s.projectTasks)
+})
+function formatHours(h) {
+  if (h === null || h === undefined || Number.isNaN(Number(h))) return ''
+  const n = Math.round(Number(h) * 10) / 10
+  return Number.isInteger(n) ? `${n} hr${n === 1 ? '' : 's'}` : `${n.toFixed(1)} hrs`
+}
+// AI target date is date-only; the completion TIME comes from the last
+// scheduled session's end (that is when the planned work actually finishes).
+const detailTargetLabel = computed(() => {
+  const task = detailTask.value
+  if (!task) return null
+  const target = isDateOnly(task.revisedTargetDate || '') ? task.revisedTargetDate : (isDateOnly(task.targetDate || '') ? task.targetDate : '')
+  if (!target) return null
+  const sessions = detailSessionSummary.value?.sessions || []
+  const last = sessions.length ? sessions[sessions.length - 1] : null
+  const endMin = last ? parseSlotMinutes(last.end) : null
+  const time = endMin !== null ? `${String(Math.floor(endMin / 60)).padStart(2, '0')}:${String(endMin % 60).padStart(2, '0')}` : ''
+  return {
+    date: formatDate(target, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }),
+    time
+  }
+})
+const detailDeadlineLabel = computed(() => {
+  const task = detailTask.value
+  if (!task || !isDateOnly(task.due || '')) return null
+  return formatDate(task.due, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })
+})
+function sessionDateTimeLabel(date) {
+  // Session dates/times are stored as workspace-local wall-clock values
+  // (Asia/Kuala_Lumpur); no cross-timezone conversion is applied.
+  return formatDate(date, { weekday: 'short', day: 'numeric', month: 'short' })
+}
+function sessionDurationLabel(minutes) {
+  if (!minutes || minutes <= 0) return ''
+  const h = Math.floor(minutes / 60), m = minutes % 60
+  if (h && m) return `${h}h ${m}m`
+  if (h) return `${h}h`
+  return `${m}m`
+}
+function viewTaskInSchedule() {
+  const task = detailFromId()
+  if (!task) return
+  const sessions = detailSessionSummary.value?.sessions || []
+  closeDetail()
+  router.push({
+    path: '/meetings',
+    query: {
+      taskSession: String(task.id),
+      date: sessions.length ? String(sessions[0].date || task.due || s.today) : String(task.due || s.today)
+    }
+  })
 }
 function editFromDetail() {
   const task = detailFromId()
@@ -1666,7 +1778,7 @@ function deleteTaskById(id) {
                 </p>
                 <div v-for="m in workloadSummary.list" :key="m.name" class="side-workload-row">
                   <div class="side-workload-head">
-                    <span class="avatar" :style="{ background: m.color }">{{ m.name.slice(0, 2).toUpperCase() }}</span>
+                    <span class="avatar" :style="{ background: m.color }">{{ m.initials || getInitials(m.name) }}</span>
                     <span class="side-workload-name">{{ m.name }}</span>
                     <strong>
                       {{ m.estimatedHours }}h ({{ m.scheduledHours }}h sched) · {{ m.taskCount }} {{ m.taskCount === 1 ? 'task' : 'tasks' }}
@@ -2368,21 +2480,35 @@ function deleteTaskById(id) {
 
               <dl class="task-detail-grid">
                 <div class="task-detail-field">
-                  <dt>Due date &amp; time slot</dt>
+                  <dt>Task ID</dt>
+                  <dd><code class="task-detail-code">{{ getTaskCode(detailTask) }}</code></dd>
+                </div>
+                <div class="task-detail-field">
+                  <dt>Status</dt>
                   <dd>
-                    <span class="cu-tag cu-due-pill" :style="{ background: dueBadgeWithTime(detailTask).bg, color: dueBadgeWithTime(detailTask).color }">
-                      {{ dueBadgeWithTime(detailTask).text }}
+                    <span class="cu-status-pill" :class="statusPillClass(detailTask.status)">
+                      <i class="status-menu-dot" :style="{ background: (STATUS_OPTIONS.find(o => o.value === detailTask.status) || STATUS_OPTIONS[0]).dot }" aria-hidden="true"></i>
+                      {{ statusLabel(detailTask.status) }}
                     </span>
                   </dd>
                 </div>
                 <div class="task-detail-field">
-                  <dt>Tag(s)</dt>
+                  <dt>Priority</dt>
+                  <dd>
+                    <span class="cu-priority" :class="priorityTone(detailTask.priority)">
+                      <Icon name="Flag" :size="12" />
+                      {{ detailTask.priority || 'Medium' }}
+                    </span>
+                  </dd>
+                </div>
+                <div class="task-detail-field">
+                  <dt>Category</dt>
                   <dd class="task-detail-tags">
                     <span
                       v-for="tag in getTaskTags(detailTask)"
                       :key="tag.label"
                       class="cu-tag"
-                      :style="{ background: tag.bg, color: tag.color }"
+                      :class="tag.tone"
                     >{{ tag.label }}</span>
                   </dd>
                 </div>
@@ -2395,11 +2521,71 @@ function deleteTaskById(id) {
                     </span>
                   </dd>
                 </div>
-                <div v-if="scheduledTimeFor(detailTask) || slotLabel(detailTask)" class="task-detail-field">
-                  <dt>Allocated slot</dt>
-                  <dd>{{ scheduledTimeFor(detailTask) || slotLabel(detailTask) }}</dd>
+                <div class="task-detail-field">
+                  <dt>Due date &amp; time slot</dt>
+                  <dd>{{ dueBadgeWithTime(detailTask).text }}</dd>
                 </div>
               </dl>
+
+              <!-- Work planning summary (2×2) -->
+              <div class="task-detail-section" role="group" aria-label="Work planning summary">
+                <h4 class="task-detail-section-title">Work planning summary</h4>
+                <div class="task-planning-grid">
+                  <div class="task-planning-card">
+                    <span class="task-planning-label"><Icon name="Clock3" :size="13" /> Estimated effort</span>
+                    <strong v-if="detailSessionSummary?.estimatedHours !== null && detailSessionSummary?.estimatedHours !== undefined">
+                      {{ formatHours(detailSessionSummary.estimatedHours) }}
+                    </strong>
+                    <template v-else>
+                      <strong>{{ detailSessionSummary?.scheduledHours ? formatHours(detailSessionSummary.scheduledHours) : '—' }}</strong>
+                      <small class="task-planning-note">total scheduled duration</small>
+                    </template>
+                  </div>
+                  <div class="task-planning-card">
+                    <span class="task-planning-label"><Icon name="ListTodo" :size="13" /> Work sessions</span>
+                    <strong>{{ detailSessionSummary?.sessionCount || 0 }}</strong>
+                    <small class="task-planning-note" v-if="detailSessionSummary?.sessionCount">{{ formatHours(detailSessionSummary.rawScheduledHours) }} total</small>
+                  </div>
+                  <div class="task-planning-card">
+                    <span class="task-planning-label"><Icon name="Sparkles" :size="13" /> AI planned completion</span>
+                    <template v-if="detailTargetLabel">
+                      <strong>{{ detailTargetLabel.date }}</strong>
+                      <small class="task-planning-note" v-if="detailTargetLabel.time">by {{ detailTargetLabel.time }}</small>
+                    </template>
+                    <strong v-else>—</strong>
+                  </div>
+                  <div class="task-planning-card">
+                    <span class="task-planning-label"><Icon name="CalendarClock" :size="13" /> Actual deadline</span>
+                    <strong v-if="detailDeadlineLabel">{{ detailDeadlineLabel }}</strong>
+                    <strong v-else>—</strong>
+                    <small class="task-planning-note" :class="{ overdue: isDateOnly(detailTask.due || '') && detailTask.due < s.today && detailTask.status !== 'Done' }" v-if="detailDeadlineLabel">
+                      {{ isDateOnly(detailTask.due || '') && detailTask.due < s.today && detailTask.status !== 'Done' ? 'Overdue' : 'Official due date' }}
+                    </small>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Scheduled work sessions -->
+              <div class="task-detail-section" role="group" aria-label="Scheduled work sessions">
+                <div class="task-sessions-head">
+                  <h4 class="task-detail-section-title">Scheduled work sessions</h4>
+                  <span v-if="detailSessionSummary?.sessionCount" class="task-sessions-total">
+                    {{ detailSessionSummary.sessionCount }} session{{ detailSessionSummary.sessionCount === 1 ? '' : 's' }} · {{ formatHours(detailSessionSummary.rawScheduledHours) }}
+                  </span>
+                </div>
+                <div v-if="detailSessionSummary?.sessions?.length" class="task-session-list">
+                  <div v-for="sess in detailSessionSummary.sessions" :key="sess.eventId" class="task-session-row">
+                    <span class="task-session-index">{{ sess.sessionCount > 1 ? `Session ${sess.sessionIndex} of ${sess.sessionCount}` : 'Session' }}</span>
+                    <span class="task-session-when">
+                      <Icon name="CalendarDays" :size="12" />
+                      {{ sessionDateTimeLabel(sess.date) }}
+                      <em class="task-session-time">{{ sess.start }} – {{ sess.end }}</em>
+                      <em v-if="sessionDurationLabel(sess.durationMinutes)" class="task-session-dur">{{ sessionDurationLabel(sess.durationMinutes) }}</em>
+                    </span>
+                  </div>
+                </div>
+                <p v-else class="task-sessions-empty">No work sessions scheduled yet.</p>
+              </div>
             </div>
 
             <!-- In-modal edit form (same fields as the Board inline editor) -->
@@ -2579,6 +2765,10 @@ function deleteTaskById(id) {
               <template v-else-if="!isEditingInModal">
                 <button type="button" class="cu-row-btn danger" @click="requestDeleteTask(detailFromId() || detailTask)">Delete</button>
                 <span class="task-detail-spacer"></span>
+                <button type="button" class="button secondary" @click="viewTaskInSchedule">
+                  <Icon name="CalendarDays" :size="14" />
+                  View in Schedule
+                </button>
                 <button type="button" class="button secondary" @click="closeDetail">Close</button>
                 <button type="button" class="button primary new-task-cta" @click="editFromDetail">
                   <Icon name="Pencil" :size="14" />
@@ -2875,6 +3065,8 @@ function deleteTaskById(id) {
 .task-detail-field dt { font-size: 11px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: #94a3b8; margin-bottom: 6px; }
 .task-detail-field dd { margin: 0; font-size: 13.5px; color: #334155; display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
 .task-detail-tags { display: flex; gap: 6px; flex-wrap: wrap; }
+.task-detail-code { font-size: 12px; font-weight: 600; color: #475569; background: #f1f5f9; border: 1px solid #e2e8f0; border-radius: 6px; padding: 2px 8px; letter-spacing: 0.02em; }
+.task-detail-body { overflow-y: auto; min-height: 0; }
 .task-detail-footer { display: flex; align-items: center; gap: 8px; padding: 14px 32px 32px; border-top: 1px solid #f1f5f9; margin-top: 12px; }
 .task-detail-spacer { flex: 1; }
 .task-detail-footer .new-task-cta { padding: 0 14px; }
@@ -2883,6 +3075,46 @@ function deleteTaskById(id) {
 .detail-fade-enter-from, .detail-fade-leave-to { opacity: 0; }
 .detail-fade-enter-from .task-detail-modal, .detail-fade-leave-to .task-detail-modal { transform: scale(0.97) translateY(6px); }
 @media (max-width: 640px) { .task-detail-grid { grid-template-columns: 1fr; } }
+
+/* ===== Work planning summary + scheduled sessions (detail modal) ===== */
+.task-detail-section { margin-top: 18px; padding-top: 14px; border-top: 1px solid #f1f5f9; }
+.task-detail-section-title { margin: 0 0 10px; font-size: 11px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: #94a3b8; }
+.task-planning-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.task-planning-card { display: flex; flex-direction: column; gap: 2px; background: #f8fafc; border: 1px solid #e8eef5; border-radius: 12px; padding: 10px 12px; min-width: 0; }
+.task-planning-label { display: inline-flex; align-items: center; gap: 6px; font-size: 10.5px; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; color: #7c8ba1; }
+.task-planning-card strong { font-size: 14px; font-weight: 700; color: #1e293b; line-height: 1.35; letter-spacing: -0.1px; }
+.task-planning-note { font-size: 11px; color: #8794a8; line-height: 1.4; }
+.task-planning-note.overdue { color: #b91c1c; font-weight: 600; }
+.task-sessions-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.task-sessions-total { font-size: 12px; font-weight: 600; color: #64748b; }
+.task-session-list { display: flex; flex-direction: column; gap: 6px; max-height: 220px; overflow-y: auto; padding-right: 2px; }
+.task-session-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; background: #f8fafc; border: 1px solid #e8eef5; border-radius: 10px; padding: 8px 12px; }
+.task-session-index { font-size: 12px; font-weight: 700; color: #334155; flex-shrink: 0; }
+.task-session-when { display: inline-flex; align-items: center; gap: 7px; font-size: 12.5px; color: #475569; flex-wrap: wrap; min-width: 0; }
+.task-session-time { font-style: normal; font-weight: 600; color: #334155; }
+.task-session-dur { font-style: normal; font-size: 11.5px; font-weight: 600; color: #64748b; background: #eef2f7; border-radius: 999px; padding: 2px 8px; }
+.task-sessions-empty { margin: 4px 0 8px; font-size: 13px; color: #8794a8; background: #f8fafc; border: 1px dashed #dbe3ec; border-radius: 10px; padding: 14px; text-align: center; }
+
+/* Dark theme (midnight-aurora) — modal surfaces follow the theme shell */
+:global(.workspace-shell[data-theme="midnight-aurora"]) .task-detail-modal { background: var(--dm-card); border-color: var(--dm-border); }
+:global(.workspace-shell[data-theme="midnight-aurora"]) .task-detail-title { color: var(--dm-text); }
+:global(.workspace-shell[data-theme="midnight-aurora"]) .task-detail-desc,
+:global(.workspace-shell[data-theme="midnight-aurora"]) .task-detail-field dd { color: var(--dm-text-secondary); }
+:global(.workspace-shell[data-theme="midnight-aurora"]) .task-detail-grid,
+:global(.workspace-shell[data-theme="midnight-aurora"]) .task-detail-section,
+:global(.workspace-shell[data-theme="midnight-aurora"]) .task-detail-footer { border-top-color: var(--dm-border-subtle); }
+:global(.workspace-shell[data-theme="midnight-aurora"]) .task-planning-card,
+:global(.workspace-shell[data-theme="midnight-aurora"]) .task-session-row { background: var(--dm-raised); border-color: var(--dm-border); }
+:global(.workspace-shell[data-theme="midnight-aurora"]) .task-planning-card strong,
+:global(.workspace-shell[data-theme="midnight-aurora"]) .task-session-index,
+:global(.workspace-shell[data-theme="midnight-aurora"]) .task-session-time { color: var(--dm-text); }
+:global(.workspace-shell[data-theme="midnight-aurora"]) .task-planning-label { color: var(--dm-text-muted); }
+:global(.workspace-shell[data-theme="midnight-aurora"]) .task-planning-note,
+:global(.workspace-shell[data-theme="midnight-aurora"]) .task-session-when,
+:global(.workspace-shell[data-theme="midnight-aurora"]) .task-sessions-total { color: var(--dm-text-secondary); }
+:global(.workspace-shell[data-theme="midnight-aurora"]) .task-session-dur { background: var(--dm-overlay); color: var(--dm-text-secondary); }
+:global(.workspace-shell[data-theme="midnight-aurora"]) .task-sessions-empty { background: var(--dm-raised); border-color: var(--dm-border); color: var(--dm-text-secondary); }
+:global(.workspace-shell[data-theme="midnight-aurora"]) .task-detail-code { background: var(--dm-overlay); border-color: var(--dm-border); color: var(--dm-text-secondary); }
 
 /* ===== List-view status popover (opens under Edit button) ===== */
 .cu-row-btn.menu-open { background: #f8fafc; border-color: #cbd5e1; color: #25316d; }
