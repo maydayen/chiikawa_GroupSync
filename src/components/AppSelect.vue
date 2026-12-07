@@ -35,7 +35,7 @@ function resolveTeleportTarget() {
 function updatePosition() {
   if (!triggerEl.value) return
   const rect = triggerEl.value.getBoundingClientRect()
-  const width = Math.max(Math.round(rect.width), 148)
+  const width = Math.min(Math.max(Math.round(rect.width), 148), window.innerWidth - 16)
   const spaceBelow = window.innerHeight - rect.bottom - 12
   const spaceAbove = rect.top - 12
   const openUp = spaceBelow < 200 && spaceAbove > spaceBelow
@@ -291,6 +291,15 @@ onBeforeUnmount(() => { document.removeEventListener('pointerdown', onPointerDow
 .as-menu.compact .as-option {
   padding: 6px 9px;
   font-size: 12.5px;
+}
+@media (max-width: 767px), (pointer: coarse) {
+  .as-trigger:not(.compact) {
+    min-height: 42px;
+  }
+  .as-option {
+    min-height: 40px;
+    padding: 9px 11px;
+  }
 }
 @media (prefers-reduced-motion: reduce) {
   .as-menu-enter-active,

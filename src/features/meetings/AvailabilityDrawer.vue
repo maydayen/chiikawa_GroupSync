@@ -75,4 +75,12 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
 .drawer-tabs button{display:inline-flex;align-items:center;gap:6px;border:0;background:transparent;border-radius:8px 8px 0 0;padding:9px 14px;font-size:.75rem;font-weight:600;color:#6b7280;cursor:pointer;border-bottom:2px solid transparent;transition:color .15s ease,border-color .15s ease}
 .drawer-tabs button:hover{color:#111827}
 .drawer-tabs button.active{color:#111827;border-bottom-color:#283b47;background:#fff}
+@media (max-width: 640px) {
+  .modal-root { padding: 10px; }
+  .modal-panel { max-height: calc(100dvh - 20px); border-radius: 16px; }
+  .drawer-header { padding: 16px 16px 14px; }
+  .drawer-tabs { padding: 10px 14px 0; flex-wrap: wrap; }
+  .drawer-tabs button { min-height: 40px; }
+  .drawer-body { padding: 16px; }
+}
 </style>

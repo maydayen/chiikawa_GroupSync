@@ -8,6 +8,7 @@ import './welcome-premium.css'
 const organized = ref(false)
 const arranging = ref(false)
 const costTableFixed = ref(false)
+const mobileNavOpen = ref(false)
 const copies = new Map()
 const nodes = new Map()
 let animations = []
@@ -153,7 +154,13 @@ function resize() {
 }
 
 function scrollToFeatures() {
+  mobileNavOpen.value = false
   document.getElementById('features')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+}
+
+function onMobileHowItWorks() {
+  mobileNavOpen.value = false
+  arrange()
 }
 
 onMounted(() => window.addEventListener('resize', resize, { passive: true }))
@@ -167,16 +174,36 @@ onBeforeUnmount(() => {
 <template>
   <div class="welcome-page welcome-premium">
     <section class="gs-stage" :class="{ organized, arranging }" aria-label="Synkita product preview">
-      <nav class="gs-nav" aria-label="Welcome navigation">
+      <nav class="gs-nav" aria-label="Welcome navigation" @keydown.esc="mobileNavOpen = false">
         <RouterLink to="/" class="gs-wordmark">
           <SynkitaLogo :size="28" />
           <span>Synkita<em>.</em></span>
         </RouterLink>
-        <div>
+        <div class="gs-nav-links">
           <a href="#features" @click.prevent="scrollToFeatures">Features</a>
           <button class="nav-link" type="button" @click="arrange()">How it works</button>
           <RouterLink to="/login">Sign in</RouterLink>
           <RouterLink class="gs-nav-action" to="/login">Get started</RouterLink>
+        </div>
+        <div class="gs-nav-mobile">
+          <RouterLink class="gs-nav-action" to="/login">Get started</RouterLink>
+          <button
+            type="button"
+            class="gs-nav-menu-btn"
+            aria-label="Toggle welcome menu"
+            :aria-expanded="mobileNavOpen"
+            @click="mobileNavOpen = !mobileNavOpen"
+          >
+            <Icon :name="mobileNavOpen ? 'X' : 'Menu'" :size="18" />
+          </button>
+        </div>
+        <div v-if="mobileNavOpen" class="gs-mobile-drawer" role="menu" aria-label="Mobile welcome navigation">
+          <a href="#features" role="menuitem" @click.prevent="scrollToFeatures">Features</a>
+          <button type="button" role="menuitem" @click="onMobileHowItWorks">
+            {{ organized ? 'Reset preview' : 'See how it works' }}
+          </button>
+          <RouterLink to="/login" role="menuitem" @click="mobileNavOpen = false">Sign in</RouterLink>
+          <RouterLink class="gs-mobile-cta" to="/login" role="menuitem" @click="mobileNavOpen = false">Get started</RouterLink>
         </div>
       </nav>
 

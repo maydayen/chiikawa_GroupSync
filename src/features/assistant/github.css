@@ -1061,10 +1061,14 @@
   .gh-insights-grid, .gh-charts-grid { grid-template-columns: 1fr; }
 }
 
-@media (max-width: 760px) {
+@media (max-width: 767px) {
   .gh-stats-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .gh-profile-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .gh-profile-columns, .gh-manual-grid, .gh-commit-split:has(.gh-commit-detail) { grid-template-columns: 1fr; }
+}
+
+@media (max-width: 479px) {
+  .gh-stats-grid, .gh-profile-kpis { grid-template-columns: 1fr; }
 }
 
 @media print {

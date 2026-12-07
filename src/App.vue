@@ -158,7 +158,12 @@ function stopSyncyResize() {
   window.removeEventListener('pointercancel', stopSyncyResize)
 }
 
+const viewportWidth = ref(typeof window !== 'undefined' ? window.innerWidth : 1440)
+const isMobileViewport = computed(() => viewportWidth.value <= 767)
+const isTabletViewport = computed(() => viewportWidth.value >= 768 && viewportWidth.value <= 1023)
+
 function startSyncyResize(corner, event) {
+  if (isMobileViewport.value) return
   if (event.button !== 0 && event.pointerType === 'mouse') return
   const el = syncyPopoverEl.value
   if (!el) return
@@ -182,6 +187,7 @@ function startSyncyResize(corner, event) {
 }
 
 function startSyncyDrag(event) {
+  if (isMobileViewport.value) return
   if (event.button !== 0 && event.pointerType === 'mouse') return
   if (event.target.closest('button')) return
   const el = syncyPopoverEl.value
@@ -393,8 +399,19 @@ const pageTitle = computed(() => nav.find(([path]) => path === route.path)?.[2] 
 const accountName = computed(() => (auth.isSignedIn ? auth.displayName || auth.user?.email || 'Signed in' : store.displayName || 'Your workspace'))
 const initials = computed(() => (accountName.value ? accountName.value.slice(0, 2).toUpperCase() : 'SY'))
 
+const drawerOpen = computed(() => menu.value && (isMobileViewport.value || isTabletViewport.value))
+const effectiveCollapsed = computed(() => {
+  if (isMobileViewport.value) return false
+  if (isTabletViewport.value) return !menu.value
+  return sidebarCollapsed.value
+})
+
 const shellStyle = computed(() => ({
-  '--workspace-nav-width': `${sidebarCollapsed.value ? SIDEBAR_COLLAPSED : sidebarWidth.value}px`
+  '--workspace-nav-width': `${
+    isTabletViewport.value
+      ? SIDEBAR_COLLAPSED
+      : (effectiveCollapsed.value ? SIDEBAR_COLLAPSED : sidebarWidth.value)
+  }px`
 }))
 
 watch(sidebarWidth, (val) => {
@@ -415,6 +432,11 @@ watch(sidebarCollapsed, (collapsed) => {
 })
 
 function toggleCollapse() {
+  if (isMobileViewport.value || isTabletViewport.value) {
+    menu.value = !menu.value
+    tooltip.visible = false
+    return
+  }
   sidebarCollapsed.value = !sidebarCollapsed.value
 }
 
@@ -476,7 +498,7 @@ function onResizerKeydown(event) {
 }
 
 function showTooltip(event, text) {
-  if (!sidebarCollapsed.value) return
+  if (!effectiveCollapsed.value) return
   const rect = event.currentTarget.getBoundingClientRect()
   tooltip.text = text
   tooltip.top = Math.round(rect.top + rect.height / 2)
@@ -562,6 +584,7 @@ function goNewProjectInWorkspace(wsId) {
 }
 
 function openWorkspaceManager(targetWorkspaceId = '') {
+  menu.value = false
   const explicitId = typeof targetWorkspaceId === 'string' ? targetWorkspaceId : ''
   renamingWorkspace.value = false
   renameWorkspaceDraft.value = ''
@@ -836,8 +859,23 @@ async function syncSharedWorkspace() {
   prefetchWorkspaceChunks()
 }
 
+function onWindowResize() {
+  viewportWidth.value = window.innerWidth
+  if (window.innerWidth >= 1024 && menu.value) menu.value = false
+  if (window.innerWidth <= 767) {
+    syncyPos.value = { x: null, y: null }
+    syncySize.value = { width: null, height: null }
+  }
+}
+
+watch(drawerOpen, (open) => {
+  if (typeof document === 'undefined') return
+  document.documentElement.classList.toggle('drawer-scroll-locked', open)
+})
+
 onMounted(async () => {
   window.addEventListener('pointerdown', onDocumentPointerDown)
+  window.addEventListener('resize', onWindowResize)
   if (!auth.ready && !isDemoMode) await auth.init()
   await syncSharedWorkspace()
   if (isDemoMode) {
@@ -856,6 +894,10 @@ onBeforeUnmount(() => {
   stopSyncyDrag()
   stopSyncyResize()
   window.removeEventListener('pointerdown', onDocumentPointerDown)
+  window.removeEventListener('resize', onWindowResize)
+  if (typeof document !== 'undefined') {
+    document.documentElement.classList.remove('drawer-scroll-locked')
+  }
 })
 
 watch(
@@ -894,41 +936,41 @@ async function leave() {
   <div
     v-else
     class="workspace-shell"
-    :class="{ 'is-collapsed': sidebarCollapsed, 'is-resizing': isResizing }"
+    :class="{ 'is-collapsed': effectiveCollapsed, 'is-resizing': isResizing, 'menu-open': drawerOpen, 'is-tablet': isTabletViewport }"
     :data-theme="themeStore.themeId"
     :style="shellStyle"
   >
     <a class="skip" href="#main" @click.prevent="$el.querySelector('main').focus()">Skip to content</a>
-    <div v-if="menu" class="scrim" @click="menu = false"></div>
+    <div v-if="drawerOpen" class="scrim" @click="menu = false"></div>
 
-    <aside class="sidebar" :class="{ open: menu, collapsed: sidebarCollapsed }" @keydown.esc="menu = false">
+    <aside class="sidebar" :class="{ open: drawerOpen, collapsed: effectiveCollapsed }" @keydown.esc="menu = false">
       <div class="workspace-brand-row">
         <RouterLink
           to="/dashboard"
           class="brand"
-          :aria-label="sidebarCollapsed ? 'Synkita Overview' : undefined"
+          :aria-label="effectiveCollapsed ? 'Synkita Overview' : undefined"
           @click="menu = false"
           @mouseenter="showTooltip($event, 'Synkita')"
           @mouseleave="hideTooltip"
           @focus="showTooltip($event, 'Synkita')"
           @blur="hideTooltip"
         >
-          <SynkitaLogo :size="sidebarCollapsed ? 28 : 27" />
+          <SynkitaLogo :size="effectiveCollapsed ? 28 : 27" />
           <span class="sidebar-label brand-text">Synkita<span class="brand-dot">.</span></span>
         </RouterLink>
         <button
           type="button"
           class="icon-button sidebar-collapse-btn"
-          :aria-label="sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'"
-          :aria-expanded="!sidebarCollapsed"
-          :title="sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'"
+          :aria-label="effectiveCollapsed ? 'Expand sidebar' : 'Collapse sidebar'"
+          :aria-expanded="!effectiveCollapsed"
+          :title="effectiveCollapsed ? 'Expand sidebar' : 'Collapse sidebar'"
           @click="toggleCollapse"
-          @mouseenter="showTooltip($event, 'Expand sidebar')"
+          @mouseenter="showTooltip($event, effectiveCollapsed ? 'Expand sidebar' : 'Collapse sidebar')"
           @mouseleave="hideTooltip"
-          @focus="showTooltip($event, 'Expand sidebar')"
+          @focus="showTooltip($event, effectiveCollapsed ? 'Expand sidebar' : 'Collapse sidebar')"
           @blur="hideTooltip"
         >
-          <component :is="sidebarCollapsed ? PanelLeftOpen : PanelLeftClose" :size="16" aria-hidden="true" />
+          <component :is="effectiveCollapsed ? PanelLeftOpen : PanelLeftClose" :size="16" aria-hidden="true" />
         </button>
         <button type="button" class="icon-button sidebar-close" aria-label="Close navigation" @click="menu = false">
           <Icon name="X" :size="16" />
@@ -940,7 +982,7 @@ async function leave() {
           :projects="store.projects"
           :selected-id="store.selected"
           :active-project="store.project"
-          :collapsed="sidebarCollapsed && !menu"
+          :collapsed="effectiveCollapsed && !drawerOpen"
           :can-delete="canDeleteProject"
           :show-new-project="showNewProject"
           @select="switchProjectById"
@@ -950,7 +992,7 @@ async function leave() {
           @tooltip-leave="hideTooltip"
         />
         <button
-          v-if="showNewProject && !(sidebarCollapsed && !menu)"
+          v-if="showNewProject && !(effectiveCollapsed && !drawerOpen)"
           type="button"
           class="sidebar-help sidebar-new-project-btn"
           @click="goNewProject"
@@ -966,8 +1008,8 @@ async function leave() {
           v-for="[path, icon, label] in nav"
           :key="path"
           :to="path"
-          :aria-label="sidebarCollapsed ? label : undefined"
-          :title="sidebarCollapsed ? label : undefined"
+          :aria-label="effectiveCollapsed ? label : undefined"
+          :title="effectiveCollapsed ? label : undefined"
           @click="menu = false; onNavClick(path, $event)"
           @mouseenter="showTooltip($event, path === '/distribution' && store.late.length ? `${label} (${store.late.length})` : label)"
           @mouseleave="hideTooltip"
@@ -984,7 +1026,7 @@ async function leave() {
         <p class="workspace-label">MY TEAM</p>
         <div
           class="sidebar-people"
-          :title="sidebarCollapsed ? `${store.teamWithInvites.length} team members` : undefined"
+          :title="effectiveCollapsed ? `${store.teamWithInvites.length} team members` : undefined"
           @mouseenter="showTooltip($event, `${store.teamWithInvites.length} ${store.teamWithInvites.length === 1 ? 'member' : 'members'}`)"
           @mouseleave="hideTooltip"
         >
@@ -999,7 +1041,7 @@ async function leave() {
           {{ store.teamWithInvites.length }} {{ store.teamWithInvites.length === 1 ? 'member' : 'members'
           }}<template v-if="store.invites.length"> · {{ store.invites.length }} invited</template> · Shared space
         </span>
-        <div v-if="!sidebarCollapsed" class="team-manage">
+        <div v-if="!effectiveCollapsed" class="team-manage">
           <p class="workspace-label sidebar-team-section-label">TEAM WORKSPACE</p>
           <div v-if="joinedWorkspaces.length" class="sidebar-team-list" role="list" aria-label="Created and joined teams">
             <div v-for="ws in orderedWorkspaces" :key="ws.id" class="sidebar-ws-group" role="listitem">
@@ -1084,8 +1126,9 @@ async function leave() {
           class="sidebar-help sidebar-profile-link"
           :class="{ 'sidebar-profile-active': route.path === '/profile' }"
           to="/profile"
-          :aria-label="sidebarCollapsed ? 'Profile and settings' : undefined"
-          :title="sidebarCollapsed ? 'Profile and settings' : undefined"
+          :aria-label="effectiveCollapsed ? 'Profile and settings' : undefined"
+          :title="effectiveCollapsed ? 'Profile and settings' : undefined"
+          @click="menu = false"
           @mouseenter="showTooltip($event, 'Profile and settings')"
           @mouseleave="hideTooltip"
           @focus="showTooltip($event, 'Profile and settings')"
@@ -1097,9 +1140,9 @@ async function leave() {
         <RouterLink
           class="sidebar-help"
           to="/"
-          :aria-label="sidebarCollapsed ? 'Back to welcome' : undefined"
-          :title="sidebarCollapsed ? 'Back to welcome' : undefined"
-          @click="leave"
+          :aria-label="effectiveCollapsed ? 'Back to welcome' : undefined"
+          :title="effectiveCollapsed ? 'Back to welcome' : undefined"
+          @click="menu = false; leave()"
           @mouseenter="showTooltip($event, 'Back to welcome')"
           @mouseleave="hideTooltip"
           @focus="showTooltip($event, 'Back to welcome')"
@@ -1111,7 +1154,7 @@ async function leave() {
       </div>
 
       <div
-        v-if="!sidebarCollapsed"
+        v-if="!effectiveCollapsed && !isTabletViewport && !isMobileViewport"
         class="sidebar-resizer"
         role="separator"
         aria-orientation="vertical"
@@ -1136,11 +1179,18 @@ async function leave() {
       {{ tooltip.text }}
     </div>
 
-    <div ref="workspaceScroll" class="app-main">
+    <div ref="workspaceScroll" class="app-main" :inert="drawerOpen ? true : undefined">
       <header class="topbar">
-        <button type="button" class="icon-button mobile-toggle" aria-label="Toggle navigation" :aria-expanded="menu" @click="menu = !menu">
+        <button type="button" class="icon-button mobile-toggle" aria-label="Toggle navigation" :aria-expanded="drawerOpen" @click="menu = !menu">
           <Icon name="Menu" :size="19" />
         </button>
+        <RouterLink to="/dashboard" class="mobile-topbar-brand" aria-label="Synkita Overview">
+          <SynkitaLogo :size="20" />
+          <span class="mobile-topbar-meta">
+            <strong class="mobile-topbar-project">{{ store.project?.name || 'Synkita' }}</strong>
+            <small class="mobile-topbar-page">{{ pageTitle }}</small>
+          </span>
+        </RouterLink>
         <div class="breadcrumb">
           <span class="breadcrumb-project">{{ store.project?.name || 'Workspace' }}</span>
           <Icon name="ChevronRight" :size="12" />
@@ -2379,7 +2429,86 @@ async function leave() {
   color: var(--theme-ink-soft, #8b99b2);
 }
 
-@media (max-width: 760px) {
+.mobile-topbar-brand {
+  display: none;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex: 1 1 auto;
+  text-decoration: none;
+  color: var(--theme-ink, #172650);
+}
+
+.mobile-topbar-meta {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  line-height: 1.15;
+}
+
+.mobile-topbar-project {
+  font-size: 13px;
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--theme-ink, #172650);
+}
+
+.mobile-topbar-page {
+  font-size: 10.5px;
+  font-weight: 500;
+  color: var(--theme-ink-muted, #6c7c9a);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+@media (min-width: 768px) and (max-width: 1023px) {
+  .workspace-shell {
+    padding: 8px 8px 8px 0;
+    --page-gutter: clamp(16px, 2.2vw, 24px);
+  }
+
+  .workspace-shell .sidebar:not(.open) .sidebar-collapse-btn {
+    width: 36px;
+    height: 36px;
+  }
+
+  .workspace-shell .sidebar.open {
+    position: fixed;
+    inset: 0 auto 0 0;
+    z-index: 50;
+    width: min(272px, calc(100vw - 48px));
+    padding: 18px 14px;
+    align-items: stretch;
+    border-radius: 0 20px 20px 0;
+    background: var(--theme-mobile-sidebar-bg);
+    box-shadow: 0 18px 50px rgba(23, 38, 80, 0.22);
+    visibility: visible;
+    transform: translateX(0);
+  }
+
+  .workspace-shell .sidebar.open .sidebar-close {
+    display: grid;
+    min-width: 40px;
+    min-height: 40px;
+  }
+
+  .workspace-shell .scrim {
+    display: block;
+    position: fixed;
+    inset: 0;
+    background: rgba(15, 23, 42, 0.42);
+    z-index: 45;
+  }
+
+  .sidebar-resizer {
+    display: none;
+  }
+}
+
+@media (max-width: 767px) {
   .workspace-shell {
     padding: 0;
     grid-template-columns: minmax(0, 1fr);
@@ -2392,16 +2521,38 @@ async function leave() {
     box-shadow: none;
   }
 
+  .workspace-shell.menu-open .app-main {
+    overflow: hidden;
+  }
+
+  .workspace-shell .scrim {
+    position: fixed;
+    inset: 0;
+    background: rgba(15, 23, 42, 0.44);
+    backdrop-filter: blur(2px);
+    z-index: 45;
+  }
+
   .workspace-shell .sidebar,
   .workspace-shell .sidebar.collapsed {
     position: fixed;
     inset: 0 auto 0 0;
-    width: min(268px, calc(100vw - 32px));
-    padding: 18px 14px;
+    z-index: 50;
+    width: min(280px, calc(100vw - 32px));
+    padding: calc(16px + env(safe-area-inset-top, 0px)) 14px calc(18px + env(safe-area-inset-bottom, 0px));
     align-items: stretch;
     border-radius: 0 20px 20px 0;
     background: var(--theme-mobile-sidebar-bg);
-    box-shadow: 0 18px 50px rgba(23, 38, 80, 0.18);
+    box-shadow: 0 18px 50px rgba(23, 38, 80, 0.2);
+    transform: translateX(-105%);
+    visibility: hidden;
+    transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1), visibility 220ms;
+  }
+
+  .workspace-shell .sidebar.open,
+  .workspace-shell .sidebar.collapsed.open {
+    transform: translateX(0);
+    visibility: visible;
   }
 
   .workspace-shell .sidebar.collapsed .sidebar-label {
@@ -2427,13 +2578,25 @@ async function leave() {
   }
 
   .workspace-shell .sidebar.collapsed nav a,
-  .workspace-shell .sidebar.collapsed .sidebar-help {
+  .workspace-shell .sidebar.collapsed .sidebar-help,
+  .workspace-shell .sidebar nav a,
+  .workspace-shell .sidebar .sidebar-help {
     width: 100%;
     height: auto;
-    min-height: 40px;
-    padding: 8px 10px;
+    min-height: 44px;
+    padding: 9px 12px;
     gap: 10px;
     justify-content: flex-start;
+  }
+
+  .workspace-shell .sidebar-ws-project-item,
+  .workspace-shell .sidebar-ws-new-proj {
+    min-height: 40px;
+  }
+
+  .workspace-shell .sidebar-close {
+    min-width: 44px;
+    min-height: 44px;
   }
 
   .workspace-shell .sidebar.collapsed .nav-count {
@@ -2466,21 +2629,55 @@ async function leave() {
   .sidebar-resizer,
   .sidebar-tooltip,
   .workspace-status-pill,
-  .topbar-account-name {
+  .topbar-account-name,
+  .workspace-shell .breadcrumb {
     display: none;
   }
 
+  .mobile-topbar-brand {
+    display: inline-flex;
+  }
+
+  .mobile-toggle {
+    min-width: 42px;
+    min-height: 42px;
+  }
+
+  .top-icon-btn {
+    width: 40px;
+    height: 40px;
+  }
+
   .topbar-account-btn {
-    padding: 3px;
+    padding: 4px;
+    min-width: 40px;
+    min-height: 40px;
+    justify-content: center;
   }
 
   .workspace-shell .topbar {
-    padding: 0 14px;
-    height: 52px;
+    padding: 0 12px;
+    height: 54px;
+    gap: 8px;
   }
 
   .workspace-shell main {
-    padding: 16px 14px 20px;
+    padding: 14px 12px 20px;
+  }
+
+  .workspace-shell .topbar .popover {
+    position: fixed;
+    top: 58px;
+    left: 12px;
+    right: 12px;
+    width: auto;
+    max-width: none;
+    max-height: calc(100dvh - 76px);
+    overflow-y: auto;
+  }
+
+  .syncy-resize-handle {
+    display: none;
   }
 }
 

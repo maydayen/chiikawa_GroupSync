@@ -77,7 +77,7 @@ input,textarea,select{transition:box-shadow .18s var(--ease),border-color .18s v
 .fly-card{position:absolute;width:var(--fw,250px);padding:16px 18px;border-radius:14px;background:#fff;box-shadow:0 20px 50px #2c304026;text-align:left;color:#23262e;font-size:.9rem;animation:fly-in 1.2s cubic-bezier(.5,.05,.3,1) both}
 .fly-card strong{display:block;font-size:.9rem;font-weight:700;letter-spacing:-.015em}
 @keyframes fly-in{0%{opacity:0;transform:translate(0,0) rotate(var(--fr,0deg)) scale(1)}12%{opacity:1}80%{opacity:1}100%{opacity:0;transform:translate(var(--dx,0),var(--dy,0)) rotate(0deg) scale(1)}}
-.welcome-companion{position:relative;max-width:1050px;margin:10px auto 0;padding:0 24px 80px;text-align:center}.companion-orbit{position:absolute;top:50px;left:50%;transform:translateX(-50%);width:330px;height:170px;background:radial-gradient(ellipse,#dcdffc80,transparent 70%);pointer-events:none}.welcome-note{display:block;color:#6a769c;letter-spacing:.04em;font-size:.75rem;margin:24px 0 16px}.welcome-companion h2{font-size:clamp(2rem,3.5vw,3rem);font-weight:600;letter-spacing:-.055em;line-height:1.2;margin-bottom:20px;color:#1f2d59}.welcome-companion>p{color:#5f6a8a;font-size:.95rem}.welcome-principles{display:grid;grid-template-columns:repeat(3,1fr);gap:40px;margin:60px auto 40px;text-align:left}.welcome-principles>div{border-top:1px solid #e3e4ef;padding-top:24px}.welcome-principles svg{color:#6a769c;margin-bottom:16px}.welcome-principles h3{font-size:.95rem}.welcome-principles p{font-size:.875rem;color:#666f8f}.welcome-demo-note{display:block;margin-top:18px;color:#7b849e;font-size:.75rem}.welcome-footer{padding:30px clamp(24px,6vw,100px);border-top:1px solid #e6e7ee;display:flex;gap:24px;justify-content:space-between;align-items:center;font-size:.75rem;color:#66708e}.welcome-footer .welcome-brand{font-size:.95rem;color:#25325d}
+.welcome-companion{position:relative;max-width:1050px;margin:10px auto 0;padding:0 24px 80px;text-align:center}.companion-orbit{position:absolute;top:50px;left:50%;transform:translateX(-50%);width:min(330px,100%);height:170px;background:radial-gradient(ellipse,#dcdffc80,transparent 70%);pointer-events:none}.welcome-note{display:block;color:#6a769c;letter-spacing:.04em;font-size:.75rem;margin:24px 0 16px}.welcome-companion h2{font-size:clamp(2rem,3.5vw,3rem);font-weight:600;letter-spacing:-.055em;line-height:1.2;margin-bottom:20px;color:#1f2d59}.welcome-companion>p{color:#5f6a8a;font-size:.95rem}.welcome-principles{display:grid;grid-template-columns:repeat(3,1fr);gap:40px;margin:60px auto 40px;text-align:left}.welcome-principles>div{border-top:1px solid #e3e4ef;padding-top:24px}.welcome-principles svg{color:#6a769c;margin-bottom:16px}.welcome-principles h3{font-size:.95rem}.welcome-principles p{font-size:.875rem;color:#666f8f}.welcome-demo-note{display:block;margin-top:18px;color:#7b849e;font-size:.75rem}.welcome-footer{padding:30px clamp(24px,6vw,100px);border-top:1px solid #e6e7ee;display:flex;gap:24px;justify-content:space-between;align-items:center;font-size:.75rem;color:#66708e}.welcome-footer .welcome-brand{font-size:.95rem;color:#25325d}
 /* Synkita sign-in: premium split-screen with a branded Syncy habitat scene. */
 .login-page{min-height:100vh;padding:28px clamp(20px,5vw,90px) 34px;display:flex;flex-direction:column;background:radial-gradient(ellipse 52% 44% at 88% 4%,#e2d7fb66,transparent 70%),radial-gradient(ellipse 48% 40% at 4% 10%,#d5e3fa5e,transparent 72%),radial-gradient(ellipse 60% 46% at 92% 88%,#ded4fb4d,transparent 70%),linear-gradient(165deg,#eef3ff 0%,#f2efff 46%,#f5f4fd 100%)}
 .login-page::before{content:"";position:fixed;inset:0;pointer-events:none;background-image:linear-gradient(#596ac910 1px,transparent 1px),linear-gradient(90deg,#596ac910 1px,transparent 1px);background-size:52px 52px;-webkit-mask-image:radial-gradient(ellipse 70% 60% at 50% 36%,#000 30%,transparent 82%);mask-image:radial-gradient(ellipse 70% 60% at 50% 36%,#000 30%,transparent 82%)}
@@ -1133,3 +1133,132 @@ input,textarea,select{transition:box-shadow .18s var(--ease),border-color .18s v
 .view-dropdown-item:hover{background:#f1f5f9}
 .view-dropdown-item.selected{background:#eef2ff;color:#4338ca;font-weight:600}
 .view-dropdown-check{color:#4338ca;flex-shrink:0}
+
+/* Responsive compact calendar controls & mobile/tablet schedule polish */
+.time-calendar.multi-day { min-width: 0; }
+.month-calendar-wrap { overflow-x: auto; width: 100%; }
+.calendar-mobile-bar {
+  display: none;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--theme-border, #e8eef5);
+  background: var(--theme-surface-subtle, #f8fafc);
+}
+.mobile-date-input {
+  width: auto !important;
+  min-width: 132px;
+  min-height: 36px;
+  padding: 5px 10px;
+  font-size: 12.5px;
+  border-radius: 9px;
+}
+.mobile-filter-pills {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.mobile-filter-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 34px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--theme-border, #dce5f0);
+  background: var(--theme-surface-card, #ffffff);
+  color: var(--theme-ink-muted, #475569);
+  font-size: 12px;
+  font-weight: 550;
+  cursor: pointer;
+}
+.mobile-filter-chip input {
+  width: 13px;
+  height: 13px;
+  margin: 0;
+}
+.mobile-filter-chip.active {
+  border-color: var(--theme-accent, #4f6fd6);
+  color: var(--theme-ink, #172650);
+  background: var(--theme-accent-soft, #eef3fc);
+}
+.mobile-agenda-btn {
+  min-height: 36px !important;
+  padding: 6px 12px !important;
+  font-size: 12px !important;
+  margin-left: auto;
+}
+@media (max-width: 1150px) {
+  .calendar-mobile-bar { display: flex; }
+}
+@media (max-width: 767px) {
+  .schedule-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    width: 100%;
+  }
+  .schedule-actions .button {
+    flex: 1 1 140px;
+    min-height: 42px;
+    justify-content: center;
+  }
+  .workspace-shell .calendar-toolbar {
+    padding: 10px 12px;
+    gap: 10px;
+  }
+  .workspace-shell .toolbar-left {
+    width: 100%;
+    justify-content: flex-start;
+  }
+  .workspace-shell .toolbar-left h2 {
+    white-space: normal;
+    font-size: 14px;
+  }
+  .workspace-shell .toolbar-right {
+    width: 100%;
+    margin-left: 0;
+    justify-content: flex-start;
+    gap: 8px;
+  }
+  .view-switcher,
+  .timeframe-switcher {
+    flex-wrap: nowrap;
+    max-width: 100%;
+  }
+  .view-switcher button,
+  .timeframe-switcher button {
+    min-height: 36px;
+    padding: 6px 10px;
+    font-size: 12px;
+  }
+  .month-calendar { min-width: 520px; }
+  .expanded-agenda-card { grid-template-columns: 1fr; gap: 6px; }
+  .expanded-agenda-time {
+    flex-direction: row;
+    align-items: baseline;
+    gap: 8px;
+    border-right: 0;
+    border-bottom: 1px solid #DCE7F3;
+    padding-right: 0;
+    padding-bottom: 6px;
+  }
+  .overlap-dialog-body,
+  .agenda-expanded-body { padding: 16px; }
+  .event-dialog .event-dialog-title h2 { white-space: normal; font-size: 1.05rem; }
+  .event-dialog .event-footer-actions { width: 100%; justify-content: flex-end; }
+  .mobile-agenda-btn { margin-left: 0; }
+}
+@media (max-width: 479px) {
+  .mobile-date-input { width: 100% !important; }
+  .mobile-agenda-btn { width: 100%; justify-content: center; }
+  .view-switcher { width: 100%; }
+  .view-switcher button { flex: 1; justify-content: center; }
+  .timeframe-switcher { flex: 1 1 auto; }
+  .timeframe-switcher button { flex: 1; justify-content: center; }
+  .workspace-shell .calendar-view { flex: 1 1 100%; }
+}

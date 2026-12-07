@@ -929,12 +929,27 @@ defineProps({
   50% { transform: translate(4px, -7px); opacity: 0.92; }
 }
 
-@media (max-width: 760px) {
+@media (max-width: 767px) {
+  .habitat {
+    max-height: 290px;
+  }
   .habitat-greeting {
-    padding: 26px 24px 0;
+    padding: 22px 20px 0;
   }
   .habitat-stage {
-    margin-top: -10%;
+    margin-top: -12%;
+  }
+}
+
+@media (max-width: 479px) {
+  .habitat {
+    max-height: 240px;
+  }
+  .habitat-greeting {
+    padding: 18px 16px 0;
+  }
+  .habitat-stage {
+    margin-top: -14%;
   }
 }
 

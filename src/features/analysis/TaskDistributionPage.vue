@@ -1952,6 +1952,17 @@ function deleteTaskById(id) {
                   </span>
                   <span class="cu-owner-name">{{ t.owner }}</span>
                 </div>
+                <select
+                  class="cu-card-status-select"
+                  :value="t.status"
+                  :aria-label="`Change status for ${t.title}`"
+                  @click.stop
+                  @change="setTaskStatus(t, $event.target.value)"
+                >
+                  <option v-for="opt in STATUS_OPTIONS" :key="opt.value" :value="opt.value">
+                    {{ opt.label }}
+                  </option>
+                </select>
               </div>
             </article>
 
@@ -2752,10 +2763,10 @@ function deleteTaskById(id) {
 .cu-search-bar input { border: none; background: transparent; width: 100%; font-size: 14px; color: #1f2937; outline: none; }
 .clear-btn { border: none; background: transparent; font-size: 18px; color: #6b7280; cursor: pointer; }
 .cu-subbar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; margin: 16px 0 12px 0; border-bottom: 1px solid #e5e7eb; padding-bottom: 10px; }
-.cu-views { display: flex; align-items: center; gap: 18px; }
+.cu-views { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 18px; min-width: 0; max-width: 100%; }
 .cu-view-tab { display: inline-flex; align-items: center; gap: 6px; background: transparent; border: none; border-bottom: 2px solid transparent; padding: 6px 2px 10px; margin-bottom: -11px; font-size: 14px; font-weight: 500; color: #6b7280; text-decoration: none; cursor: pointer; }
 .cu-view-tab.active { color: #4f46e5; border-bottom-color: #4f46e5; font-weight: 600; }
-.cu-actions { display: flex; align-items: center; gap: 8px; flex-wrap: nowrap; }
+.cu-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; max-width: 100%; }
 .cu-pill-select, .cu-pill-btn { display: inline-flex; align-items: center; gap: 6px; background: #ffffff; border: 1px solid #e2e8f0; border-radius: 10px; padding: 0 12px; height: 36px; font-size: 13px; font-weight: 500; color: #334155; cursor: pointer; white-space: nowrap; transition: background 0.18s ease, border-color 0.18s ease, color 0.18s ease, box-shadow 0.18s ease; }
 .cu-dropdown { position: relative; display: inline-flex; }
 .cu-dropdown-trigger { gap: 8px; }
@@ -2829,10 +2840,14 @@ function deleteTaskById(id) {
 .cu-tag { display: inline-flex; align-items: center; gap: 4px; font-size: 11.5px; font-weight: 600; padding: 3px 8px; border-radius: 6px; max-width: 100%; }
 .cu-due-pill { font-weight: 650; }
 .cu-time-pill { display: inline-flex; align-items: center; gap: 4px; font-weight: 600; background: #EEF1F8; color: #434CE6; }
-.cu-card-footer { display: flex; align-items: center; justify-content: space-between; padding-top: 9px; margin-top: 2px; border-top: 1px solid #eef2f6; }
-.cu-assignee { display: flex; align-items: center; gap: 7px; }
-.cu-avatar { width: 24px; height: 24px; border-radius: 50%; color: #ffffff; font-size: 10px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; }
+.cu-card-footer { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; padding-top: 9px; margin-top: 2px; border-top: 1px solid #eef2f6; }
+.cu-assignee { display: flex; align-items: center; gap: 7px; min-width: 0; }
+.cu-avatar { width: 24px; height: 24px; border-radius: 50%; color: #ffffff; font-size: 10px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; }
 .cu-owner-name { font-size: 12px; font-weight: 500; color: #475569; }
+.cu-card-status-select { display: none; width: auto; max-width: 140px; min-height: 34px; padding: 4px 26px 4px 10px; font-size: 12px; font-weight: 600; color: #334155; background-color: #f8fafc; border: 1px solid #dbe4f0; border-radius: 8px; cursor: pointer; }
+@media (max-width: 1023px), (hover: none), (pointer: coarse) {
+  .cu-card-status-select { display: inline-block; }
+}
 .cu-add-card-btn { width: 100%; text-align: left; background: transparent; border: 1px dashed #cbd5e1; border-radius: 8px; padding: 7px 10px; font-size: 12px; font-weight: 500; color: #64748b; cursor: pointer; }
 .cu-add-card-btn:hover { background: #ffffff; color: #0f172a; }
 
@@ -2859,7 +2874,41 @@ function deleteTaskById(id) {
 .cu-github-edit-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .cu-github-evidence-detail { display: grid; gap: 5px; }
 .cu-github-manual-row { display: grid; grid-template-columns: 1fr 1fr 1fr auto; gap: 8px; }
-@media (max-width: 760px) { .cu-github-manual-row { grid-template-columns: 1fr; } }
+@media (max-width: 767px) { .cu-github-manual-row { grid-template-columns: 1fr; } }
+
+@media (max-width: 767px) {
+  .cu-subbar { flex-direction: column; align-items: stretch; gap: 10px; }
+  .cu-views { gap: 4px 12px; width: 100%; border-bottom: 1px solid #eef2f6; padding-bottom: 8px; }
+  .cu-view-tab { min-height: 38px; margin-bottom: -9px; font-size: 13px; }
+  .cu-actions { width: 100%; gap: 8px; }
+  .cu-dropdown { flex: 1 1 135px; min-width: 0; }
+  .cu-dropdown-trigger { width: 100%; justify-content: space-between; min-height: 40px; height: auto; padding: 6px 10px; }
+  .cu-dropdown-trigger > span { overflow: hidden; text-overflow: ellipsis; }
+  .cu-dropdown-menu { left: 0; right: auto; min-width: min(220px, calc(100vw - 28px)); max-width: calc(100vw - 28px); }
+  .cu-actions .new-task-cta { flex: 1 1 100%; justify-content: center; margin-left: 0; min-height: 42px; }
+  .cu-board { grid-template-columns: minmax(0, 1fr); }
+  .cu-col-add { min-width: 38px; min-height: 38px; display: inline-grid; place-items: center; }
+  .cu-add-card-btn { min-height: 40px; }
+  .cu-card-menu button, .cu-card-icon-btn { width: 34px; height: 34px; }
+  .group-switcher-pill { min-height: 36px; }
+  .task-detail-overlay { padding: 10px; }
+  .task-detail-modal { max-height: calc(100dvh - 20px); overflow-y: auto; border-radius: 16px; }
+  .task-detail-header { padding: 18px 18px 0; }
+  .task-detail-body { padding: 14px 18px 8px; }
+  .task-detail-footer { padding: 12px 18px 18px; flex-wrap: wrap; }
+  .task-detail-edit-grid { grid-template-columns: 1fr; }
+  .task-detail-timeslot { flex-wrap: wrap; }
+  .close-confirm-bar { margin: 12px 18px 0; }
+  .close-confirm-actions { flex-wrap: wrap; }
+  .delete-confirm-modal { padding: 20px 18px; border-radius: 16px; }
+  .delete-confirm-actions { flex-direction: column-reverse; align-items: stretch; }
+  .delete-confirm-btn, .delete-confirm-actions .button { width: 100%; min-height: 44px; justify-content: center; }
+}
+
+@media (max-width: 479px) {
+  .side-block { grid-template-columns: auto minmax(0, 1fr); gap: 4px 8px; }
+  .side-block-end { text-align: left; }
+}
 
 /* ===== Task detail modal (read-only, opened by single-click) ===== */
 .task-detail-overlay { position: fixed; inset: 0; background: rgba(15, 23, 42, 0.45); backdrop-filter: blur(2px); z-index: 300; display: grid; place-items: center; padding: 20px; }
