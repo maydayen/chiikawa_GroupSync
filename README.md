@@ -79,6 +79,7 @@ University student teams frequently manage group assignments across disconnected
 - **AI API:** ILMU API (`https://api.ilmu.ai/v1` — `ilmu-glm-5.3-flash`, `ilmu-glm-5.3`, `ilmu-vision-v1.3`, `ilmu-embedding-v1`) via serverless endpoints (`api/analysis.js`, `server/ilmu.js`)
 - **Integrations:** GitHub API & OAuth (`api/github.js`, `server/github.js`), Google Docs API & OAuth (`api/gdocs.js`, `server/gdocs.js`)
 - **Hosting:** Railway
+- **AI-Assisted Development:** ILMUCode, Google Antigravity, OpenAI Codex
 
 ---
 
