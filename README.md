@@ -10,13 +10,13 @@ Built for **ILMUcode: Jom Bina Hackathon** (organised by YTL AI Labs Sdn. Bhd.) 
 
 **GitHub Repository:** [GitHub](https://github.com/maydayen/chiikawa_GroupSync)
 
-**Demo Video:** [Add link to 2-minute demo video]
+**Demo Video:** [Video](https://youtu.be/8QdEuFWmTys?si=5fg96Hn6n43zpx8k)
 
 **Timezone:** MYT (UTC+8)
 
 **Demo Account:** usagiaquarius0122@gmail.com
 
-**Passord:** 12345678
+**Password:** 12345678
 
 </div>
 
